@@ -1,0 +1,651 @@
+package com.rascunhodefrases.app;
+
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
+import android.app.Dialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.Html;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.SpannedString;
+import android.text.style.StyleSpan;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
+import android.widget.TextView;
+
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.recyclerview.widget.ConcatAdapter;
+import androidx.recyclerview.widget.DefaultItemAnimator;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import com.google.android.material.bottomsheet.BottomSheetBehavior;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
+
+import java.text.SimpleDateFormat;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.Locale;
+
+public class MainActivity extends AppCompatActivity implements PhraseAdapter.Callbacks {
+    public static final String EXTRA_OCR_TEXT = "ocr_text";
+    private static final Locale PT_BR = new Locale("pt", "BR");
+
+    private PhraseDb db;
+    private Prefs prefs;
+    private RecyclerView list;
+    private PhraseAdapter adapter;
+    private RichEditorController editor;
+
+    private TextView dateText, totalNumber, learnedNumber, rateNumber, goalText, statusChip, rateLine, listCount, emptyText, editorLabel;
+    private LinearProgressIndicator goalBar;
+    private View editorCard, editorHeader, editorPanel, plusBox, chevron, btnUndo, btnRedo;
+    private MaterialSwitch switchAi;
+
+    private boolean expanded = false;
+    private int shownTotal = -1, shownLearned = -1, shownRate = -1;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable midnight = this::onNewDay;
+    private ActivityResultLauncher<Intent> ocrLauncher;
+    private ActivityResultLauncher<Intent> reviewLauncher;
+    private Dialog menuDialog;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
+        db = PhraseDb.get(this);
+        prefs = Prefs.get(this);
+        Ui.edgeToEdge(this, findViewById(R.id.root));
+
+        list = findViewById(R.id.list);
+        dateText = findViewById(R.id.dateText);
+        list.setLayoutManager(new LinearLayoutManager(this));
+        View header = LayoutInflater.from(this).inflate(R.layout.item_header, list, false);
+        totalNumber = header.findViewById(R.id.totalNumber);
+        learnedNumber = header.findViewById(R.id.learnedNumber);
+        rateNumber = header.findViewById(R.id.rateNumber);
+        goalText = header.findViewById(R.id.goalText);
+        statusChip = header.findViewById(R.id.statusChip);
+        goalBar = header.findViewById(R.id.goalBar);
+        rateLine = header.findViewById(R.id.rateLine);
+        listCount = header.findViewById(R.id.listCount);
+        emptyText = header.findViewById(R.id.emptyText);
+        editorCard = header.findViewById(R.id.editorCard);
+        editorHeader = header.findViewById(R.id.editorHeader);
+        editorPanel = header.findViewById(R.id.editorPanel);
+        editorLabel = header.findViewById(R.id.editorLabel);
+        plusBox = header.findViewById(R.id.plusIcon);
+        chevron = header.findViewById(R.id.chevron);
+        btnUndo = header.findViewById(R.id.btnUndo);
+        btnRedo = header.findViewById(R.id.btnRedo);
+        switchAi = header.findViewById(R.id.switchAi);
+
+        editor = new RichEditorController(this, header);
+        editor.setListener(this::updateEditorLabel);
+
+        adapter = new PhraseAdapter(this);
+        ConcatAdapter concat = new ConcatAdapter(new ConcatAdapter.Config.Builder()
+                .setIsolateViewTypes(false)
+                .setStableIdMode(ConcatAdapter.Config.StableIdMode.SHARED_STABLE_IDS)
+                .build(), new HeaderAdapter(header), adapter);
+        list.setAdapter(concat);
+        list.setItemViewCacheSize(6);
+        setupAnimator();
+
+        findViewById(R.id.btnCamera).setOnClickListener(v -> ocrLauncher.launch(new Intent(this, OcrActivity.class)));
+        findViewById(R.id.btnSettings).setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
+        editorHeader.setOnClickListener(v -> setExpanded(!expanded, true));
+        header.findViewById(R.id.btnSave).setOnClickListener(v -> onSave());
+        header.findViewById(R.id.btnDiscard).setOnClickListener(v -> onDiscard());
+        switchAi.setOnCheckedChangeListener((b, on) -> prefs.setAiEnabled(on));
+
+        ocrLauncher = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), r -> {
+            if (r.getResultCode() == RESULT_OK && r.getData() != null) {
+                String t = r.getData().getStringExtra(EXTRA_OCR_TEXT);
+                if (t != null) putTextInEditor(t);
+            }
+        });
+        reviewLauncher = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), r -> {
+            if (r.getResultCode() != RESULT_OK || r.getData() == null) return;
+            String json = r.getData().getStringExtra(ReviewActivity.EXTRA_CONTENT);
+            String action = r.getData().getStringExtra(ReviewActivity.EXTRA_ACTION);
+            if (json == null) return;
+            if (ReviewActivity.ACTION_EDIT.equals(action)) {
+                editor.setContent(SpanCodec.decode(json), true);
+                setExpanded(true, true);
+            } else {
+                savePhrase(json, ReviewActivity.ACTION_SAVE_FIXED.equals(action));
+            }
+        });
+
+        String draft = prefs.draft();
+        if (draft != null) editor.setContent(SpanCodec.decode(draft), false);
+        if (savedInstanceState != null && savedInstanceState.getBoolean("expanded")) setExpanded(true, false);
+        updateEditorLabel();
+
+        adapter.setItems(db.active());
+        refreshCounters(false);
+        handleIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        handleIntent(intent);
+    }
+
+    /** Texto compartilhado de outro app, ou texto vindo do leitor de imagem aberto por compartilhamento. */
+    private void handleIntent(Intent i) {
+        if (i == null) return;
+        String text = null;
+        if (Intent.ACTION_SEND.equals(i.getAction()) && "text/plain".equals(i.getType())) {
+            text = i.getStringExtra(Intent.EXTRA_TEXT);
+        } else if (i.hasExtra(EXTRA_OCR_TEXT)) {
+            text = i.getStringExtra(EXTRA_OCR_TEXT);
+        }
+        if (text != null && !text.trim().isEmpty()) {
+            putTextInEditor(text.trim());
+            i.removeExtra(EXTRA_OCR_TEXT);
+            i.removeExtra(Intent.EXTRA_TEXT);
+        }
+    }
+
+    private void putTextInEditor(String t) {
+        if (editor.isEmpty()) editor.setContent(t, true);
+        else editor.append(t);
+        list.scrollToPosition(0);
+        setExpanded(true, true);
+        Ui.pill(this, "Texto colocado no editor");
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putBoolean("expanded", expanded);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        switchAi.setChecked(prefs.aiEnabled());
+        dateText.setText(todayLabel());
+        refreshCounters(true);
+        setupAnimator();
+        scheduleMidnight();
+        UpdateChecker.dailySilentCheck(this);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        handler.removeCallbacks(midnight);
+        prefs.setDraft(editor.isEmpty() ? null : SpanCodec.encode(editor.content()));
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (expanded) {
+            setExpanded(false, true);
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    private void setupAnimator() {
+        if (!Ui.animationsOn(this)) {
+            list.setItemAnimator(null);
+            return;
+        }
+        DefaultItemAnimator a = new DefaultItemAnimator();
+        a.setAddDuration(280);
+        a.setRemoveDuration(200);
+        a.setMoveDuration(280);
+        a.setChangeDuration(0);
+        a.setSupportsChangeAnimations(false);
+        list.setItemAnimator(a);
+    }
+
+    // ---------- Data e contadores ----------
+
+    private String todayLabel() {
+        String s = new SimpleDateFormat("EEEE, d 'de' MMMM", PT_BR).format(new Date());
+        return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
+    private void scheduleMidnight() {
+        handler.removeCallbacks(midnight);
+        long[] d = PhraseDb.today();
+        handler.postDelayed(midnight, Math.max(1000, d[1] - System.currentTimeMillis() + 500));
+    }
+
+    private void onNewDay() {
+        dateText.setText(todayLabel());
+        refreshCounters(true);
+        scheduleMidnight();
+    }
+
+    private void refreshCounters(boolean animate) {
+        long[] d = PhraseDb.today();
+        int total = db.countTotal(d[0], d[1]);
+        int learned = db.countLearned(d[0], d[1]);
+        int goal = prefs.dailyGoal();
+        int rate = total == 0 ? (learned > 0 ? 100 : 0) : Math.min(100, Math.round(learned * 100f / total));
+        boolean anim = animate && Ui.animationsOn(this);
+
+        countTo(totalNumber, shownTotal, total, "", anim);
+        countTo(learnedNumber, shownLearned, learned, "", anim);
+        countTo(rateNumber, shownRate, rate, "%", anim);
+        shownTotal = total;
+        shownLearned = learned;
+        shownRate = rate;
+
+        SpannableStringBuilder g = new SpannableStringBuilder("Meta: ");
+        int st = g.length();
+        g.append(String.valueOf(learned)).append(" de ").append(String.valueOf(goal));
+        g.setSpan(new StyleSpan(android.graphics.Typeface.BOLD), st, g.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        g.append(" aprendidas");
+        goalText.setText(g);
+
+        boolean hit = learned >= goal;
+        String chip = hit ? "Meta batida!" : "Faltam " + (goal - learned);
+        if (!chip.contentEquals(statusChip.getText())) {
+            statusChip.setText(chip);
+            statusChip.setTextColor(Ui.color(this, hit ? R.color.teal : R.color.orange));
+            statusChip.setBackground(androidx.core.content.ContextCompat.getDrawable(this, R.drawable.bg_chip));
+            statusChip.setBackgroundTintList(ColorStateList.valueOf(Ui.color(this, hit ? R.color.teal_tint : R.color.orange_tint)));
+            if (anim) Ui.pop(statusChip);
+        }
+        int progress = Math.min(100, Math.round(learned * 100f / goal));
+        goalBar.setIndicatorColor(Ui.color(this, hit ? R.color.teal : R.color.orange));
+        goalBar.setProgressCompat(progress, anim);
+
+        String verdict = hit ? "aprendendo bastante!" : rate >= 50 ? "bom ritmo, continue" : "abaixo da meta";
+        rateLine.setText(learned + (learned == 1 ? " aprendida" : " aprendidas") + " ÷ " + total + " no total = " + rate + "% · " + verdict);
+
+        int n = adapter.getItemCount();
+        listCount.setText(n == 1 ? "1 frase" : n + " frases");
+        emptyText.setVisibility(n == 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private void countTo(TextView tv, int from, int to, String suffix, boolean anim) {
+        if (!anim || from < 0 || from == to) {
+            tv.setText(to + suffix);
+            return;
+        }
+        ValueAnimator va = ValueAnimator.ofInt(from, to);
+        va.setDuration(Math.min(700, 180 + 60L * Math.abs(to - from)));
+        va.setInterpolator(new DecelerateInterpolator());
+        va.addUpdateListener(a -> tv.setText(a.getAnimatedValue() + suffix));
+        va.start();
+        Ui.pop(tv);
+    }
+
+    // ---------- Editor ----------
+
+    private void updateEditorLabel() {
+        if (expanded) {
+            editorLabel.setText("Nova frase");
+            editorLabel.setTextColor(Ui.color(this, R.color.ink));
+        } else if (!editor.isEmpty()) {
+            editorLabel.setText("Continuar rascunho…");
+            editorLabel.setTextColor(Ui.color(this, R.color.ink2));
+        } else {
+            editorLabel.setText("Escrever nova frase…");
+            editorLabel.setTextColor(Ui.color(this, R.color.muted));
+        }
+    }
+
+    private void setExpanded(boolean exp, boolean animate) {
+        if (expanded == exp) {
+            if (exp) focusEditor();
+            return;
+        }
+        expanded = exp;
+        updateEditorLabel();
+        ViewCompat.setStateDescription(editorHeader, exp ? "aberto" : "fechado");
+        editorHeader.setContentDescription(exp ? "Fechar editor" : "Abrir editor de frase");
+        boolean anim = animate && Ui.animationsOn(this);
+        ViewGroup.LayoutParams lp = editorPanel.getLayoutParams();
+
+        if (!anim) {
+            editorPanel.setVisibility(exp ? View.VISIBLE : View.GONE);
+            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            editorPanel.setLayoutParams(lp);
+            plusBox.setRotation(exp ? 45f : 0f);
+            chevron.setRotation(exp ? 180f : 0f);
+            btnUndo.setVisibility(exp ? View.VISIBLE : View.GONE);
+            btnRedo.setVisibility(exp ? View.VISIBLE : View.GONE);
+        } else {
+            Object running = editorPanel.getTag(R.id.tag_anim);
+            if (running instanceof ValueAnimator) ((ValueAnimator) running).cancel();
+            int width = editorCard.getWidth() > 0 ? editorCard.getWidth() : list.getWidth();
+            editorPanel.setVisibility(View.VISIBLE);
+            editorPanel.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            int full = editorPanel.getMeasuredHeight();
+            int start = exp ? 0 : editorPanel.getHeight();
+            int end = exp ? full : 0;
+            ValueAnimator va = ValueAnimator.ofInt(start, end);
+            va.setDuration(exp ? 340 : 260);
+            va.setInterpolator(new DecelerateInterpolator(1.8f));
+            va.addUpdateListener(a -> {
+                lp.height = (int) a.getAnimatedValue();
+                editorPanel.setLayoutParams(lp);
+            });
+            va.addListener(new AnimatorListenerAdapter() {
+                boolean cancelled;
+
+                @Override
+                public void onAnimationCancel(Animator animation) {
+                    cancelled = true;
+                }
+
+                @Override
+                public void onAnimationEnd(Animator animation) {
+                    editorPanel.setTag(R.id.tag_anim, null);
+                    if (cancelled) return;
+                    lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                    editorPanel.setLayoutParams(lp);
+                    if (!exp) editorPanel.setVisibility(View.GONE);
+                }
+            });
+            editorPanel.setTag(R.id.tag_anim, va);
+            editorPanel.setAlpha(exp ? 0f : 1f);
+            editorPanel.animate().alpha(exp ? 1f : 0f).setDuration(exp ? 320 : 180).start();
+            va.start();
+
+            plusBox.animate().rotation(exp ? 45f : 0f).setDuration(320).setInterpolator(new OvershootInterpolator(2f)).start();
+            chevron.animate().rotation(exp ? 180f : 0f).setDuration(300).setInterpolator(new DecelerateInterpolator()).start();
+            fade(btnUndo, exp);
+            fade(btnRedo, exp);
+        }
+        editor.updateUndoButtons();
+        if (exp) {
+            focusEditor();
+        } else {
+            WindowInsetsControllerCompat c = WindowCompat.getInsetsController(getWindow(), editor.editText());
+            c.hide(WindowInsetsCompat.Type.ime());
+            editor.editText().clearFocus();
+        }
+    }
+
+    private void fade(View v, boolean in) {
+        v.animate().cancel();
+        if (in) {
+            v.setVisibility(View.VISIBLE);
+            v.setScaleX(0.6f);
+            v.setScaleY(0.6f);
+            v.setAlpha(0f);
+            v.animate().scaleX(1f).scaleY(1f).alpha(v.isEnabled() ? 1f : 0.35f).setDuration(220).setListener(null).start();
+        } else {
+            v.animate().alpha(0f).scaleX(0.6f).scaleY(0.6f).setDuration(150).setListener(new AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(Animator animation) {
+                    v.setVisibility(View.GONE);
+                    v.animate().setListener(null);
+                }
+            }).start();
+        }
+    }
+
+    private void focusEditor() {
+        RichEditText et = editor.editText();
+        et.requestFocus();
+        et.postDelayed(() -> {
+            if (!expanded) return;
+            WindowCompat.getInsetsController(getWindow(), et).show(WindowInsetsCompat.Type.ime());
+        }, 120);
+    }
+
+    private void onDiscard() {
+        if (editor.isEmpty()) {
+            setExpanded(false, true);
+            return;
+        }
+        editor.clear(true);
+        prefs.setDraft(null);
+        Ui.pill(this, "Rascunho descartado (use ↶ para voltar)");
+    }
+
+    // ---------- Salvar ----------
+
+    private void onSave() {
+        SpannableStringBuilder content = SpanCodec.trim(editor.content());
+        if (content.toString().trim().isEmpty()) {
+            Ui.shake(editor.editText());
+            Ui.pill(this, "Escreva uma frase primeiro");
+            return;
+        }
+        String json = SpanCodec.encode(content);
+        if (!prefs.aiEnabled()) {
+            savePhrase(json, false);
+        } else if (prefs.hasApiKey()) {
+            Intent i = new Intent(this, ReviewActivity.class);
+            i.putExtra(ReviewActivity.EXTRA_CONTENT, json);
+            reviewLauncher.launch(i);
+        } else {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle("Revisão com IA sem chave")
+                    .setMessage("Para a IA sugerir correções, coloque a sua chave da API nas configurações. Quer salvar a frase sem revisar agora?")
+                    .setPositiveButton("Salvar sem revisar", (d, w) -> savePhrase(json, false))
+                    .setNeutralButton("Configurar", (d, w) -> startActivity(new Intent(this, SettingsActivity.class).putExtra(SettingsActivity.EXTRA_OPEN_API_KEY, true)))
+                    .setNegativeButton("Cancelar", null)
+                    .show();
+        }
+    }
+
+    private void savePhrase(String json, boolean fixed) {
+        long now = System.currentTimeMillis();
+        long id = db.insert(json, SpanCodec.plain(json), now);
+        Phrase p = db.find(id);
+        if (p == null) return;
+        editor.clear(false);
+        prefs.setDraft(null);
+        updateEditorLabel();
+        adapter.addFirst(p);
+        LinearLayoutManager lm = (LinearLayoutManager) list.getLayoutManager();
+        if (lm != null && lm.findFirstVisibleItemPosition() <= 1) list.scrollToPosition(0);
+        refreshCounters(true);
+        Ui.pill(this, fixed ? "Frase corrigida e salva" : "Frase salva", R.drawable.ic_check);
+    }
+
+    // ---------- Ações das frases ----------
+
+    @Override
+    public void onCopy(Phrase p, View card) {
+        ClipboardManager cm = getSystemService(ClipboardManager.class);
+        CharSequence cs = adapter.display(p);
+        String html = Html.toHtml(new SpannedString(cs), Html.TO_HTML_PARAGRAPH_LINES_CONSECUTIVE);
+        cm.setPrimaryClip(ClipData.newHtmlText("Frase", cs.toString(), html));
+        flashCard(card);
+        // A partir do Android 13 o próprio sistema mostra um aviso ao copiar.
+        if (Build.VERSION.SDK_INT < 33) Ui.pill(this, "Frase copiada", R.drawable.ic_copy);
+    }
+
+    private void flashCard(View card) {
+        if (!Ui.animationsOn(this)) return;
+        android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
+        gd.setCornerRadius(Ui.dp(this, 16));
+        gd.setColor(Ui.color(this, R.color.blue_sel));
+        card.setForeground(gd);
+        gd.setAlpha(0);
+        ValueAnimator va = ValueAnimator.ofInt(0, 150, 0);
+        va.setDuration(520);
+        va.addUpdateListener(a -> gd.setAlpha((int) a.getAnimatedValue()));
+        va.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                card.setForeground(null);
+            }
+        });
+        va.start();
+    }
+
+    @Override
+    public void onMenu(Phrase p, View card) {
+        card.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        if (menuDialog != null && menuDialog.isShowing()) return;
+        Dialog d = new Dialog(this, R.style.Theme_Rascunho_Overlay);
+        View v = LayoutInflater.from(this).inflate(R.layout.dialog_phrase_menu, null);
+        d.setContentView(v);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            WindowCompat.setDecorFitsSystemWindows(w, false);
+            w.setStatusBarColor(Color.TRANSPARENT);
+            w.setNavigationBarColor(Color.TRANSPARENT);
+            WindowInsetsControllerCompat c = WindowCompat.getInsetsController(w, v);
+            c.setAppearanceLightStatusBars(true);
+            c.setAppearanceLightNavigationBars(true);
+        }
+        View scrim = v.findViewById(R.id.menuScrim);
+        View content = v.findViewById(R.id.menuContent);
+        TextView phrase = v.findViewById(R.id.menuPhrase);
+        View box = v.findViewById(R.id.menuBox);
+        phrase.setText(adapter.display(p));
+        content.setVisibility(View.INVISIBLE);
+
+        Runnable close = () -> dismissMenu(d, scrim, content, box, null);
+        scrim.setOnClickListener(x -> close.run());
+        v.findViewById(R.id.menuInfo).setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> showInfo(p)));
+        d.setOnCancelListener(x -> menuDialog = null);
+        d.setOnDismissListener(x -> menuDialog = null);
+        menuDialog = d;
+        d.show();
+
+        v.post(() -> {
+            int[] cardLoc = new int[2];
+            int[] rootLoc = new int[2];
+            card.getLocationOnScreen(cardLoc);
+            v.getLocationOnScreen(rootLoc);
+            WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(v);
+            int topInset = insets != null ? insets.getInsets(WindowInsetsCompat.Type.systemBars()).top : 0;
+            int bottomInset = insets != null ? insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom : 0;
+            int y = cardLoc[1] - rootLoc[1];
+            int h = content.getHeight();
+            int maxY = v.getHeight() - bottomInset - h - Ui.dp(this, 12);
+            y = Math.max(topInset + Ui.dp(this, 12), Math.min(y, maxY));
+            content.setTranslationY(y);
+            content.setTranslationX(cardLoc[0] - rootLoc[0] - Ui.dp(this, 20));
+            content.setVisibility(View.VISIBLE);
+            if (Ui.animationsOn(this)) {
+                scrim.setAlpha(0f);
+                scrim.animate().alpha(1f).setDuration(200).start();
+                phrase.setScaleX(0.97f);
+                phrase.setScaleY(0.97f);
+                phrase.animate().scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(new OvershootInterpolator(2f)).start();
+                box.setPivotX(0);
+                box.setPivotY(0);
+                box.setAlpha(0f);
+                box.setScaleX(0.85f);
+                box.setScaleY(0.85f);
+                box.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(60).setDuration(240)
+                        .setInterpolator(new OvershootInterpolator(1.6f)).start();
+            }
+        });
+    }
+
+    private void dismissMenu(Dialog d, View scrim, View content, View box, Runnable after) {
+        if (!Ui.animationsOn(this)) {
+            d.dismiss();
+            if (after != null) after.run();
+            return;
+        }
+        scrim.animate().alpha(0f).setDuration(160).start();
+        box.animate().alpha(0f).scaleX(0.9f).scaleY(0.9f).setStartDelay(0).setDuration(140).start();
+        content.animate().alpha(0f).setDuration(170).withEndAction(() -> {
+            d.dismiss();
+            if (after != null) after.run();
+        }).start();
+    }
+
+    private void showInfo(Phrase p) {
+        View v = LayoutInflater.from(this).inflate(R.layout.dialog_info, null);
+        ((TextView) v.findViewById(R.id.infoPhrase)).setText(adapter.display(p));
+        Date when = new Date(p.createdAt);
+        ((TextView) v.findViewById(R.id.infoDate)).setText(new SimpleDateFormat("dd/MM/yyyy", PT_BR).format(when));
+        ((TextView) v.findViewById(R.id.infoTime)).setText(new SimpleDateFormat("HH:mm", PT_BR).format(when));
+        AlertDialog d = new MaterialAlertDialogBuilder(this).setView(v).create();
+        v.findViewById(R.id.infoClose).setOnClickListener(x -> d.dismiss());
+        d.show();
+    }
+
+    @Override
+    public void onDelete(Phrase p, View card) {
+        BottomSheetDialog sheet = new BottomSheetDialog(this);
+        View v = LayoutInflater.from(this).inflate(R.layout.sheet_delete, null);
+        sheet.setContentView(v);
+        sheet.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
+        sheet.getBehavior().setSkipCollapsed(true);
+        ((TextView) v.findViewById(R.id.sheetPhrase)).setText(quoted(adapter.display(p)));
+        boolean today = PhraseDb.isToday(p.createdAt);
+        ((TextView) v.findViewById(R.id.learnedSub)).setText(today
+                ? "Sai da lista e soma +1 em aprendidas. Continua contando no total de hoje."
+                : "Sai da lista e soma +1 em aprendidas hoje.");
+        ((TextView) v.findViewById(R.id.typoSub)).setText(today
+                ? "Teve erro de digitação. Sai do total de hoje e não conta como aprendida."
+                : "Teve erro de digitação. Sai da lista e não conta como aprendida.");
+        v.findViewById(R.id.optLearned).setOnClickListener(x -> {
+            sheet.dismiss();
+            removePhrase(p, card, Phrase.LEARNED);
+        });
+        v.findViewById(R.id.optTypo).setOnClickListener(x -> {
+            sheet.dismiss();
+            removePhrase(p, card, Phrase.DELETED);
+        });
+        v.findViewById(R.id.btnCancel).setOnClickListener(x -> sheet.dismiss());
+        sheet.show();
+    }
+
+    private CharSequence quoted(CharSequence cs) {
+        SpannableStringBuilder sb = new SpannableStringBuilder("“");
+        sb.append(cs).append("”");
+        return sb;
+    }
+
+    private void removePhrase(Phrase p, View card, int status) {
+        db.setStatus(p.id, status, System.currentTimeMillis());
+        Runnable done = () -> {
+            adapter.remove(p.id);
+            refreshCounters(true);
+            if (status == Phrase.LEARNED) {
+                Ui.pill(this, "+1 aprendida", R.drawable.ic_check);
+                Ui.pop(learnedNumber);
+            } else {
+                Ui.pill(this, "Frase apagada", R.drawable.ic_trash);
+            }
+        };
+        if (!Ui.animationsOn(this) || card.getParent() == null || !card.isAttachedToWindow()) {
+            done.run();
+            return;
+        }
+        float dx = (status == Phrase.LEARNED ? 1 : -1) * card.getWidth() * 1.1f;
+        card.animate().translationX(dx).alpha(0f).setDuration(260)
+                .setInterpolator(new android.view.animation.AccelerateInterpolator(1.4f))
+                .withEndAction(done).start();
+    }
+}

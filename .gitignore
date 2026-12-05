@@ -1,0 +1,14 @@
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+# Chave de assinatura: só a versão criptografada (signing/release.jks.enc) vai para o repositório
+*.jks
+*.keystore
+!signing/*.enc

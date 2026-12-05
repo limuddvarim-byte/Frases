@@ -1,0 +1,105 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Número da versão: no GitHub Actions vem do número da execução (sempre aumenta),
+// assim cada APK novo instala por cima do anterior.
+def envVersionCode = System.getenv("VERSION_CODE")
+def appVersionCode = envVersionCode ? envVersionCode.toInteger() : 1
+def signingStoreFile = System.getenv("SIGNING_STORE_FILE")
+def signingPassword = System.getenv("SIGNING_PASSWORD")
+def hasReleaseKey = signingStoreFile && signingPassword && file(signingStoreFile).exists()
+def repoSlug = System.getenv("GITHUB_REPOSITORY") ?: "limuddvarim-byte/Frases"
+
+android {
+    namespace 'com.rascunhodefrases.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.rascunhodefrases.app"
+        minSdk 26
+        targetSdk 35
+        versionCode appVersionCode
+        versionName "1.0." + appVersionCode
+        buildConfigField "String", "GITHUB_REPO", "\"${repoSlug}\""
+        // Só processadores de celular (ARM): deixa o APK bem menor
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        release {
+            if (hasReleaseKey) {
+                storeFile file(signingStoreFile)
+                storePassword signingPassword
+                keyAlias "rascunho"
+                keyPassword signingPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig hasReleaseKey ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        resources {
+            excludes += [
+                'META-INF/DEPENDENCIES',
+                'META-INF/LICENSE*',
+                'META-INF/NOTICE*',
+                'META-INF/INDEX.LIST',
+                'META-INF/*.kotlin_module',
+                'META-INF/versions/9/OSGI-INF/MANIFEST.MF',
+                'META-INF/versions/9/module-info.class',
+                'META-INF/FastDoubleParser-*',
+                'META-INF/native-image/**'
+            ]
+        }
+    }
+
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+            all {
+                maxHeapSize = "3g"
+            }
+        }
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'com.google.android.material:material:1.12.0'
+    implementation 'androidx.recyclerview:recyclerview:1.3.2'
+    implementation 'androidx.activity:activity:1.9.3'
+    implementation 'androidx.biometric:biometric:1.1.0'
+    implementation 'androidx.exifinterface:exifinterface:1.3.7'
+    // Leitor de texto (OCR) que roda no próprio celular, sem internet
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
+    // SDK oficial da Anthropic (Claude) para a revisão das frases
+    implementation 'com.anthropic:anthropic-java:3.17.0'
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+    testImplementation 'androidx.test:core:1.6.1'
+    testImplementation 'androidx.test.ext:junit:1.2.1'
+}

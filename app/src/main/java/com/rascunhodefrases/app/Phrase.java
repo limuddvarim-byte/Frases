@@ -1,0 +1,15 @@
+package com.rascunhodefrases.app;
+
+/** Uma frase salva. O conteúdo guarda o texto e a formatação (ver SpanCodec). */
+public final class Phrase {
+    public static final int ACTIVE = 0;
+    public static final int LEARNED = 1;
+    public static final int DELETED = 2;
+
+    public long id;
+    public String content;
+    public String plain;
+    public long createdAt;
+    public int status;
+    public long statusAt;
+}
