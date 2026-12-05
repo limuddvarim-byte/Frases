@@ -1,9 +1,6 @@
 package com.rascunhodefrases.app;
 
 import android.content.Intent;
-import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
-import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
@@ -11,12 +8,10 @@ import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.ArrayAdapter;
 import android.widget.TextView;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
-import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.biometric.BiometricManager;
@@ -28,9 +23,6 @@ import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
 
 public class SettingsActivity extends AppCompatActivity {
     public static final String EXTRA_OPEN_API_KEY = "open_api_key";
@@ -146,6 +138,8 @@ public class SettingsActivity extends AppCompatActivity {
 
         // Tela dividida
         findViewById(R.id.btnSplit).setOnClickListener(v -> openSplit());
+        findViewById(R.id.rowSplitApp).setOnClickListener(v -> SplitScreen.chooseDefault(this, this::updateSplitApp));
+        updateSplitApp();
 
         // Atualizações
         versionText.setText("Versão " + BuildConfig.VERSION_NAME);
@@ -289,85 +283,15 @@ public class SettingsActivity extends AppCompatActivity {
     // ---------- Tela dividida ----------
 
     private void openSplit() {
-        if (isInMultiWindowMode() || Build.VERSION.SDK_INT >= 32) {
-            pickAppForSplit();
-        } else {
-            new MaterialAlertDialogBuilder(this)
-                    .setTitle("Usar em tela dividida")
-                    .setMessage("1. Abra os apps recentes (botão quadrado ou deslize de baixo para cima e segure).\n"
-                            + "2. Toque no ícone do Rascunho de Frases no topo do cartão.\n"
-                            + "3. Escolha “Tela dividida” e depois o outro app.")
-                    .setPositiveButton("Entendi", null)
-                    .show();
-        }
+        if (SplitScreen.canLaunchAdjacent(this)) SplitScreen.open(this);
+        else SplitScreen.showHowTo(this);
     }
 
-    private static final class AppEntry {
-        final CharSequence label;
-        final Drawable icon;
-        final Intent launch;
-
-        AppEntry(CharSequence label, Drawable icon, Intent launch) {
-            this.label = label;
-            this.icon = icon;
-            this.launch = launch;
-        }
-
-        @NonNull
-        @Override
-        public String toString() {
-            return label.toString();
-        }
-    }
-
-    private void pickAppForSplit() {
-        PackageManager pm = getPackageManager();
-        Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> infos = pm.queryIntentActivities(q, 0);
-        List<AppEntry> apps = new ArrayList<>();
-        for (ResolveInfo ri : infos) {
-            if (ri.activityInfo == null || getPackageName().equals(ri.activityInfo.packageName)) continue;
-            Intent launch = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                    .setClassName(ri.activityInfo.packageName, ri.activityInfo.name);
-            apps.add(new AppEntry(ri.loadLabel(pm), ri.loadIcon(pm), launch));
-        }
-        Collections.sort(apps, (a, b) -> a.label.toString().compareToIgnoreCase(b.label.toString()));
-        int iconSize = Ui.dp(this, 32);
-        ArrayAdapter<AppEntry> adapter = new ArrayAdapter<AppEntry>(this, android.R.layout.simple_list_item_1, apps) {
-            @NonNull
-            @Override
-            public View getView(int position, View convertView, @NonNull ViewGroup parent) {
-                TextView tv = (TextView) super.getView(position, convertView, parent);
-                AppEntry e = getItem(position);
-                if (e != null) {
-                    Drawable icon = e.icon.mutate();
-                    icon.setBounds(0, 0, iconSize, iconSize);
-                    tv.setCompoundDrawablesRelative(icon, null, null, null);
-                    tv.setCompoundDrawablePadding(Ui.dp(SettingsActivity.this, 16));
-                    tv.setTextSize(15);
-                    tv.setTextColor(Ui.color(SettingsActivity.this, R.color.ink));
-                }
-                return tv;
-            }
-        };
-        new MaterialAlertDialogBuilder(this)
-                .setTitle("Abrir ao lado")
-                .setAdapter(adapter, (d, which) -> {
-                    Intent launch = new Intent(apps.get(which).launch);
-                    launch.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT | Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
-                    App.skipNextLock = true;
-                    try {
-                        startActivity(launch);
-                        if (!isInMultiWindowMode()) {
-                            Ui.pill(this, "Se não dividir, use os apps recentes → “Tela dividida”");
-                        }
-                    } catch (Exception e) {
-                        App.skipNextLock = false;
-                        Ui.pill(this, "Não deu para abrir esse app");
-                    }
-                })
-                .setNegativeButton("Cancelar", null)
-                .show();
+    private void updateSplitApp() {
+        CharSequence name = SplitScreen.defaultLabel(this);
+        TextView v = findViewById(R.id.splitAppValue);
+        v.setText(name == null ? "Nenhum" : name);
+        v.setTextColor(Ui.color(this, name == null ? R.color.muted : R.color.blue));
     }
 
     // ---------- Atualizações ----------

@@ -53,6 +53,8 @@ import java.util.Locale;
 
 public class MainActivity extends AppCompatActivity implements PhraseAdapter.Callbacks {
     public static final String EXTRA_OCR_TEXT = "ocr_text";
+    /** Texto enviado pelo menu de copiar e colar de outro app ("Enviar frase p/ app"). */
+    public static final String EXTRA_EDITOR_TEXT = "editor_text";
     private static final Locale PT_BR = new Locale("pt", "BR");
 
     private PhraseDb db;
@@ -133,6 +135,13 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
 
         findViewById(R.id.btnCamera).setOnClickListener(v -> ocrLauncher.launch(new Intent(this, OcrActivity.class)));
         findViewById(R.id.btnSettings).setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
+        View btnSplit = findViewById(R.id.btnSplit);
+        btnSplit.setOnClickListener(v -> SplitScreen.open(this));
+        btnSplit.setOnLongClickListener(v -> {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            SplitScreen.chooseDefault(this, null);
+            return true;
+        });
         editorHeader.setOnClickListener(v -> setExpanded(!expanded, true));
         formatBar.findViewById(R.id.btnSave).setOnClickListener(v -> onSave());
         btnDiscard.setOnClickListener(v -> onDiscard());
@@ -164,7 +173,9 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
 
         adapter.setItems(db.active());
         refreshCounters(false);
-        handleIntent(getIntent());
+        // Só na primeira abertura: ao recriar a tela (ou abrir pelos recentes) o texto já foi colocado
+        boolean fromHistory = (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
+        if (savedInstanceState == null && !fromHistory) handleIntent(getIntent());
     }
 
     @Override
@@ -173,7 +184,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         handleIntent(intent);
     }
 
-    /** Texto compartilhado de outro app, ou texto vindo do leitor de imagem aberto por compartilhamento. */
+    /** Texto compartilhado de outro app, enviado pelo menu de copiar e colar, ou vindo do leitor de imagem. */
     private void handleIntent(Intent i) {
         if (i == null) return;
         String text = null;
@@ -181,10 +192,13 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
             text = i.getStringExtra(Intent.EXTRA_TEXT);
         } else if (i.hasExtra(EXTRA_OCR_TEXT)) {
             text = i.getStringExtra(EXTRA_OCR_TEXT);
+        } else if (i.hasExtra(EXTRA_EDITOR_TEXT)) {
+            text = i.getStringExtra(EXTRA_EDITOR_TEXT);
         }
         if (text != null && !text.trim().isEmpty()) {
             putTextInEditor(text.trim());
             i.removeExtra(EXTRA_OCR_TEXT);
+            i.removeExtra(EXTRA_EDITOR_TEXT);
             i.removeExtra(Intent.EXTRA_TEXT);
         }
     }

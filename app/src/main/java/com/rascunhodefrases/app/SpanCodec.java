@@ -86,7 +86,7 @@ public final class SpanCodec {
                 int b = Math.max(0, Math.min(len, e.optInt(2)));
                 if (b <= a) continue;
                 Object span = fromJson(e);
-                if (span != null) sb.setSpan(span, a, b, Spanned.SPAN_EXCLUSIVE_INCLUSIVE);
+                if (span != null) sb.setSpan(span, a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
             return sb;
         } catch (JSONException ex) {

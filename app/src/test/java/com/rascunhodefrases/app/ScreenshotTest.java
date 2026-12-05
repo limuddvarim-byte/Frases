@@ -244,6 +244,13 @@ public class ScreenshotTest {
                     a.findViewById(R.id.btnViewMode).performClick();
                     idle();
                     save(a.getWindow().getDecorView(), "10_ocr_lista");
+                    // Tela cheia: só a imagem, com a barra para usar o texto
+                    a.findViewById(R.id.btnViewMode).performClick();
+                    a.findViewById(R.id.btnFullscreen).performClick();
+                    idle();
+                    iv.fitToText(false);
+                    idle();
+                    save(a.getWindow().getDecorView(), "11_ocr_tela_cheia");
                 } catch (Exception e) {
                     throw new RuntimeException(e);
                 }

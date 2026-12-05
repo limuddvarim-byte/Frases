@@ -418,9 +418,60 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
                         android:lineSpacingMultiplier="1.2"
-                        android:text="O app já funciona em tela dividida. Abra os apps recentes, toque no ícone do Rascunho de Frases e escolha “Tela dividida”. Ou use o botão abaixo." />
+                        android:text="O app já funciona em tela dividida. Abra os apps recentes, toque no ícone do Rascunho de Frases e escolha “Tela dividida”. Ou use o botão abaixo, ou o ícone ao lado das configurações na tela inicial." />
                 </LinearLayout>
             </LinearLayout>
+
+            <View style="@style/Rascunho.SettingsDivider" />
+
+            <LinearLayout
+                android:id="@+id/rowSplitApp"
+                style="@style/Rascunho.SettingsRow">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Text.RowTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="App padrão (opcional)" />
+
+                    <TextView
+                        style="@style/Text.RowSub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Abre direto ao lado pelo atalho da tela inicial" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/splitAppValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:ellipsize="end"
+                    android:maxWidth="140dp"
+                    android:maxLines="1"
+                    android:text="Nenhum"
+                    android:textColor="@color/muted"
+                    android:textSize="14sp" />
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginStart="4dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_chevron_right"
+                    app:tint="@color/faint" />
+            </LinearLayout>
+
+            <View
+                style="@style/Rascunho.SettingsDivider"
+                android:layout_marginBottom="16dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSplit"

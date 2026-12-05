@@ -41,6 +41,14 @@ public class ScreensTest {
         ctx = ApplicationProvider.getApplicationContext();
         Prefs.get(ctx).setAiEnabled(false);
         Prefs.get(ctx).setAnimations(false);
+        // O FileProvider guarda a pasta do app de um teste anterior (cada teste tem outra pasta)
+        try {
+            java.lang.reflect.Field f = androidx.core.content.FileProvider.class.getDeclaredField("sCache");
+            f.setAccessible(true);
+            ((java.util.Map<?, ?>) f.get(null)).clear();
+        } catch (Exception ignored) {
+            // versão sem cache
+        }
     }
 
     private static void idle() {
@@ -222,6 +230,374 @@ public class ScreensTest {
             });
         }
         Prefs.get(ctx).setAnimations(false);
+    }
+
+    /** Estilo de quem cobre a letra i: cor, negrito ou sublinhado (o que o editor aplica). */
+    private static boolean styledAt(Spanned s, int i) {
+        for (Object sp : s.getSpans(i, i + 1, Object.class)) {
+            if (s.getSpanStart(sp) > i || s.getSpanEnd(sp) <= i) continue;
+            if (sp instanceof ForegroundColorSpan || sp instanceof android.text.style.UnderlineSpan) return true;
+            if (sp instanceof StyleSpan && ((StyleSpan) sp).getStyle() != Typeface.NORMAL) return true;
+        }
+        return false;
+    }
+
+    private static boolean boldAt(Spanned s, int i) {
+        for (StyleSpan sp : s.getSpans(i, i + 1, StyleSpan.class)) {
+            if (s.getSpanStart(sp) <= i && s.getSpanEnd(sp) > i && sp.getStyle() == Typeface.BOLD) return true;
+        }
+        return false;
+    }
+
+    /** Depois de colorir, negritar e sublinhar uma seleção, o que for digitado em seguida sai no estilo padrão. */
+    @Test
+    public void typingAfterFormattedSelectionIsPlain() {
+        try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+            sc.onActivity(a -> {
+                RecyclerView list = a.findViewById(R.id.list);
+                list.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2200, View.MeasureSpec.EXACTLY));
+                list.layout(0, 0, 1080, 2200);
+                idle();
+                a.findViewById(R.id.editorHeader).performClick();
+                idle();
+                RichEditText et = a.findViewById(R.id.editText);
+                et.setText("Hello world");
+                et.setSelection(6, 11);
+                android.widget.LinearLayout colors = a.findViewById(R.id.colorRow);
+                colors.getChildAt(1).performClick();
+                a.findViewById(R.id.btnBold).performClick();
+                a.findViewById(R.id.btnUnderline).performClick();
+
+                // Cursor no fim e digita: sai sem cor, sem negrito e sem sublinhado
+                et.setSelection(et.length());
+                et.getText().insert(et.length(), " again");
+                Editable e = et.getText();
+                assertEquals("Hello world again", e.toString());
+                for (int i = 11; i < e.length(); i++) assertTrue("letra " + i + " sem estilo", !styledAt(e, i));
+                assertEquals(RichEditorController.TEXT_COLORS[1], colorAt(e, 10));
+                assertTrue(boldAt(e, 10));
+                assertTrue(!styledAt(e, 5));
+
+                // Teclado que reescreve a palavra inteira ao digitar colado nela ("world" -> "worlds")
+                et.getText().replace(6, 11, "worlds");
+                e = et.getText();
+                assertEquals("Hello worlds again", e.toString());
+                assertTrue("a letra nova sai no padrão", !styledAt(e, 11));
+                assertEquals(RichEditorController.TEXT_COLORS[1], colorAt(e, 10));
+                assertTrue(boldAt(e, 6));
+
+                // Digitar no meio da palavra colorida continua com a cor dela
+                et.getText().insert(8, "X");
+                e = et.getText();
+                assertEquals("Hello woXrlds again", e.toString());
+                assertEquals(RichEditorController.TEXT_COLORS[1], colorAt(e, 8));
+                assertTrue(boldAt(e, 8));
+
+                // Correção automática dentro da palavra mantém o estilo ("woXrld" -> "world")
+                et.getText().replace(6, 12, "world");
+                e = et.getText();
+                assertEquals("Hello worlds again", e.toString());
+                for (int i = 6; i < 11; i++) assertEquals(RichEditorController.TEXT_COLORS[1], colorAt(e, i));
+                assertTrue(!styledAt(e, 11));
+
+                // Digitar antes da palavra colorida também sai no padrão
+                et.getText().insert(6, "big ");
+                e = et.getText();
+                for (int i = 6; i < 10; i++) assertTrue(!styledAt(e, i));
+                assertEquals(RichEditorController.TEXT_COLORS[1], colorAt(e, 10));
+
+                // Mas se a pessoa ligar o negrito sem seleção, o que digitar sai em negrito
+                et.setSelection(et.length());
+                a.findViewById(R.id.btnBold).performClick();
+                et.getText().insert(et.length(), "!");
+                e = et.getText();
+                assertTrue(boldAt(e, e.length() - 1));
+                assertEquals(0, colorAt(e, e.length() - 1));
+            });
+        }
+    }
+
+    /**
+     * Tirar a foto e voltar: o Android pode recriar a tela enquanto a câmera está aberta
+     * (girar o celular, pouca memória). A foto tem que abrir mesmo assim, sem travar.
+     */
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void cameraPhotoSurvivesRecreation() throws Exception {
+        com.google.mlkit.common.sdkinternal.MlKitContext.initializeIfNeeded(ctx);
+        OcrActivity.testReader = bmp -> {
+            java.util.List<OcrImageView.Line> l = new java.util.ArrayList<>();
+            l.add(new OcrImageView.Line("I never thought I'd see you again,", new android.graphics.Rect(100, 400, 700, 440), false));
+            l.add(new OcrImageView.Line("not after everything.", new android.graphics.Rect(160, 460, 640, 500), false));
+            return l;
+        };
+        try (ActivityScenario<OcrActivity> sc = ActivityScenario.launch(OcrActivity.class)) {
+            final int[] rc = new int[1];
+            final android.net.Uri[] photo = new android.net.Uri[1];
+            sc.onActivity(a -> {
+                idle();
+                org.robolectric.shadows.ShadowActivity.IntentForResult ifr = Shadows.shadowOf(a).getNextStartedActivityForResult();
+                assertNotNull("abre a câmera", ifr);
+                assertEquals(android.provider.MediaStore.ACTION_IMAGE_CAPTURE, ifr.intent.getAction());
+                rc[0] = ifr.requestCode;
+                photo[0] = ifr.intent.getParcelableExtra(android.provider.MediaStore.EXTRA_OUTPUT);
+            });
+            assertNotNull(photo[0]);
+
+            // A câmera grava a foto no arquivo combinado
+            java.io.File f = new java.io.File(new java.io.File(ctx.getCacheDir(), "images"), photo[0].getLastPathSegment());
+            android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(800, 600, android.graphics.Bitmap.Config.ARGB_8888);
+            new android.graphics.Canvas(bmp).drawColor(0xFF1C2230);
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
+                bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out);
+            }
+            Shadows.shadowOf(ctx.getContentResolver()).registerInputStreamSupplier(photo[0], () -> {
+                try {
+                    return new java.io.FileInputStream(f);
+                } catch (java.io.FileNotFoundException ex) {
+                    throw new RuntimeException(ex);
+                }
+            });
+
+            // O Android recria a tela enquanto a câmera está aberta, e depois entrega o resultado
+            sc.recreate();
+            sc.onActivity(a -> a.getActivityResultRegistry().dispatchResult(rc[0], android.app.Activity.RESULT_OK, new Intent()));
+            waitFor(sc, a -> ((OcrImageView) a.findViewById(R.id.ocrImage)).lines().size() == 2);
+            sc.onActivity(a -> {
+                OcrImageView iv = a.findViewById(R.id.ocrImage);
+                assertTrue(iv.hasBitmap());
+                // Abre direto em tela cheia, com a barra para usar o texto
+                assertEquals(View.VISIBLE, a.findViewById(R.id.fsBar).getVisibility());
+                assertEquals(View.GONE, a.findViewById(R.id.ocrTopBar).getVisibility());
+                assertEquals(View.GONE, a.findViewById(R.id.ocrPanel).getVisibility());
+                assertTrue(a.findViewById(R.id.fsUse).isEnabled());
+                // Desmarca a primeira linha
+                iv.setSelected(iv.lines().get(0), false);
+            });
+
+            // Girar o celular com a foto aberta: a imagem, a seleção e a tela cheia voltam
+            sc.recreate();
+            waitFor(sc, a -> ((OcrImageView) a.findViewById(R.id.ocrImage)).lines().size() == 2);
+            sc.onActivity(a -> {
+                OcrImageView iv = a.findViewById(R.id.ocrImage);
+                assertTrue(iv.hasBitmap());
+                assertTrue(!iv.lines().get(0).selected);
+                assertTrue(iv.lines().get(1).selected);
+                assertEquals(View.VISIBLE, a.findViewById(R.id.fsBar).getVisibility());
+                assertEquals("1 de 2 linhas selecionadas", ((TextView) a.findViewById(R.id.fsCount)).getText().toString());
+
+                // Voltar sai da tela cheia (e não fecha a tela)
+                a.getOnBackPressedDispatcher().onBackPressed();
+                idle();
+                assertTrue(!a.isFinishing());
+                assertEquals(View.VISIBLE, a.findViewById(R.id.ocrPanel).getVisibility());
+                assertEquals(View.GONE, a.findViewById(R.id.fsBar).getVisibility());
+
+                // O botão de tela cheia abre de novo
+                a.findViewById(R.id.btnFullscreen).performClick();
+                idle();
+                assertEquals(View.VISIBLE, a.findViewById(R.id.fsBar).getVisibility());
+
+                // Usar texto manda só a linha marcada
+                a.findViewById(R.id.fsUse).performClick();
+                Intent next = Shadows.shadowOf(a).getNextStartedActivity();
+                assertNotNull(next);
+                assertEquals("not after everything.", next.getStringExtra(MainActivity.EXTRA_OCR_TEXT));
+            });
+        } finally {
+            OcrActivity.testReader = null;
+        }
+    }
+
+    /** A câmera que grava a foto mas responde "cancelado" também funciona; foto vazia não trava. */
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void cameraOddResultsDoNotCrash() throws Exception {
+        com.google.mlkit.common.sdkinternal.MlKitContext.initializeIfNeeded(ctx);
+        OcrActivity.testReader = bmp -> new java.util.ArrayList<>();
+        try (ActivityScenario<OcrActivity> sc = ActivityScenario.launch(OcrActivity.class)) {
+            final int[] rc = new int[1];
+            final android.net.Uri[] photo = new android.net.Uri[1];
+            sc.onActivity(a -> {
+                idle();
+                org.robolectric.shadows.ShadowActivity.IntentForResult ifr = Shadows.shadowOf(a).getNextStartedActivityForResult();
+                rc[0] = ifr.requestCode;
+                photo[0] = ifr.intent.getParcelableExtra(android.provider.MediaStore.EXTRA_OUTPUT);
+            });
+            // Foto vazia (a câmera criou o arquivo e não gravou nada) com "deu certo": mostra o aviso, sem travar
+            java.io.File f = new java.io.File(new java.io.File(ctx.getCacheDir(), "images"), photo[0].getLastPathSegment());
+            assertTrue(f.createNewFile());
+            Shadows.shadowOf(ctx.getContentResolver()).registerInputStreamSupplier(photo[0], () -> {
+                try {
+                    return new java.io.FileInputStream(f);
+                } catch (java.io.FileNotFoundException ex) {
+                    throw new RuntimeException(ex);
+                }
+            });
+            sc.onActivity(a -> a.getActivityResultRegistry().dispatchResult(rc[0], android.app.Activity.RESULT_OK, new Intent()));
+            waitFor(sc, a -> a.findViewById(R.id.emptyState).getVisibility() == View.VISIBLE);
+
+            // Outra foto: a câmera grava, mas responde "cancelado". Abre mesmo assim
+            final int[] rc2 = new int[1];
+            final android.net.Uri[] photo2 = new android.net.Uri[1];
+            sc.onActivity(a -> {
+                a.findViewById(R.id.emptyCamera).performClick();
+                org.robolectric.shadows.ShadowActivity.IntentForResult ifr = Shadows.shadowOf(a).getNextStartedActivityForResult();
+                rc2[0] = ifr.requestCode;
+                photo2[0] = ifr.intent.getParcelableExtra(android.provider.MediaStore.EXTRA_OUTPUT);
+            });
+            java.io.File f2 = new java.io.File(new java.io.File(ctx.getCacheDir(), "images"), photo2[0].getLastPathSegment());
+            android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(400, 300, android.graphics.Bitmap.Config.ARGB_8888);
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(f2)) {
+                bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out);
+            }
+            Shadows.shadowOf(ctx.getContentResolver()).registerInputStreamSupplier(photo2[0], () -> {
+                try {
+                    return new java.io.FileInputStream(f2);
+                } catch (java.io.FileNotFoundException ex) {
+                    throw new RuntimeException(ex);
+                }
+            });
+            sc.onActivity(a -> a.getActivityResultRegistry().dispatchResult(rc2[0], android.app.Activity.RESULT_CANCELED, null));
+            waitFor(sc, a -> ((OcrImageView) a.findViewById(R.id.ocrImage)).hasBitmap()
+                    && "Nenhum texto encontrado".contentEquals(((TextView) a.findViewById(R.id.statusPill)).getText()));
+            sc.onActivity(a -> {
+                // Sem texto: não entra em tela cheia
+                assertEquals(View.GONE, a.findViewById(R.id.fsBar).getVisibility());
+                assertTrue(!a.isFinishing());
+                // Cancelou de verdade (sem foto nova): continua mostrando a imagem anterior
+                a.findViewById(R.id.srcCamera).performClick();
+                org.robolectric.shadows.ShadowActivity.IntentForResult ifr = Shadows.shadowOf(a).getNextStartedActivityForResult();
+                a.getActivityResultRegistry().dispatchResult(ifr.requestCode, android.app.Activity.RESULT_CANCELED, null);
+                idle();
+                assertTrue(((OcrImageView) a.findViewById(R.id.ocrImage)).hasBitmap());
+                // A foto que está na tela não foi apagada ao abrir a câmera de novo
+                assertTrue(f2.exists());
+                // Mais uma foto, e a tela fecha no meio da leitura: o resultado atrasado é ignorado
+                a.findViewById(R.id.srcCamera).performClick();
+                ifr = Shadows.shadowOf(a).getNextStartedActivityForResult();
+                java.io.File f3 = new java.io.File(new java.io.File(ctx.getCacheDir(), "images"),
+                        ((android.net.Uri) ifr.intent.getParcelableExtra(android.provider.MediaStore.EXTRA_OUTPUT)).getLastPathSegment());
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(f3)) {
+                    bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, out);
+                } catch (java.io.IOException ex) {
+                    throw new RuntimeException(ex);
+                }
+                a.getActivityResultRegistry().dispatchResult(ifr.requestCode, android.app.Activity.RESULT_OK, new Intent());
+            });
+        } finally {
+            OcrActivity.testReader = null;
+        }
+        idle();
+    }
+
+    private static void waitFor(ActivityScenario<OcrActivity> sc, java.util.function.Predicate<OcrActivity> done) throws InterruptedException {
+        final boolean[] ok = new boolean[1];
+        for (int i = 0; i < 250 && !ok[0]; i++) {
+            Thread.sleep(20);
+            idle();
+            sc.onActivity(a -> ok[0] = done.test(a));
+        }
+        assertTrue("esperou a imagem carregar", ok[0]);
+    }
+
+    /** "Enviar frase p/ app" no menu de copiar e colar de outros apps: o texto vai direto para o editor. */
+    @Test
+    public void sendToEditorFromTextSelectionMenu() {
+        // O Android encontra a opção para o menu de texto selecionado
+        Intent q = new Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain");
+        boolean listed = false;
+        for (android.content.pm.ResolveInfo ri : ctx.getPackageManager().queryIntentActivities(q, 0)) {
+            if (SendToEditorActivity.class.getName().equals(ri.activityInfo.name)) {
+                listed = true;
+                // O nome que aparece no menu
+                assertEquals("Enviar frase p/ app", ri.loadLabel(ctx.getPackageManager()).toString());
+            }
+        }
+        assertTrue("aparece no menu de copiar e colar", listed);
+
+        Intent pt = new Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain")
+                .setClassName(ctx, SendToEditorActivity.class.getName())
+                .putExtra(Intent.EXTRA_PROCESS_TEXT, "  Break a leg!  ")
+                .putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true);
+        SendToEditorActivity send = org.robolectric.Robolectric.buildActivity(SendToEditorActivity.class, pt).create().get();
+        assertTrue("não fica aberta", send.isFinishing());
+        Intent next = Shadows.shadowOf(send).getNextStartedActivity();
+        assertNotNull(next);
+        assertEquals(MainActivity.class.getName(), next.getComponent().getClassName());
+        assertEquals("Break a leg!", next.getStringExtra(MainActivity.EXTRA_EDITOR_TEXT));
+        assertTrue((next.getFlags() & Intent.FLAG_ACTIVITY_NEW_TASK) != 0);
+
+        // Nada selecionado: não abre nada
+        SendToEditorActivity empty = org.robolectric.Robolectric.buildActivity(SendToEditorActivity.class,
+                new Intent(Intent.ACTION_PROCESS_TEXT).putExtra(Intent.EXTRA_PROCESS_TEXT, "   ")).create().get();
+        assertEquals(null, Shadows.shadowOf(empty).getNextStartedActivity());
+
+        // O app abre com o texto no editor
+        Prefs.get(ctx).setDraft(null);
+        try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(next)) {
+            sc.onActivity(a -> {
+                idle();
+                RichEditText et = a.findViewById(R.id.editText);
+                assertEquals("Break a leg!", et.getText().toString());
+                assertEquals(View.VISIBLE, a.findViewById(R.id.editorPanel).getVisibility());
+                // Recriar a tela não cola o texto de novo
+            });
+            sc.recreate();
+            sc.onActivity(a -> {
+                idle();
+                RichEditText et = a.findViewById(R.id.editText);
+                assertEquals("Break a leg!", et.getText().toString());
+            });
+        }
+
+        // No próprio editor a opção fica escondida (só a do Rascunho, as de outros apps continuam)
+        android.view.Menu m = new android.widget.PopupMenu(ctx, new View(ctx)).getMenu();
+        m.add(0, 0, 0, "Copiar");
+        m.add(0, 0, 100, "Enviar frase p/ app").setIntent(new Intent().setClassName(ctx.getPackageName(), SendToEditorActivity.class.getName()));
+        m.add(0, 0, 101, "Traduzir").setIntent(new Intent().setClassName("com.example.translate", "com.example.translate.Process"));
+        assertTrue(RichEditText.hideOwnItems(m, ctx.getPackageName()));
+        assertTrue(m.getItem(0).isVisible());
+        assertTrue(!m.getItem(1).isVisible());
+        assertTrue(m.getItem(2).isVisible());
+    }
+
+    /** App padrão da tela dividida: o atalho da tela inicial abre ele direto, ao lado. */
+    @Test
+    public void splitShortcutOpensDefaultApp() {
+        android.content.ComponentName cn = new android.content.ComponentName("com.example.notes", "com.example.notes.Main");
+        Shadows.shadowOf(ctx.getPackageManager()).addActivityIfNotPresent(cn);
+        android.content.IntentFilter launcher = new android.content.IntentFilter(Intent.ACTION_MAIN);
+        launcher.addCategory(Intent.CATEGORY_LAUNCHER);
+        try {
+            Shadows.shadowOf(ctx.getPackageManager()).addIntentFilterForActivity(cn, launcher);
+        } catch (Exception ex) {
+            throw new RuntimeException(ex);
+        }
+        Prefs.get(ctx).setSplitApp(cn.flattenToString());
+        assertEquals(cn, SplitScreen.defaultApp(ctx));
+        try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+            sc.onActivity(a -> {
+                a.findViewById(R.id.btnSplit).performClick();
+                Intent next = Shadows.shadowOf(a).getNextStartedActivity();
+                assertNotNull(next);
+                assertEquals(cn, next.getComponent());
+                assertTrue((next.getFlags() & Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT) != 0);
+            });
+        }
+        // App desinstalado: volta a perguntar
+        Prefs.get(ctx).setSplitApp("com.gone/.Main");
+        assertEquals(null, SplitScreen.defaultApp(ctx));
+        Prefs.get(ctx).setSplitApp(null);
+        try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+            sc.onActivity(a -> {
+                a.findViewById(R.id.btnSplit).performClick();
+                idle();
+                android.app.Dialog d = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+                assertNotNull("pergunta qual app abrir", d);
+                assertTrue(d.isShowing());
+            });
+        }
     }
 
     private static int colorAt(Spanned s, int i) {

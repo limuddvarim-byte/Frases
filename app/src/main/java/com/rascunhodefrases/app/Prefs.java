@@ -75,6 +75,16 @@ public final class Prefs {
         s.edit().putBoolean("merge_lines", v).apply();
     }
 
+    // Tela dividida: app aberto ao lado pelo atalho (pacote/atividade), ou null para escolher na hora
+    public String splitApp() {
+        return s.getString("split_app", null);
+    }
+
+    public void setSplitApp(String component) {
+        if (component == null) s.edit().remove("split_app").apply();
+        else s.edit().putString("split_app", component).apply();
+    }
+
     // Aparência
     public boolean animations() {
         return s.getBoolean("animations", true);

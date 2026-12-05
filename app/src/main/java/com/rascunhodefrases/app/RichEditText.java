@@ -1,7 +1,11 @@
 package com.rascunhodefrases.app;
 
 import android.content.Context;
+import android.content.Intent;
 import android.util.AttributeSet;
+import android.view.ActionMode;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.ViewParent;
 
@@ -17,14 +21,56 @@ public class RichEditText extends AppCompatEditText {
 
     public RichEditText(Context context) {
         super(context);
+        init();
     }
 
     public RichEditText(Context context, AttributeSet attrs) {
         super(context, attrs);
+        init();
     }
 
     public RichEditText(Context context, AttributeSet attrs, int defStyleAttr) {
         super(context, attrs, defStyleAttr);
+        init();
+    }
+
+    /** No próprio editor, "Enviar frase p/ app" não faz sentido (duplicaria o texto): tira do menu. */
+    private void init() {
+        setCustomSelectionActionModeCallback(new ActionMode.Callback() {
+            @Override
+            public boolean onCreateActionMode(ActionMode mode, Menu menu) {
+                return true;
+            }
+
+            @Override
+            public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
+                return hideOwnItems(menu, getContext().getPackageName());
+            }
+
+            @Override
+            public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
+                return false;
+            }
+
+            @Override
+            public void onDestroyActionMode(ActionMode mode) {
+            }
+        });
+    }
+
+    static boolean hideOwnItems(Menu menu, String pkg) {
+        boolean changed = false;
+        for (int i = 0; i < menu.size(); i++) {
+            MenuItem item = menu.getItem(i);
+            Intent in = item.getIntent();
+            // Só o item que abre este próprio app; as opções de outros apps continuam no menu
+            if (item.isVisible() && in != null && in.getComponent() != null
+                    && pkg.equals(in.getComponent().getPackageName())) {
+                item.setVisible(false);
+                changed = true;
+            }
+        }
+        return changed;
     }
 
     public void setSelectionListener(SelectionListener l) {

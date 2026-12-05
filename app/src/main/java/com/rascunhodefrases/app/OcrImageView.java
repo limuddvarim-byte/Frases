@@ -66,6 +66,7 @@ public class OcrImageView extends View {
     private ValueAnimator zoomAnim;
 
     private final Path clip = new Path();
+    private float corner = -1f;
     private final RectF tmp = new RectF();
     private final Paint bmpPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
     private final Paint selFill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -221,8 +222,7 @@ public class OcrImageView extends View {
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) {
         super.onSizeChanged(w, h, ow, oh);
-        clip.reset();
-        clip.addRoundRect(new RectF(0, 0, w, h), 20 * d, 20 * d, Path.Direction.CW);
+        rebuildClip();
         // Mantém o mesmo ponto da imagem no centro, com o mesmo zoom
         float[] center = null;
         if (bitmap != null && ow > 0 && oh > 0) {
@@ -239,6 +239,20 @@ public class OcrImageView extends View {
             ty = h / 2f - center[1] * zoom;
         }
         clampAndApply();
+    }
+
+    /** Cantos arredondados da imagem (0 em tela cheia). */
+    public void setCornerRadius(float px) {
+        if (px == corner) return;
+        corner = px;
+        rebuildClip();
+        invalidate();
+    }
+
+    private void rebuildClip() {
+        clip.reset();
+        float r = corner < 0 ? 20 * d : corner;
+        clip.addRoundRect(new RectF(0, 0, getWidth(), getHeight()), r, r, Path.Direction.CW);
     }
 
     private void computeBase() {

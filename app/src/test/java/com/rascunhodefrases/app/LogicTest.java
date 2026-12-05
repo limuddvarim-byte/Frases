@@ -130,4 +130,15 @@ public class LogicTest {
         assertEquals(1, r.fixes.size());
         assertEquals("apostrophe", r.fixes.get(0).kind);
     }
+
+    @Test
+    public void textFromSelectionMenuBecomesOnePhrase() {
+        assertEquals("I never thought I'd see you again", SendToEditorActivity.clean("  I never thought\nI'd see you \u00A0 again \n"));
+        assertEquals("Break a leg!", SendToEditorActivity.clean("Break a leg!"));
+        assertEquals("", SendToEditorActivity.clean(" \n "));
+        assertEquals("", SendToEditorActivity.clean(null));
+        StringBuilder big = new StringBuilder();
+        for (int i = 0; i < 5000; i++) big.append('a');
+        assertEquals(SendToEditorActivity.MAX_CHARS, SendToEditorActivity.clean(big).length());
+    }
 }

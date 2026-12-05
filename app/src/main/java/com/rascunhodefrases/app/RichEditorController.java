@@ -82,7 +82,8 @@ public final class RichEditorController {
     private int pendingAnchor = -1;
 
     private boolean editing, restoring;
-    private int insStart = -1, insCount = 0;
+    private int insStart = -1, insCount = 0, delCount = 0;
+    private String replacedText = "";
 
     private static final class Snap {
         final String json;
@@ -149,6 +150,8 @@ public final class RichEditorController {
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {
                 editing = true;
                 if (restoring) return;
+                replacedText = count > 0 ? s.subSequence(start, start + count).toString() : "";
+                delCount = count;
                 long now = SystemClock.uptimeMillis();
                 if (now - lastEditTime > 700) {
                     pushUndo(snap());
@@ -165,13 +168,7 @@ public final class RichEditorController {
 
             @Override
             public void afterTextChanged(Editable s) {
-                if (!restoring && insCount > 0 && hasPending()) {
-                    int a = Math.max(0, Math.min(insStart, s.length()));
-                    int b = Math.max(a, Math.min(insStart + insCount, s.length()));
-                    Fmt f = Fmt.read(s);
-                    applyPendingTo(f, a, b);
-                    f.write(s);
-                }
+                if (!restoring && insCount > 0) styleTyped(s);
                 editing = false;
                 pendingAnchor = et.getSelectionStart();
                 updateCount();
@@ -181,6 +178,50 @@ public final class RichEditorController {
         });
         updateCount();
         updateToolbar();
+    }
+
+    /**
+     * Decide o estilo do que acabou de ser digitado ou colado.
+     * O teclado costuma reescrever a palavra inteira a cada letra; por isso compara com o texto
+     * antigo e só olha para o que é realmente novo.
+     * - Letras novas no fim (ou no começo) de um trecho formatado saem no padrão, sem herdar cor,
+     *   negrito etc. Dentro de um trecho formatado, continuam com o estilo dele.
+     * - Quando o teclado troca letras de uma palavra (correção automática), mantém o estilo dela.
+     * - Se o usuário ligou um estilo sem selecionar nada, ele vale para as letras novas.
+     */
+    private void styleTyped(Editable s) {
+        int start = Math.max(0, Math.min(insStart, s.length()));
+        int end = Math.min(s.length(), start + insCount);
+        if (end <= start) return;
+        String now = s.subSequence(start, end).toString();
+        String old = replacedText;
+        int p = 0, max = Math.min(old.length(), now.length());
+        while (p < max && old.charAt(p) == now.charAt(p)) p++;
+        int q = 0;
+        while (q < max - p && old.charAt(old.length() - 1 - q) == now.charAt(now.length() - 1 - q)) q++;
+        int a = start + p, b = end - q;
+        if (b <= a) return;
+        boolean pureInsert = delCount - p - q <= 0;
+        if (pureInsert) trimSpreadSpans(s, a, b);
+        if (hasPending()) {
+            Fmt f = Fmt.read(s);
+            applyPendingTo(f, a, b);
+            f.write(s);
+        }
+    }
+
+    /** Tira das letras novas [a, b) os estilos que só "vazaram" do trecho vizinho. */
+    private static void trimSpreadSpans(Editable s, int a, int b) {
+        for (Object span : s.getSpans(a, b, Object.class)) {
+            if (!Fmt.ours(s, span)) continue;
+            int ss = s.getSpanStart(span), se = s.getSpanEnd(span), fl = s.getSpanFlags(span);
+            if (ss < a && se > b) continue;           // digitou no meio do trecho: herda
+            if (ss < a && se > a) {                   // veio da esquerda e terminou nas letras novas
+                s.setSpan(span, ss, a, fl);
+            } else if (ss >= a && ss < b && se > b) { // veio da direita e começou nas letras novas
+                s.setSpan(span, b, se, fl);
+            }
+        }
     }
 
     public void setListener(Listener l) {
@@ -445,11 +486,19 @@ public final class RichEditorController {
         }
     }
 
-    /** Estado de um atributo no cursor (o que a próxima letra digitada vai ter). */
+    /**
+     * Estado de um atributo no cursor (o que a próxima letra digitada vai ter): o estilo ligado
+     * sem seleção, ou o do trecho quando o cursor está no meio dele. No fim de um trecho, padrão.
+     */
     private boolean currentFlag(int attr, Fmt f) {
         if (pending[attr] != null) return pending[attr];
         int c = cursor();
-        return c > 0 && c <= f.n && f.flag(attr, c - 1);
+        return c > 0 && c < f.n && f.flag(attr, c - 1) && f.flag(attr, c);
+    }
+
+    /** Valor (cor, fundo) que a próxima letra vai herdar: só no meio de um trecho igual. */
+    private static int inheritedInt(int[] arr, int c, int n) {
+        return c > 0 && c < n && arr[c - 1] == arr[c] ? arr[c] : 0;
     }
 
     // ---------- Desfazer / refazer ----------
@@ -528,10 +577,10 @@ public final class RichEditorController {
         if (r == null) {
             for (int a = 0; a < 4; a++) on[a] = currentFlag(a, f);
             int c = cursor();
-            boolean has = c > 0 && c <= f.n;
-            fg = pendingFg != null ? pendingFg : has ? f.fg[c - 1] : 0;
-            bg = pendingBg != null ? pendingBg : has ? f.bg[c - 1] : 0;
-            size = pendingSize != null ? pendingSize : has ? f.sz[c - 1] : 1f;
+            boolean inside = c > 0 && c < f.n;
+            fg = pendingFg != null ? pendingFg : inheritedInt(f.fg, c, f.n);
+            bg = pendingBg != null ? pendingBg : inheritedInt(f.bg, c, f.n);
+            size = pendingSize != null ? pendingSize : inside && Math.abs(f.sz[c - 1] - f.sz[c]) < 0.001f ? f.sz[c] : 1f;
         } else {
             for (int a = 0; a < 4; a++) on[a] = f.covered(a, r[0], r[1]);
             fg = f.uniformFg(r[0], r[1]);
@@ -671,7 +720,7 @@ public final class RichEditorController {
         Float cur;
         if (r == null) {
             int c = cursor();
-            cur = pendingSize != null ? pendingSize : c > 0 && c <= f.n ? f.sz[c - 1] : 1f;
+            cur = pendingSize != null ? pendingSize : c > 0 && c < f.n && Math.abs(f.sz[c - 1] - f.sz[c]) < 0.001f ? f.sz[c] : 1f;
         } else {
             cur = f.uniformSize(r[0], r[1]);
         }
@@ -757,21 +806,21 @@ public final class RichEditorController {
             while (i < len) {
                 int j = i;
                 while (j < len && fg[j] == fg[i]) j++;
-                if (fg[i] != 0) s.setSpan(new ForegroundColorSpan(fg[i]), i, j, Spanned.SPAN_EXCLUSIVE_INCLUSIVE);
+                if (fg[i] != 0) s.setSpan(new ForegroundColorSpan(fg[i]), i, j, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 i = j;
             }
             i = 0;
             while (i < len) {
                 int j = i;
                 while (j < len && bg[j] == bg[i]) j++;
-                if (bg[i] != 0) s.setSpan(new BackgroundColorSpan(bg[i]), i, j, Spanned.SPAN_EXCLUSIVE_INCLUSIVE);
+                if (bg[i] != 0) s.setSpan(new BackgroundColorSpan(bg[i]), i, j, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 i = j;
             }
             i = 0;
             while (i < len) {
                 int j = i;
                 while (j < len && sz[j] == sz[i]) j++;
-                if (Math.abs(sz[i] - 1f) > 0.001f) s.setSpan(new RelativeSizeSpan(sz[i]), i, j, Spanned.SPAN_EXCLUSIVE_INCLUSIVE);
+                if (Math.abs(sz[i] - 1f) > 0.001f) s.setSpan(new RelativeSizeSpan(sz[i]), i, j, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 i = j;
             }
         }
@@ -789,7 +838,7 @@ public final class RichEditorController {
                 }
                 int j = i;
                 while (j < len && arr[j]) j++;
-                s.setSpan(m.make(), i, j, Spanned.SPAN_EXCLUSIVE_INCLUSIVE);
+                s.setSpan(m.make(), i, j, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 i = j;
             }
         }

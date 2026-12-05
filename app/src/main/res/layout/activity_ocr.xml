@@ -8,6 +8,7 @@
     android:orientation="vertical">
 
     <LinearLayout
+        android:id="@+id/ocrTopBar"
         android:layout_width="match_parent"
         android:layout_height="60dp"
         android:gravity="center_vertical"
@@ -185,9 +186,22 @@
                 android:contentDescription="Ver a imagem inteira"
                 android:padding="10dp"
                 android:scaleType="fitCenter"
-                android:src="@drawable/ic_fit"
+                android:src="@drawable/ic_zoom_out"
                 android:stateListAnimator="@animator/press_scale"
                 android:visibility="gone"
+                app:tint="@color/white" />
+
+            <ImageButton
+                android:id="@+id/btnFullscreen"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_overlay_button"
+                android:contentDescription="Abrir a imagem em tela cheia"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_fullscreen"
+                android:stateListAnimator="@animator/press_scale"
                 app:tint="@color/white" />
 
             <com.google.android.material.button.MaterialButton
@@ -212,6 +226,60 @@
                 app:iconTint="@color/white" />
         </LinearLayout>
 
+        <LinearLayout
+            android:id="@+id/fsBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:layout_margin="10dp"
+            android:background="@drawable/bg_fs_bar"
+            android:clickable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="16dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="8dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/fsCount"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/white"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/fsSelectAll"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp"
+                    android:text="Selecionar tudo"
+                    android:textColor="#9DB8FF"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/fsUse"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp"
+                android:text="Usar texto" />
+        </LinearLayout>
+
         <TextView
             android:id="@+id/zoomHint"
             android:layout_width="wrap_content"
@@ -230,6 +298,7 @@
     </FrameLayout>
 
     <LinearLayout
+        android:id="@+id/ocrPanel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
