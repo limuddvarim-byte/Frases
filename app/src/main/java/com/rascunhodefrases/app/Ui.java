@@ -94,6 +94,9 @@ public final class Ui {
             bottom += Math.max(wi.getInsets(WindowInsetsCompat.Type.systemBars()).bottom,
                     wi.getInsets(WindowInsetsCompat.Type.ime()).bottom);
         }
+        // Não cobre a barra de formatação que fica acima do teclado
+        View bar = a.findViewById(R.id.formatBar);
+        if (bar != null && bar.getVisibility() == View.VISIBLE) bottom += bar.getHeight();
         lp.bottomMargin = bottom;
         content.addView(tv, lp);
 

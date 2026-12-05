@@ -9,11 +9,11 @@
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="64dp"
+        android:layout_height="60dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="12dp"
-        android:paddingEnd="20dp">
+        android:paddingEnd="12dp">
 
         <ImageButton
             android:id="@+id/btnBack"
@@ -31,225 +31,308 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
             android:layout_weight="1"
+            android:maxLines="1"
             android:text="Ler texto da imagem" />
+
+        <ImageButton
+            android:id="@+id/srcCamera"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_icon_button"
+            android:contentDescription="Tirar outra foto"
+            android:src="@drawable/ic_camera"
+            android:stateListAnimator="@animator/press_scale"
+            app:tint="@color/ink" />
+
+        <ImageButton
+            android:id="@+id/srcGallery"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="2dp"
+            android:background="@drawable/bg_icon_button"
+            android:contentDescription="Escolher imagem da galeria"
+            android:src="@drawable/ic_image"
+            android:stateListAnimator="@animator/press_scale"
+            app:tint="@color/ink" />
     </LinearLayout>
 
-    <androidx.core.widget.NestedScrollView
-        android:id="@+id/scroll"
+    <!-- A imagem ocupa todo o espaço livre; dá para ampliar com dois dedos. -->
+    <FrameLayout
+        android:id="@+id/imageArea"
         android:layout_width="match_parent"
         android:layout_height="0dp"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
         android:layout_weight="1"
-        android:clipToPadding="false"
-        android:fillViewport="true">
+        android:background="@drawable/bg_image_area">
+
+        <com.rascunhodefrases.app.OcrImageView
+            android:id="@+id/ocrImage"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="Imagem com os textos encontrados. Toque em um texto para selecionar." />
+
+        <!-- Os mesmos textos em lista, com letras grandes -->
+        <ScrollView
+            android:id="@+id/linesScroll"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_lines_panel"
+            android:clipToPadding="false"
+            android:paddingTop="56dp"
+            android:paddingBottom="8dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/linesList"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp" />
+        </ScrollView>
+
+        <LinearLayout
+            android:id="@+id/emptyState"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:padding="24dp">
+
+            <ImageView
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_camera"
+                app:tint="#B7C0D4" />
+
+            <TextView
+                android:id="@+id/emptyText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:gravity="center"
+                android:lineSpacingMultiplier="1.2"
+                android:text="Tire uma foto ou escolha uma imagem com texto em inglês"
+                android:textColor="#D5DBE8"
+                android:textSize="14sp" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/emptyCamera"
+                    style="@style/Widget.Rascunho.Button.Pill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Câmera"
+                    android:textColor="@color/white"
+                    app:icon="@drawable/ic_camera"
+                    app:iconSize="18dp"
+                    app:iconTint="@color/white"
+                    app:strokeColor="#5A6275" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/emptyGallery"
+                    style="@style/Widget.Rascunho.Button.Pill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:text="Galeria"
+                    android:textColor="@color/white"
+                    app:icon="@drawable/ic_image"
+                    app:iconSize="18dp"
+                    app:iconTint="@color/white"
+                    app:strokeColor="#5A6275" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/statusPill"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|start"
+            android:layout_margin="10dp"
+            android:background="@drawable/bg_pill"
+            android:paddingStart="12dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="6dp"
+            android:textColor="@color/white"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/viewTools"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|end"
+            android:layout_margin="8dp"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <ImageButton
+                android:id="@+id/btnFit"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/bg_overlay_button"
+                android:contentDescription="Ver a imagem inteira"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_fit"
+                android:stateListAnimator="@animator/press_scale"
+                android:visibility="gone"
+                app:tint="@color/white" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnViewMode"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginStart="6dp"
+                android:backgroundTint="#B3161A24"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:minHeight="40dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="14dp"
+                android:text="Lista"
+                android:textColor="@color/white"
+                android:textSize="13sp"
+                app:cornerRadius="12dp"
+                app:icon="@drawable/ic_list"
+                app:iconPadding="6dp"
+                app:iconSize="18dp"
+                app:iconTint="@color/white" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/zoomHint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_pill"
+            android:paddingStart="14dp"
+            android:paddingTop="7dp"
+            android:paddingEnd="14dp"
+            android:paddingBottom="7dp"
+            android:text="Afaste dois dedos para ampliar"
+            android:textColor="@color/white"
+            android:textSize="12.5sp"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:paddingStart="20dp"
-            android:paddingEnd="20dp"
-            android:paddingBottom="12dp">
+            android:layout_marginTop="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-            <com.google.android.material.button.MaterialButtonToggleGroup
-                android:id="@+id/sourceGroup"
-                android:layout_width="match_parent"
+            <TextView
+                android:id="@+id/selCount"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:background="@drawable/bg_segment"
-                android:padding="3dp"
-                app:checkedButton="@+id/srcCamera"
-                app:selectionRequired="true"
-                app:singleSelection="true">
+                android:layout_weight="1"
+                android:maxLines="2"
+                android:text="Toque nos textos para escolher"
+                android:textColor="@color/ink2"
+                android:textSize="13sp" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/srcCamera"
-                    style="@style/Widget.Rascunho.Button.Segment"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_weight="1"
-                    android:text="Câmera"
-                    android:textSize="13sp"
-                    app:icon="@drawable/ic_camera" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSelectAll"
+                style="@style/Widget.Rascunho.Button.Text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="0dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:text="Selecionar tudo"
+                android:textColor="@color/blue"
+                android:textSize="13sp" />
+        </LinearLayout>
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/srcGallery"
-                    style="@style/Widget.Rascunho.Button.Segment"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_weight="1"
-                    android:text="Galeria"
-                    android:textSize="13sp"
-                    app:icon="@drawable/ic_image" />
-            </com.google.android.material.button.MaterialButtonToggleGroup>
+        <LinearLayout
+            android:id="@+id/rowMerge"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_review_card"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:minHeight="48dp"
+            android:orientation="horizontal"
+            android:paddingStart="14dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="4dp">
 
-            <FrameLayout
-                android:id="@+id/imageArea"
-                android:layout_width="match_parent"
-                android:layout_height="300dp"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/bg_image_area">
+            <TextView
+                style="@style/Text.RowTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Juntar linhas da legenda numa frase"
+                android:textSize="14sp" />
 
-                <com.rascunhodefrases.app.OcrImageView
-                    android:id="@+id/ocrImage"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:contentDescription="Imagem com os textos encontrados. Toque em um texto para selecionar." />
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/switchMerge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:contentDescription="Juntar linhas da legenda" />
+        </LinearLayout>
 
-                <LinearLayout
-                    android:id="@+id/emptyState"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center"
-                    android:gravity="center_horizontal"
-                    android:orientation="vertical"
-                    android:padding="24dp">
-
-                    <ImageView
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:importantForAccessibility="no"
-                        android:src="@drawable/ic_camera"
-                        app:tint="#B7C0D4" />
-
-                    <TextView
-                        android:id="@+id/emptyText"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:gravity="center"
-                        android:lineSpacingMultiplier="1.2"
-                        android:text="Tire uma foto ou escolha uma imagem com texto em inglês"
-                        android:textColor="#D5DBE8"
-                        android:textSize="14sp" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/statusPill"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="top|start"
-                    android:layout_margin="12dp"
-                    android:background="@drawable/bg_pill"
-                    android:paddingStart="12dp"
-                    android:paddingTop="6dp"
-                    android:paddingEnd="12dp"
-                    android:paddingBottom="6dp"
-                    android:textColor="@color/white"
-                    android:textSize="12sp"
-                    android:textStyle="bold"
-                    android:visibility="gone" />
-            </FrameLayout>
+        <LinearLayout
+            android:id="@+id/previewBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_note"
+            android:orientation="vertical"
+            android:paddingStart="14dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="14dp"
+            android:paddingBottom="10dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
                 <TextView
-                    android:id="@+id/selCount"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Toque nos textos para escolher"
-                    android:textColor="@color/ink2"
-                    android:textSize="13sp" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnSelectAll"
-                    style="@style/Widget.Rascunho.Button.Text"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:minWidth="0dp"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp"
-                    android:text="Selecionar tudo"
-                    android:textColor="@color/blue"
-                    android:textSize="13sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/rowMerge"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:background="@drawable/bg_review_card"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingStart="14dp"
-                android:paddingTop="12dp"
-                android:paddingEnd="12dp"
-                android:paddingBottom="12dp">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        style="@style/Text.RowTitle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Juntar linhas da legenda"
-                        android:textSize="14sp" />
-
-                    <TextView
-                        style="@style/Text.RowSub"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="Linhas empilhadas viram uma frase só, separadas por espaço." />
-                </LinearLayout>
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/switchMerge"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:contentDescription="Juntar linhas da legenda" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/previewBox"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/bg_note"
-                android:orientation="vertical"
-                android:padding="14dp">
-
-                <TextView
                     style="@style/Text.Label"
-                    android:layout_width="wrap_content"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_weight="1"
                     android:fontFamily="@font/inter_semibold_family"
                     android:text="Texto extraído" />
-
-                <TextView
-                    android:id="@+id/previewText"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:lineSpacingMultiplier="1.25"
-                    android:text="Nenhum texto selecionado"
-                    android:textColor="@color/faint"
-                    android:textIsSelectable="false"
-                    android:textSize="16sp" />
 
                 <LinearLayout
                     android:id="@+id/aiHint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
                     <ImageView
-                        android:layout_width="14dp"
-                        android:layout_height="14dp"
+                        android:layout_width="13dp"
+                        android:layout_height="13dp"
                         android:importantForAccessibility="no"
                         android:src="@drawable/ic_sparkle"
                         app:tint="@color/blue" />
@@ -257,14 +340,27 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:text="A IA vai sugerir correções antes de salvar"
+                        android:layout_marginStart="5dp"
+                        android:text="IA revisa antes de salvar"
                         android:textColor="@color/ink2"
-                        android:textSize="12sp" />
+                        android:textSize="11.5sp" />
                 </LinearLayout>
             </LinearLayout>
+
+            <!-- Altura fixa (3 linhas, rola se passar): assim a imagem não muda de tamanho ao selecionar -->
+            <TextView
+                android:id="@+id/previewText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:lineSpacingMultiplier="1.2"
+                android:lines="3"
+                android:scrollbars="vertical"
+                android:text="Nenhum texto selecionado"
+                android:textColor="@color/faint"
+                android:textSize="15sp" />
         </LinearLayout>
-    </androidx.core.widget.NestedScrollView>
+    </LinearLayout>
 
     <LinearLayout
         android:id="@+id/bottomBar"
@@ -272,27 +368,14 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:paddingStart="20dp"
-        android:paddingTop="8dp"
+        android:paddingTop="10dp"
         android:paddingEnd="20dp"
-        android:paddingBottom="16dp">
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnRetake"
-            style="@style/Widget.Rascunho.Button.Outlined"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:maxLines="1"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:text="Nova foto" />
+        android:paddingBottom="14dp">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnUse"
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:layout_weight="2"
             android:enabled="false"
             android:text="Usar texto" />
     </LinearLayout>

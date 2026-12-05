@@ -73,5 +73,7 @@
             android:clipToPadding="false"
             android:paddingBottom="96dp"
             android:scrollbars="none" />
+
+        <include layout="@layout/format_bar" />
     </LinearLayout>
 </FrameLayout>

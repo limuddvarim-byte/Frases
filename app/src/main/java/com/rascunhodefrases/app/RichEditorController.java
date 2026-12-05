@@ -37,19 +37,17 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Editor de texto rico: negrito, itálico, sublinhado, riscado, cor, marca-texto e tamanho,
- * aplicados por letra, seleção, palavra ou texto inteiro, com desfazer/refazer.
+ * Editor de texto rico: negrito, itálico, sublinhado, riscado, cor, marca-texto e tamanho.
+ * Tudo vale para o trecho selecionado com o seletor de texto do Android (uma letra, uma palavra
+ * ou o texto todo); sem seleção, vale para o que for digitado a seguir. Tem desfazer/refazer.
  */
 public final class RichEditorController {
-    public enum Mode {LETTER, SELECTION, WORD, ALL}
-
     static final int BOLD = 0, ITALIC = 1, UNDER = 2, STRIKE = 3;
 
     static final int[] TEXT_COLORS = {0, 0xFF2557D6, 0xFFC2410C, 0xFF0F766E, 0xFF7C3AED, 0xFFBE185D, 0xFFDC2626, 0xFF8A5A2B};
     static final String[] TEXT_COLOR_NAMES = {"Preto (padrão)", "Azul", "Laranja", "Verde", "Roxo", "Rosa", "Vermelho", "Marrom"};
     static final int[] HIGHLIGHTS = {0, 0xFFFFE58F, 0xFFBBF7D0, 0xFFBFDBFE, 0xFFFBCFE8, 0xFFFED7AA, 0xFFE9D5FF};
     static final String[] HIGHLIGHT_NAMES = {"Sem marca-texto", "Amarelo", "Verde", "Azul", "Rosa", "Laranja", "Lilás"};
-    static final int[] ALTERNATE = {0xFF2557D6, 0xFFC2410C, 0xFF0F766E, 0xFF7C3AED, 0xFFBE185D};
     static final int[] CUSTOM = {
             0xFF16181D, 0xFF4B5563, 0xFF9CA3AF, 0xFF1E3A8A, 0xFF2563EB,
             0xFF0EA5E9, 0xFF0891B2, 0xFF0D9488, 0xFF15803D, 0xFF65A30D,
@@ -64,8 +62,8 @@ public final class RichEditorController {
 
     private final Activity activity;
     private final RichEditText et;
-    private final MaterialButton btnBold, btnItalic, btnUnderline, btnStrike, btnSize, btnClear, btnAlternate;
-    private final MaterialButtonToggleGroup modeGroup;
+    private final MaterialButton btnBold, btnItalic, btnUnderline, btnStrike, btnSize, btnClear;
+    private final MaterialButtonToggleGroup paletteGroup;
     private final LinearLayout colorRow, highlightRow;
     private final ImageButton btnUndo, btnRedo;
     private final TextView charCount;
@@ -74,8 +72,8 @@ public final class RichEditorController {
     private View customColorView;
     private int lastCustomColor = 0;
 
-    private Mode mode = Mode.SELECTION;
     private Listener listener;
+    private boolean typingHintShown;
 
     // Formatação "pendente": vale para o que for digitado a seguir quando não há nada selecionado.
     private final Boolean[] pending = new Boolean[4];
@@ -101,22 +99,25 @@ public final class RichEditorController {
     private final ArrayDeque<Snap> redo = new ArrayDeque<>();
     private long lastEditTime = 0;
 
-    public RichEditorController(Activity a, View root) {
+    /**
+     * @param editorRoot cartão com a caixa de texto, desfazer/refazer e contador
+     * @param bar        barra de formatação (fica acima do teclado)
+     */
+    public RichEditorController(Activity a, View editorRoot, View bar) {
         activity = a;
-        et = root.findViewById(R.id.editText);
-        btnBold = root.findViewById(R.id.btnBold);
-        btnItalic = root.findViewById(R.id.btnItalic);
-        btnUnderline = root.findViewById(R.id.btnUnderline);
-        btnStrike = root.findViewById(R.id.btnStrike);
-        btnSize = root.findViewById(R.id.btnSize);
-        btnClear = root.findViewById(R.id.btnClear);
-        btnAlternate = root.findViewById(R.id.btnAlternate);
-        modeGroup = root.findViewById(R.id.modeGroup);
-        colorRow = root.findViewById(R.id.colorRow);
-        highlightRow = root.findViewById(R.id.highlightRow);
-        btnUndo = root.findViewById(R.id.btnUndo);
-        btnRedo = root.findViewById(R.id.btnRedo);
-        charCount = root.findViewById(R.id.charCount);
+        et = editorRoot.findViewById(R.id.editText);
+        btnUndo = editorRoot.findViewById(R.id.btnUndo);
+        btnRedo = editorRoot.findViewById(R.id.btnRedo);
+        charCount = editorRoot.findViewById(R.id.charCount);
+        btnBold = bar.findViewById(R.id.btnBold);
+        btnItalic = bar.findViewById(R.id.btnItalic);
+        btnUnderline = bar.findViewById(R.id.btnUnderline);
+        btnStrike = bar.findViewById(R.id.btnStrike);
+        btnSize = bar.findViewById(R.id.btnSize);
+        btnClear = bar.findViewById(R.id.btnClear);
+        paletteGroup = bar.findViewById(R.id.paletteGroup);
+        colorRow = bar.findViewById(R.id.colorRow);
+        highlightRow = bar.findViewById(R.id.highlightRow);
 
         // Sublinhado e riscado desenhados no próprio botão
         btnUnderline.setPaintFlags(btnUnderline.getPaintFlags() | android.graphics.Paint.UNDERLINE_TEXT_FLAG);
@@ -128,24 +129,13 @@ public final class RichEditorController {
         btnStrike.setOnClickListener(v -> toggle(STRIKE, v));
         btnClear.setOnClickListener(v -> clearFormatting(v));
         btnSize.setOnClickListener(this::showSizeMenu);
-        btnAlternate.setOnClickListener(v -> alternateColors(v));
         btnUndo.setOnClickListener(v -> undo());
         btnRedo.setOnClickListener(v -> redo());
 
-        btnAlternate.setText(alternateLabel());
-        btnAlternate.setIconResource(R.drawable.ic_palette);
-        btnAlternate.setIconTint(ColorStateList.valueOf(Ui.color(a, R.color.ink2)));
-        btnAlternate.setIconPadding(Ui.dp(a, 10));
-
-        modeGroup.addOnButtonCheckedListener((g, id, checked) -> {
+        // "Cor" mostra as cores da letra; "Fundo" mostra as cores de marca-texto.
+        paletteGroup.addOnButtonCheckedListener((g, id, checked) -> {
             if (!checked) return;
-            if (id == R.id.modeLetter) mode = Mode.LETTER;
-            else if (id == R.id.modeWord) mode = Mode.WORD;
-            else if (id == R.id.modeAll) mode = Mode.ALL;
-            else mode = Mode.SELECTION;
-            int[] r = range();
-            if (r != null) flash(r[0], r[1]);
-            updateToolbar();
+            showPalette(id == R.id.palHighlight);
         });
 
         buildSwatches();
@@ -242,49 +232,15 @@ public final class RichEditorController {
         setContent("", keepHistory);
     }
 
-    // ---------- Intervalo conforme o modo ----------
+    // ---------- Trecho selecionado ----------
 
-    private static boolean wordChar(char c) {
-        return Character.isLetterOrDigit(c) || c == '\'' || c == '’' || c == '-';
-    }
-
+    /** Trecho selecionado com o seletor do Android, ou null se só há o cursor. */
     int[] range() {
-        Editable e = et.getText();
-        int len = e == null ? 0 : e.length();
         int s = et.getSelectionStart(), en = et.getSelectionEnd();
-        if (s < 0 || en < 0) {
-            s = len;
-            en = len;
-        }
-        if (s > en) {
-            int t = s;
-            s = en;
-            en = t;
-        }
-        switch (mode) {
-            case ALL:
-                return len == 0 ? null : new int[]{0, len};
-            case WORD: {
-                if (s != en) {
-                    while (s > 0 && wordChar(e.charAt(s - 1))) s--;
-                    while (en < len && wordChar(e.charAt(en))) en++;
-                    return new int[]{s, en};
-                }
-                int a = s, b = s;
-                while (a > 0 && wordChar(e.charAt(a - 1))) a--;
-                while (b < len && wordChar(e.charAt(b))) b++;
-                return a < b ? new int[]{a, b} : null;
-            }
-            case LETTER: {
-                if (s != en) return new int[]{s, en};
-                if (len == 0) return null;
-                int p = s > 0 ? s - 1 : 0;
-                if (Character.isWhitespace(e.charAt(p)) && s < len && !Character.isWhitespace(e.charAt(s))) p = s;
-                return new int[]{p, p + 1};
-            }
-            default:
-                return s == en ? null : new int[]{s, en};
-        }
+        if (s < 0 || en < 0 || s == en) return null;
+        int len = et.length();
+        int a = Math.max(0, Math.min(s, en)), b = Math.min(len, Math.max(s, en));
+        return a < b ? new int[]{a, b} : null;
     }
 
     private int cursor() {
@@ -307,6 +263,7 @@ public final class RichEditorController {
             boolean cur = currentFlag(attr, Fmt.read(e));
             setPendingFlag(attr, !cur);
             Ui.pop(from);
+            typingHint();
             updateToolbar();
             return;
         }
@@ -327,6 +284,7 @@ public final class RichEditorController {
             pendingFg = color;
             pendingAnchor = cursor();
             Ui.pop(from);
+            typingHint();
             updateToolbar();
             return;
         }
@@ -346,6 +304,7 @@ public final class RichEditorController {
             pendingBg = color;
             pendingAnchor = cursor();
             Ui.pop(from);
+            typingHint();
             updateToolbar();
             return;
         }
@@ -363,38 +322,13 @@ public final class RichEditorController {
         if (r == null) {
             pendingSize = size;
             pendingAnchor = cursor();
+            typingHint();
             updateToolbar();
             return;
         }
         recordFormat();
         Fmt f = Fmt.read(e);
         for (int i = r[0]; i < r[1]; i++) f.sz[i] = size;
-        f.write(e);
-        afterFormat(r, from);
-    }
-
-    public void alternateColors(View from) {
-        haptic(from);
-        prepare();
-        Editable e = et.getText();
-        if (e == null || e.length() == 0) {
-            Ui.pill(activity, "Escreva algo primeiro");
-            return;
-        }
-        int[] r = range();
-        if (r == null) r = new int[]{0, e.length()};
-        recordFormat();
-        Fmt f = Fmt.read(e);
-        int k = 0;
-        // Continua a sequência de cores a partir da cor da letra anterior, se ela fizer parte do ciclo.
-        if (r[0] > 0) {
-            int prev = f.fg[r[0] - 1];
-            for (int i = 0; i < ALTERNATE.length; i++) if (ALTERNATE[i] == prev) k = i + 1;
-        }
-        for (int i = r[0]; i < r[1]; i++) {
-            if (Character.isWhitespace(e.charAt(i))) continue;
-            f.fg[i] = ALTERNATE[k++ % ALTERNATE.length];
-        }
         f.write(e);
         afterFormat(r, from);
     }
@@ -420,6 +354,26 @@ public final class RichEditorController {
         }
         f.write(e);
         afterFormat(r, from);
+    }
+
+    /** Sem nada selecionado o estilo vale para o que for digitado; avisa isso uma vez. */
+    private void typingHint() {
+        if (typingHintShown || isEmpty()) return;
+        typingHintShown = true;
+        Ui.pill(activity, "Nada selecionado: vale para o que você digitar agora");
+    }
+
+    private void showPalette(boolean highlight) {
+        View show = highlight ? highlightRow : colorRow;
+        View hide = highlight ? colorRow : highlightRow;
+        if (show.getVisibility() == View.VISIBLE) return;
+        hide.setVisibility(View.GONE);
+        show.setVisibility(View.VISIBLE);
+        if (Ui.animationsOn(activity)) {
+            show.setAlpha(0f);
+            show.setTranslationX(Ui.dp(activity, 14));
+            show.animate().alpha(1f).translationX(0).setDuration(200).start();
+        }
     }
 
     private void afterFormat(int[] r, View from) {
@@ -559,7 +513,9 @@ public final class RichEditorController {
 
     private void updateCount() {
         int n = et.length();
-        charCount.setText(n == 0 ? "" : n == 1 ? "1 caractere" : n + " caracteres");
+        charCount.setGravity(n == 0 ? Gravity.START : Gravity.END);
+        charCount.setText(n == 0 ? "Para colorir: selecione as letras e toque numa cor"
+                : n == 1 ? "1 caractere" : n + " caracteres");
     }
 
     void updateToolbar() {
@@ -656,7 +612,7 @@ public final class RichEditorController {
 
     private View swatch(SwatchDrawable d, String label) {
         View v = new View(activity);
-        int size = Ui.dp(activity, 36);
+        int size = Ui.dp(activity, 34);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
         lp.setMarginEnd(Ui.dp(activity, 8));
         v.setLayoutParams(lp);
@@ -730,18 +686,6 @@ public final class RichEditorController {
             return true;
         });
         pm.show();
-    }
-
-    private CharSequence alternateLabel() {
-        SpannableStringBuilder sb = new SpannableStringBuilder("Alternar ");
-        String w = "cores";
-        for (int i = 0; i < w.length(); i++) {
-            int st = sb.length();
-            sb.append(w.charAt(i));
-            sb.setSpan(new ForegroundColorSpan(ALTERNATE[i % ALTERNATE.length]), st, st + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        }
-        sb.append(" letra a letra");
-        return sb;
     }
 
     // ---------- Formatação por letra ----------

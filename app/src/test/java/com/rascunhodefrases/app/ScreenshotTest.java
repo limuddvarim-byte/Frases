@@ -57,6 +57,27 @@ public class ScreenshotTest {
         }
     }
 
+    private static void saveWithKeyboard(View v, String name, int ime) throws Exception {
+        View root = v.getRootView();
+        Bitmap b = Bitmap.createBitmap(root.getWidth(), root.getHeight(), Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        c.drawColor(Color.WHITE);
+        root.draw(c);
+        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0xFF1F2329);
+        c.drawRect(0, root.getHeight() - ime, root.getWidth(), root.getHeight(), p);
+        p.setColor(0xFF9AA0AC);
+        p.setTextSize(42);
+        p.setTextAlign(android.graphics.Paint.Align.CENTER);
+        c.drawText("(teclado)", root.getWidth() / 2f, root.getHeight() - ime / 2f, p);
+        File dir = new File("build/screenshots");
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        try (FileOutputStream os = new FileOutputStream(new File(dir, name + ".png"))) {
+            b.compress(Bitmap.CompressFormat.PNG, 100, os);
+        }
+    }
+
     private static void seed(Context ctx) {
         PhraseDb db = PhraseDb.get(ctx);
         if (!db.active().isEmpty()) return;
@@ -90,15 +111,30 @@ public class ScreenshotTest {
                     idle();
                     RichEditText et = a.findViewById(R.id.editText);
                     et.setText("Break a leg tonight!");
-                    a.findViewById(R.id.modeWord).performClick();
-                    et.setSelection(9);
+                    android.widget.LinearLayout colors = a.findViewById(R.id.colorRow);
+                    et.setSelection(8, 11);
                     a.findViewById(R.id.btnBold).performClick();
-                    ((android.widget.LinearLayout) a.findViewById(R.id.colorRow)).getChildAt(1).performClick();
-                    a.findViewById(R.id.modeAll).performClick();
-                    a.findViewById(R.id.modeLetter).performClick();
-                    et.setSelection(12, 19);
-                    a.findViewById(R.id.btnAlternate).performClick();
-                    et.setSelection(9);
+                    colors.getChildAt(1).performClick();
+                    // uma cor por letra em "tonight", escolhidas uma a uma
+                    int[] pick = {2, 3, 4, 5, 1, 2, 3};
+                    for (int i = 0; i < pick.length; i++) {
+                        et.setSelection(12 + i, 13 + i);
+                        colors.getChildAt(pick[i]).performClick();
+                    }
+                    et.requestFocus();
+                    et.setSelection(14, 15);
+                    idle();
+                    // Teclado simulado (o Robolectric não desenha o teclado de verdade)
+                    View root = a.findViewById(R.id.root);
+                    int ime = (int) (300 * a.getResources().getDisplayMetrics().density);
+                    androidx.core.view.ViewCompat.dispatchApplyWindowInsets(root, new androidx.core.view.WindowInsetsCompat.Builder()
+                            .setInsets(androidx.core.view.WindowInsetsCompat.Type.ime(), androidx.core.graphics.Insets.of(0, 0, 0, ime))
+                            .setVisible(androidx.core.view.WindowInsetsCompat.Type.ime(), true).build());
+                    idle();
+                    saveWithKeyboard(a.getWindow().getDecorView(), "2_editor_teclado", ime);
+                    androidx.core.view.ViewCompat.dispatchApplyWindowInsets(root, new androidx.core.view.WindowInsetsCompat.Builder().build());
+                    idle();
+                    ((com.google.android.material.button.MaterialButtonToggleGroup) a.findViewById(R.id.paletteGroup)).check(R.id.palHighlight);
                     idle();
                     save(a.getWindow().getDecorView(), "2_editor");
 
@@ -198,7 +234,16 @@ public class ScreenshotTest {
                     m.setAccessible(true);
                     m.invoke(a);
                     idle();
+                    a.findViewById(R.id.viewTools).setVisibility(View.VISIBLE);
+                    iv.fitToText(false);
+                    idle();
                     save(a.getWindow().getDecorView(), "9_ocr");
+                    java.lang.reflect.Method b = OcrActivity.class.getDeclaredMethod("buildLinesList");
+                    b.setAccessible(true);
+                    b.invoke(a);
+                    a.findViewById(R.id.btnViewMode).performClick();
+                    idle();
+                    save(a.getWindow().getDecorView(), "10_ocr_lista");
                 } catch (Exception e) {
                     throw new RuntimeException(e);
                 }

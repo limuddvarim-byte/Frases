@@ -12,8 +12,12 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
+import android.text.method.ScrollingMovementMethod;
 import android.text.style.StyleSpan;
+import android.view.LayoutInflater;
 import android.view.View;
+import android.widget.CheckBox;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.activity.result.ActivityResultLauncher;
@@ -24,7 +28,6 @@ import androidx.core.content.FileProvider;
 import androidx.exifinterface.media.ExifInterface;
 
 import com.google.android.material.button.MaterialButton;
-import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.mlkit.vision.common.InputImage;
 import com.google.mlkit.vision.text.Text;
@@ -44,14 +47,14 @@ import java.util.concurrent.Executors;
 public class OcrActivity extends AppCompatActivity {
     private OcrImageView image;
     private View emptyState;
-    private TextView statusPill, selCount, previewText;
-    private MaterialButton btnSelectAll, btnUse, btnRetake;
+    private TextView statusPill, selCount, previewText, zoomHint;
+    private MaterialButton btnSelectAll, btnUse, btnViewMode;
     private MaterialSwitch switchMerge;
-    private MaterialButtonToggleGroup sourceGroup;
-    private View aiHint;
+    private View aiHint, viewTools, btnFit, linesScroll;
+    private LinearLayout linesList;
     private Uri photoUri;
     private boolean fromShare;
-    private boolean useGallery;
+    private boolean listMode;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
     private TextRecognizer recognizer;
@@ -73,10 +76,15 @@ public class OcrActivity extends AppCompatActivity {
         previewText = findViewById(R.id.previewText);
         btnSelectAll = findViewById(R.id.btnSelectAll);
         btnUse = findViewById(R.id.btnUse);
-        btnRetake = findViewById(R.id.btnRetake);
         switchMerge = findViewById(R.id.switchMerge);
-        sourceGroup = findViewById(R.id.sourceGroup);
         aiHint = findViewById(R.id.aiHint);
+        viewTools = findViewById(R.id.viewTools);
+        btnFit = findViewById(R.id.btnFit);
+        btnViewMode = findViewById(R.id.btnViewMode);
+        linesScroll = findViewById(R.id.linesScroll);
+        linesList = findViewById(R.id.linesList);
+        zoomHint = findViewById(R.id.zoomHint);
+        previewText.setMovementMethod(new ScrollingMovementMethod());
 
         switchMerge.setChecked(Prefs.get(this).mergeLines());
         aiHint.setVisibility(Prefs.get(this).aiEnabled() ? View.VISIBLE : View.GONE);
@@ -84,23 +92,18 @@ public class OcrActivity extends AppCompatActivity {
         findViewById(R.id.rowMerge).setOnClickListener(v -> switchMerge.toggle());
         switchMerge.setOnCheckedChangeListener((b, on) -> updatePreview());
         image.setListener(this::updatePreview);
+        image.setZoomListener(zoomed -> fadeView(btnFit, zoomed && !listMode));
+        btnFit.setOnClickListener(v -> image.resetZoom(true));
+        btnViewMode.setOnClickListener(v -> setListMode(!listMode));
         btnSelectAll.setOnClickListener(v -> {
             boolean all = true;
             for (OcrImageView.Line l : image.lines()) all &= l.selected;
             image.setAllSelected(!all);
         });
-        findViewById(R.id.srcCamera).setOnClickListener(v -> {
-            useGallery = false;
-            openCamera();
-        });
-        findViewById(R.id.srcGallery).setOnClickListener(v -> {
-            useGallery = true;
-            openGallery();
-        });
-        btnRetake.setOnClickListener(v -> {
-            if (useGallery) openGallery();
-            else openCamera();
-        });
+        findViewById(R.id.srcCamera).setOnClickListener(v -> openCamera());
+        findViewById(R.id.srcGallery).setOnClickListener(v -> openGallery());
+        findViewById(R.id.emptyCamera).setOnClickListener(v -> openCamera());
+        findViewById(R.id.emptyGallery).setOnClickListener(v -> openGallery());
         btnUse.setOnClickListener(v -> useText());
 
         takePicture = registerForActivityResult(new ActivityResultContracts.TakePicture(), ok -> {
@@ -112,17 +115,13 @@ public class OcrActivity extends AppCompatActivity {
 
         if (savedInstanceState != null) {
             photoUri = savedInstanceState.getParcelable("photo");
-            useGallery = savedInstanceState.getBoolean("gallery");
         }
-        sourceGroup.check(useGallery ? R.id.srcGallery : R.id.srcCamera);
 
         Intent i = getIntent();
         if (Intent.ACTION_SEND.equals(i.getAction())) {
             fromShare = true;
             Uri u = Build.VERSION.SDK_INT >= 33 ? i.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class) : i.getParcelableExtra(Intent.EXTRA_STREAM);
             if (u != null && savedInstanceState == null) {
-                useGallery = true;
-                sourceGroup.check(R.id.srcGallery);
                 load(u, false);
             }
         } else if (savedInstanceState == null) {
@@ -135,7 +134,6 @@ public class OcrActivity extends AppCompatActivity {
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putParcelable("photo", photoUri);
-        out.putBoolean("gallery", useGallery);
     }
 
     @Override
@@ -146,7 +144,6 @@ public class OcrActivity extends AppCompatActivity {
     }
 
     private void openCamera() {
-        sourceGroup.check(R.id.srcCamera);
         try {
             File dir = new File(getCacheDir(), "images");
             if (!dir.exists() && !dir.mkdirs()) throw new IllegalStateException("cache");
@@ -167,7 +164,6 @@ public class OcrActivity extends AppCompatActivity {
     }
 
     private void openGallery() {
-        sourceGroup.check(R.id.srcGallery);
         try {
             App.skipNextLock = true;
             pickImage.launch(new PickVisualMediaRequest.Builder()
@@ -193,6 +189,9 @@ public class OcrActivity extends AppCompatActivity {
 
     private void load(Uri uri, boolean camera) {
         emptyState.setVisibility(View.GONE);
+        setListMode(false);
+        viewTools.setVisibility(View.GONE);
+        linesList.removeAllViews();
         showStatus("Lendo texto…");
         image.setScanning(true);
         io.execute(() -> {
@@ -277,10 +276,15 @@ public class OcrActivity extends AppCompatActivity {
                     });
                     preselect(lines, bmp.getHeight());
                     image.setLines(lines);
+                    buildLinesList();
                     if (lines.isEmpty()) {
                         showStatus("Nenhum texto encontrado");
                     } else {
                         showStatus(null);
+                        fadeView(viewTools, true);
+                        // Já aproxima a parte da foto que tem texto, e mostra que dá para ampliar mais.
+                        image.postDelayed(() -> image.fitToText(true), 120);
+                        showZoomHint();
                     }
                     updatePreview();
                 })
@@ -289,6 +293,88 @@ public class OcrActivity extends AppCompatActivity {
                     image.setScanning(false);
                     showStatus("Não deu para ler o texto");
                 });
+    }
+
+    private void fadeView(View v, boolean show) {
+        if ((v.getVisibility() == View.VISIBLE) == show) return;
+        v.animate().cancel();
+        if (!Ui.animationsOn(this)) {
+            v.setVisibility(show ? View.VISIBLE : View.GONE);
+            return;
+        }
+        if (show) {
+            v.setVisibility(View.VISIBLE);
+            v.setAlpha(0f);
+            v.setScaleX(0.85f);
+            v.setScaleY(0.85f);
+            v.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200).withEndAction(null).start();
+        } else {
+            v.animate().alpha(0f).scaleX(0.85f).scaleY(0.85f).setDuration(150)
+                    .withEndAction(() -> v.setVisibility(View.GONE)).start();
+        }
+    }
+
+    private void showZoomHint() {
+        zoomHint.animate().cancel();
+        zoomHint.setVisibility(View.VISIBLE);
+        zoomHint.setAlpha(0f);
+        zoomHint.animate().alpha(1f).setStartDelay(500).setDuration(250).withEndAction(() ->
+                zoomHint.animate().alpha(0f).setStartDelay(2800).setDuration(300)
+                        .withEndAction(() -> zoomHint.setVisibility(View.GONE)).start()).start();
+    }
+
+    /** Alterna entre a foto com as caixas e a lista com os textos em letra grande. */
+    private void setListMode(boolean on) {
+        if (listMode == on) return;
+        listMode = on;
+        btnViewMode.setText(on ? "Imagem" : "Lista");
+        btnViewMode.setIconResource(on ? R.drawable.ic_image : R.drawable.ic_list);
+        btnViewMode.setContentDescription(on ? "Ver textos na imagem" : "Ver textos em lista");
+        fadeView(btnFit, !on && image.zoom() > 1.02f);
+        zoomHint.setVisibility(View.GONE);
+        if (on) {
+            refreshLinesList();
+            linesScroll.setVisibility(View.VISIBLE);
+            if (Ui.animationsOn(this)) {
+                linesScroll.setAlpha(0f);
+                linesScroll.setTranslationY(Ui.dp(this, 24));
+                linesScroll.animate().alpha(1f).translationY(0).setDuration(240).withEndAction(null).start();
+            }
+        } else if (linesScroll.getVisibility() == View.VISIBLE) {
+            if (Ui.animationsOn(this)) {
+                linesScroll.animate().alpha(0f).translationY(Ui.dp(this, 24)).setDuration(180)
+                        .withEndAction(() -> linesScroll.setVisibility(View.GONE)).start();
+            } else {
+                linesScroll.setVisibility(View.GONE);
+            }
+        }
+    }
+
+    private void buildLinesList() {
+        linesList.removeAllViews();
+        LayoutInflater inf = LayoutInflater.from(this);
+        for (OcrImageView.Line l : image.lines()) {
+            View row = inf.inflate(R.layout.item_ocr_line, linesList, false);
+            ((TextView) row.findViewById(R.id.lineText)).setText(l.text);
+            row.setTag(l);
+            row.setOnClickListener(v -> {
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+                image.setSelected(l, !l.selected);
+            });
+            linesList.addView(row);
+        }
+        refreshLinesList();
+    }
+
+    private void refreshLinesList() {
+        for (int i = 0; i < linesList.getChildCount(); i++) {
+            View row = linesList.getChildAt(i);
+            OcrImageView.Line l = (OcrImageView.Line) row.getTag();
+            CheckBox cb = row.findViewById(R.id.lineCheck);
+            row.setSelected(l.selected);
+            if (cb.isChecked() != l.selected) cb.setChecked(l.selected);
+            row.setContentDescription(l.text + (l.selected ? ", selecionado" : ", não selecionado"));
+        }
     }
 
     /** Legendas costumam ficar na parte de baixo da tela: já deixa essas linhas marcadas. */
@@ -351,11 +437,10 @@ public class OcrActivity extends AppCompatActivity {
             selCount.setText(image.hasBitmap() ? "Nenhuma linha de texto" : "Toque nos textos para escolher");
             btnSelectAll.setVisibility(View.GONE);
         } else {
-            SpannableStringBuilder sb = new SpannableStringBuilder("Toque nos textos · ");
-            int st = sb.length();
+            SpannableStringBuilder sb = new SpannableStringBuilder();
             sb.append(String.valueOf(sel)).append(" de ").append(String.valueOf(total));
-            sb.setSpan(new StyleSpan(android.graphics.Typeface.BOLD), st, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            sb.append(sel == 1 ? " selecionado" : " selecionados");
+            sb.setSpan(new StyleSpan(android.graphics.Typeface.BOLD), 0, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            sb.append(total == 1 ? " linha selecionada" : " linhas selecionadas");
             selCount.setText(sb);
             btnSelectAll.setVisibility(View.VISIBLE);
             btnSelectAll.setText(sel == total ? "Limpar seleção" : "Selecionar tudo");
@@ -369,8 +454,9 @@ public class OcrActivity extends AppCompatActivity {
             previewText.setText(text);
             previewText.setTextColor(Ui.color(this, R.color.ink));
         }
+        previewText.scrollTo(0, 0);
         btnUse.setEnabled(!text.isEmpty());
-        btnRetake.setText(useGallery ? "Outra imagem" : "Nova foto");
+        refreshLinesList();
     }
 
     private void useText() {

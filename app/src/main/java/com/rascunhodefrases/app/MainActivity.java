@@ -9,6 +9,7 @@ import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -62,7 +63,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
 
     private TextView dateText, totalNumber, learnedNumber, rateNumber, goalText, statusChip, rateLine, listCount, emptyText, editorLabel;
     private LinearProgressIndicator goalBar;
-    private View editorCard, editorHeader, editorPanel, plusBox, chevron, btnUndo, btnRedo;
+    private View editorCard, editorHeader, editorPanel, plusBox, chevron, btnUndo, btnRedo, btnDiscard, formatBar;
     private MaterialSwitch switchAi;
 
     private boolean expanded = false;
@@ -102,10 +103,24 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         chevron = header.findViewById(R.id.chevron);
         btnUndo = header.findViewById(R.id.btnUndo);
         btnRedo = header.findViewById(R.id.btnRedo);
+        btnDiscard = header.findViewById(R.id.btnDiscard);
         switchAi = header.findViewById(R.id.switchAi);
+        formatBar = findViewById(R.id.formatBar);
 
-        editor = new RichEditorController(this, header);
-        editor.setListener(this::updateEditorLabel);
+        editor = new RichEditorController(this, header, formatBar);
+        editor.setListener(() -> {
+            updateEditorLabel();
+            if (editor.editText().hasFocus()) revealEditor(false);
+        });
+        editor.editText().setOnFocusChangeListener((v, has) -> {
+            if (has && expanded) list.postDelayed(() -> revealEditor(true), 250);
+        });
+        // Quando o teclado abre ou fecha, a lista muda de altura: ajusta a caixa de texto e rola até ela.
+        list.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (b - t == ob - ot) return;
+            updateEditorMaxHeight();
+            if (expanded && editor.editText().hasFocus()) revealAfterLayout(true);
+        });
 
         adapter = new PhraseAdapter(this);
         ConcatAdapter concat = new ConcatAdapter(new ConcatAdapter.Config.Builder()
@@ -119,8 +134,8 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         findViewById(R.id.btnCamera).setOnClickListener(v -> ocrLauncher.launch(new Intent(this, OcrActivity.class)));
         findViewById(R.id.btnSettings).setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
         editorHeader.setOnClickListener(v -> setExpanded(!expanded, true));
-        header.findViewById(R.id.btnSave).setOnClickListener(v -> onSave());
-        header.findViewById(R.id.btnDiscard).setOnClickListener(v -> onDiscard());
+        formatBar.findViewById(R.id.btnSave).setOnClickListener(v -> onSave());
+        btnDiscard.setOnClickListener(v -> onDiscard());
         switchAi.setOnCheckedChangeListener((b, on) -> prefs.setAiEnabled(on));
 
         ocrLauncher = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), r -> {
@@ -339,6 +354,8 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
             chevron.setRotation(exp ? 180f : 0f);
             btnUndo.setVisibility(exp ? View.VISIBLE : View.GONE);
             btnRedo.setVisibility(exp ? View.VISIBLE : View.GONE);
+            btnDiscard.setVisibility(exp ? View.VISIBLE : View.GONE);
+            formatBar.setVisibility(exp ? View.VISIBLE : View.GONE);
         } else {
             Object running = editorPanel.getTag(R.id.tag_anim);
             if (running instanceof ValueAnimator) ((ValueAnimator) running).cancel();
@@ -371,6 +388,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
                     lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
                     editorPanel.setLayoutParams(lp);
                     if (!exp) editorPanel.setVisibility(View.GONE);
+                    else list.post(() -> revealEditor(true));
                 }
             });
             editorPanel.setTag(R.id.tag_anim, va);
@@ -382,6 +400,8 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
             chevron.animate().rotation(exp ? 180f : 0f).setDuration(300).setInterpolator(new DecelerateInterpolator()).start();
             fade(btnUndo, exp);
             fade(btnRedo, exp);
+            fade(btnDiscard, exp);
+            slideBar(exp);
         }
         editor.updateUndoButtons();
         if (exp) {
@@ -410,6 +430,90 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
                 }
             }).start();
         }
+    }
+
+    /** Barra de formatação entra de baixo para cima (e sai do mesmo jeito). */
+    private void slideBar(boolean show) {
+        formatBar.animate().cancel();
+        float off = Ui.dp(this, 48);
+        if (show) {
+            formatBar.setVisibility(View.VISIBLE);
+            formatBar.setAlpha(0f);
+            formatBar.setTranslationY(off);
+            formatBar.animate().alpha(1f).translationY(0).setDuration(260)
+                    .setInterpolator(new DecelerateInterpolator(1.6f)).setListener(null).start();
+        } else {
+            formatBar.animate().alpha(0f).translationY(off).setDuration(180)
+                    .setListener(new AnimatorListenerAdapter() {
+                        @Override
+                        public void onAnimationEnd(Animator animation) {
+                            formatBar.animate().setListener(null);
+                            if (!expanded) formatBar.setVisibility(View.GONE);
+                            formatBar.setTranslationY(0);
+                            formatBar.setAlpha(1f);
+                        }
+                    }).start();
+        }
+    }
+
+    /** A caixa de texto nunca fica mais alta que o espaço livre: o resto rola dentro dela. */
+    private void updateEditorMaxHeight() {
+        int h = list.getHeight();
+        if (h == 0) return;
+        int head = editorHeader.getHeight() > 0 ? editorHeader.getHeight() : Ui.dp(this, 56);
+        int max = Math.max(Ui.dp(this, 96), h - head - Ui.dp(this, 40));
+        RichEditText et = editor.editText();
+        if (et.getMaxHeight() != max) et.setMaxHeight(max);
+    }
+
+    /** Espera a lista terminar de se reorganizar (nova altura da caixa) e então rola até o editor. */
+    private void revealAfterLayout(boolean smooth) {
+        android.view.ViewTreeObserver vto = list.getViewTreeObserver();
+        vto.addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+            @Override
+            public void onGlobalLayout() {
+                list.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+                list.post(() -> revealEditor(smooth));
+            }
+        });
+    }
+
+    /** Rola a lista para mostrar o cabeçalho do editor e a caixa de texto inteira acima do teclado. */
+    void revealEditor(boolean smooth) {
+        if (!expanded || list.getHeight() == 0) return;
+        RichEditText et = editor.editText();
+        if (et.isLayoutRequested() || list.isLayoutRequested()) {
+            revealAfterLayout(smooth);
+            return;
+        }
+        if (!et.isAttachedToWindow() || et.getParent() == null || editorCard.getParent() == null) {
+            list.scrollToPosition(0);
+            list.post(() -> revealEditor(false));
+            return;
+        }
+        Rect card = new Rect(0, 0, editorCard.getWidth(), editorCard.getHeight());
+        // Retângulo visível da caixa (o texto pode estar rolado dentro dela)
+        Rect box = new Rect(et.getScrollX(), et.getScrollY(), et.getScrollX() + et.getWidth(), et.getScrollY() + et.getHeight());
+        try {
+            list.offsetDescendantRectToMyCoords(editorCard, card);
+            list.offsetDescendantRectToMyCoords(et, box);
+        } catch (IllegalArgumentException e) {
+            return;
+        }
+        int h = list.getHeight();
+        int gap = Ui.dp(this, 8);
+        int top = card.top - gap;
+        int bottom = box.bottom + Ui.dp(this, 22);
+        if (bottom - top > h) top = box.top - gap;
+        int dy = 0;
+        if (top < 0) dy = top;
+        else if (bottom > h) dy = Math.min(bottom - h, top);
+        if (dy != 0) {
+            if (smooth && Ui.animationsOn(this)) list.smoothScrollBy(0, dy);
+            else list.scrollBy(0, dy);
+        }
+        int sel = et.getSelectionEnd();
+        if (sel >= 0) et.bringPointIntoView(sel);
     }
 
     private void focusEditor() {

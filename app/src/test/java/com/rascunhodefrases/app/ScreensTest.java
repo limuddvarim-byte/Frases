@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.graphics.Typeface;
 import android.os.Looper;
 import android.text.Editable;
+import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
 import android.view.View;
@@ -63,11 +64,12 @@ public class ScreensTest {
                 idle();
                 assertEquals(View.VISIBLE, a.findViewById(R.id.editorPanel).getVisibility());
 
+                assertEquals(View.VISIBLE, a.findViewById(R.id.formatBar).getVisibility());
+
                 RichEditText et = a.findViewById(R.id.editText);
                 et.setText("Break a leg tonight");
-                // Modo palavra: cursor dentro de "leg" e negrito
-                a.findViewById(R.id.modeWord).performClick();
-                et.setSelection(9);
+                // Seleciona "leg" (como com o seletor do Android) e aplica negrito
+                et.setSelection(8, 11);
                 a.findViewById(R.id.btnBold).performClick();
                 Editable e = et.getText();
                 StyleSpan[] bold = e.getSpans(0, e.length(), StyleSpan.class);
@@ -75,8 +77,12 @@ public class ScreensTest {
                 assertEquals(Typeface.BOLD, bold[0].getStyle());
                 assertEquals("leg", e.subSequence(e.getSpanStart(bold[0]), e.getSpanEnd(bold[0])).toString());
 
-                // Modo tudo: cor laranja em tudo, depois itálico
-                a.findViewById(R.id.modeAll).performClick();
+                // A seleção continua depois de aplicar (dá para combinar estilos)
+                assertEquals(8, et.getSelectionStart());
+                assertEquals(11, et.getSelectionEnd());
+
+                // Seleciona tudo: cor laranja em tudo, depois itálico
+                et.selectAll();
                 android.widget.LinearLayout colors = a.findViewById(R.id.colorRow);
                 colors.getChildAt(2).performClick();
                 a.findViewById(R.id.btnItalic).performClick();
@@ -93,8 +99,27 @@ public class ScreensTest {
                 for (StyleSpan s : e.getSpans(0, e.length(), StyleSpan.class)) if (s.getStyle() == Typeface.ITALIC) italic++;
                 assertEquals(0, italic);
 
-                // Modo letra: alterna cores
-                a.findViewById(R.id.btnAlternate).performClick();
+                // Uma cor em cada letra: seleciona a letra, toca na cor; depois outra letra, outra cor
+                et.setSelection(0, 1);
+                colors.getChildAt(1).performClick();
+                et.setSelection(2, 3);
+                colors.getChildAt(3).performClick();
+                e = et.getText();
+                assertEquals(RichEditorController.TEXT_COLORS[1], colorAt(e, 0));
+                assertEquals(RichEditorController.TEXT_COLORS[2], colorAt(e, 1));
+                assertEquals(RichEditorController.TEXT_COLORS[3], colorAt(e, 2));
+                assertEquals(RichEditorController.TEXT_COLORS[2], colorAt(e, 3));
+
+                // Sem seleção: o negrito vale para o que for digitado em seguida
+                et.setSelection(et.length());
+                a.findViewById(R.id.btnBold).performClick();
+                et.getText().append("!");
+                e = et.getText();
+                boolean lastBold = false;
+                for (StyleSpan sp : e.getSpans(e.length() - 1, e.length(), StyleSpan.class)) {
+                    if (sp.getStyle() == Typeface.BOLD && e.getSpanEnd(sp) == e.length()) lastBold = true;
+                }
+                assertTrue(lastBold);
 
                 // Salvar (IA desligada): vai direto para a lista
                 a.findViewById(R.id.btnSave).performClick();
@@ -108,13 +133,15 @@ public class ScreensTest {
                 list.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2200, View.MeasureSpec.EXACTLY));
                 list.layout(0, 0, 1080, 2200);
                 idle();
+                list.scrollToPosition(1);
+                idle();
                 RecyclerView.ViewHolder vh = list.findViewHolderForAdapterPosition(1);
                 assertNotNull(vh);
 
                 // Toque copia
                 vh.itemView.findViewById(R.id.card).performClick();
                 ClipboardManager cm = a.getSystemService(ClipboardManager.class);
-                assertEquals("Break a leg tonight", cm.getPrimaryClip().getItemAt(0).getText().toString());
+                assertEquals("Break a leg tonight!", cm.getPrimaryClip().getItemAt(0).getText().toString());
 
                 // Toque longo abre o menu com Informações
                 vh.itemView.findViewById(R.id.card).performLongClick();
@@ -150,7 +177,6 @@ public class ScreensTest {
                 layout.run();
                 RichEditText et = a.findViewById(R.id.editText);
                 et.setText("It's not rocket science");
-                a.findViewById(R.id.modeSelection).performClick();
                 et.setSelection(9, 23);
                 a.findViewById(R.id.btnUnderline).performClick();
                 ((android.widget.LinearLayout) a.findViewById(R.id.highlightRow)).getChildAt(1).performClick();
@@ -192,9 +218,95 @@ public class ScreensTest {
                 a.findViewById(R.id.editorHeader).performClick();
                 layout.run();
                 assertEquals(View.GONE, a.findViewById(R.id.editorPanel).getVisibility());
+                assertEquals(View.GONE, a.findViewById(R.id.formatBar).getVisibility());
             });
         }
         Prefs.get(ctx).setAnimations(false);
+    }
+
+    private static int colorAt(Spanned s, int i) {
+        for (ForegroundColorSpan sp : s.getSpans(i, i + 1, ForegroundColorSpan.class)) {
+            if (s.getSpanStart(sp) <= i && s.getSpanEnd(sp) > i) return sp.getForegroundColor();
+        }
+        return 0;
+    }
+
+    /** Teclado aberto: a barra fica logo acima dele e a caixa de texto aparece inteira acima da barra. */
+    @Test
+    @Config(sdk = 34, qualifiers = "w393dp-h852dp-xhdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void keyboardDoesNotCoverEditor() {
+        try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+            sc.onActivity(a -> {
+                idle(a);
+                a.findViewById(R.id.editorHeader).performClick();
+                idle(a);
+                RichEditText et = a.findViewById(R.id.editText);
+                StringBuilder longText = new StringBuilder();
+                for (int i = 0; i < 12; i++) longText.append("This is a long line number ").append(i).append(". ");
+                et.setText(longText);
+                et.requestFocus();
+                et.setSelection(et.length());
+                idle(a);
+
+                View root = a.findViewById(R.id.root);
+                int ime = (int) (441 * a.getResources().getDisplayMetrics().density);
+                androidx.core.view.WindowInsetsCompat ins = new androidx.core.view.WindowInsetsCompat.Builder()
+                        .setInsets(androidx.core.view.WindowInsetsCompat.Type.ime(), androidx.core.graphics.Insets.of(0, 0, 0, ime))
+                        .setVisible(androidx.core.view.WindowInsetsCompat.Type.ime(), true)
+                        .build();
+                androidx.core.view.ViewCompat.dispatchApplyWindowInsets(root, ins);
+                idle(a);
+
+                View bar = a.findViewById(R.id.formatBar);
+                assertEquals(View.VISIBLE, bar.getVisibility());
+                int[] rootLoc = new int[2], barLoc = new int[2];
+                root.getLocationInWindow(rootLoc);
+                bar.getLocationInWindow(barLoc);
+                assertEquals(rootLoc[1] + root.getHeight() - ime, barLoc[1] + bar.getHeight());
+
+                RecyclerView list = a.findViewById(R.id.list);
+                // retângulo visível da caixa (o texto rola dentro dela)
+                android.graphics.Rect box = new android.graphics.Rect(et.getScrollX(), et.getScrollY(),
+                        et.getScrollX() + et.getWidth(), et.getScrollY() + et.getHeight());
+                list.offsetDescendantRectToMyCoords(et, box);
+                assertTrue("caixa começa visível: " + box, box.top >= 0);
+                assertTrue("caixa termina acima da barra: " + box + " lista=" + list.getHeight(), box.bottom <= list.getHeight());
+                assertTrue("texto longo rola dentro da caixa: h=" + et.getHeight() + " max=" + et.getMaxHeight()
+                        + " layout=" + (et.getLayout() == null ? -1 : et.getLayout().getHeight()) + " list=" + list.getHeight()
+                        + " len=" + et.length() + " w=" + et.getWidth(),
+                        et.canScrollVertically(-1) || et.canScrollVertically(1));
+            });
+        }
+    }
+
+    private static void idle(android.app.Activity a) {
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2));
+    }
+
+    /** Leitor de texto: ampliar, voltar à imagem inteira e tocar perto de uma linha pequena. */
+    @Test
+    public void ocrImageZoomAndTap() {
+        OcrImageView iv = new OcrImageView(ctx, null);
+        iv.measure(View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(900, View.MeasureSpec.EXACTLY));
+        iv.layout(0, 0, 800, 900);
+        android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(1600, 1200, android.graphics.Bitmap.Config.ARGB_8888);
+        iv.setBitmap(bmp);
+        java.util.List<OcrImageView.Line> lines = new java.util.ArrayList<>();
+        OcrImageView.Line small = new OcrImageView.Line("tiny", new android.graphics.Rect(700, 600, 760, 612), false);
+        lines.add(small);
+        lines.add(new OcrImageView.Line("other", new android.graphics.Rect(700, 640, 900, 652), false));
+        iv.setLines(lines);
+        iv.fitToText(false);
+        assertTrue("aproxima a área com texto", iv.zoom() > 1.5f);
+        iv.resetZoom(false);
+        assertEquals(1f, iv.zoom(), 0.001f);
+        // Toque um pouco acima da linha pequena (fora da caixa) ainda acerta ela
+        android.graphics.RectF r = new android.graphics.RectF(small.box);
+        // zoom 1: escala 0.5, imagem centralizada verticalmente (800x600 dentro de 800x900, deslocada 150)
+        float x = r.centerX() * 0.5f, y = r.top * 0.5f + 150 - 14;
+        assertEquals(small, iv.hitTest(x, y));
+        assertEquals(null, iv.hitTest(20, 20));
     }
 
     @Test

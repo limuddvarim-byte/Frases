@@ -27,8 +27,8 @@ A chave de assinatura está no repositório, mas criptografada (`signing/release
 
 ## Funções
 
-- **Editor formatado** (fica recolhido no topo): negrito, itálico, sublinhado, tachado, cor do texto, marca-texto, tamanho, cores alternadas e "Mais cores". Aplica na letra, na seleção, na palavra ou no texto todo, e as formatações se combinam. Tem desfazer e refazer.
-- **Câmera (OCR)**: ícone ao lado de Configurações. Tire uma foto ou escolha da galeria, toque nas linhas que quer extrair e, se forem legendas empilhadas, ative **Juntar linhas da legenda** para virarem uma frase só, com espaços.
+- **Editor formatado** (fica recolhido no topo): negrito, itálico, sublinhado, tachado, cor da letra, cor de fundo (marca-texto), tamanho e "Mais cores". Selecione com o seletor do Android (uma letra, uma palavra ou o texto todo) e toque no estilo ou na cor; dá para pôr uma cor diferente em cada letra e combinar vários estilos. Sem nada selecionado, o estilo vale para o que você digitar em seguida. A barra de formatação e o botão Salvar ficam logo acima do teclado. Tem desfazer e refazer.
+- **Câmera (OCR)**: ícone ao lado de Configurações. Tire uma foto ou escolha da galeria e toque nas linhas que quer extrair. A imagem ocupa quase toda a tela, já aparece aproximada na parte com texto e dá para ampliar com dois dedos; o botão **Lista** mostra os mesmos textos em letra grande para marcar. Se forem legendas empilhadas, ative **Juntar linhas da legenda numa frase** para virarem uma frase só, com espaços.
 - **Correção com IA**: antes de salvar, o app pede ao Claude que corrija só os erros de digitação da frase em inglês, sem mudar gírias nem o estilo. Você escolhe quais mudanças aceitar.
 - **Contadores do dia**: total, aprendidas e taxa de aprendizado, comparados com a meta diária (10 por padrão, muda em Configurações).
 - **Botão Apagar** em cada frase:
