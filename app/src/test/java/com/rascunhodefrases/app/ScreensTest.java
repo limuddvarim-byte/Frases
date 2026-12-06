@@ -47,6 +47,8 @@ public class ScreensTest {
         ctx = ApplicationProvider.getApplicationContext();
         Prefs.get(ctx).setAiEnabled(false);
         Prefs.get(ctx).setAnimations(false);
+        // Sem procurar atualização no GitHub durante os testes (o aviso apareceria no meio deles)
+        Prefs.get(ctx).setLastUpdateCheck(System.currentTimeMillis());
         // O FileProvider guarda a pasta do app de um teste anterior (cada teste tem outra pasta)
         try {
             java.lang.reflect.Field f = androidx.core.content.FileProvider.class.getDeclaredField("sCache");
@@ -603,6 +605,302 @@ public class ScreensTest {
                 assertNotNull("pergunta qual app abrir", d);
                 assertTrue(d.isShowing());
             });
+        }
+    }
+
+    private static void layoutList(RecyclerView list) {
+        list.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2200, View.MeasureSpec.EXACTLY));
+        list.layout(0, 0, 1080, 2200);
+        idle();
+    }
+
+    /** O cartão da frase na posição (a 0 é o cabeçalho), rolando até ela. */
+    private static View cardAt(RecyclerView list, int pos) {
+        layoutList(list);
+        list.scrollToPosition(pos);
+        idle();
+        RecyclerView.ViewHolder vh = list.findViewHolderForAdapterPosition(pos);
+        if (vh == null) {
+            // A janela de teste é pequena: mede a lista maior, sem deixar a janela refazer o tamanho
+            list.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2200, View.MeasureSpec.EXACTLY));
+            list.layout(0, 0, 1080, 2200);
+            vh = list.findViewHolderForAdapterPosition(pos);
+        }
+        assertNotNull(vh);
+        return vh.itemView.findViewById(R.id.card);
+    }
+
+    private static void registerActivity(Context ctx, String pkg, android.content.IntentFilter filter) {
+        android.content.ComponentName cn = new android.content.ComponentName(pkg, pkg + ".Main");
+        Shadows.shadowOf(ctx.getPackageManager()).addActivityIfNotPresent(cn);
+        try {
+            Shadows.shadowOf(ctx.getPackageManager()).addIntentFilterForActivity(cn, filter);
+        } catch (Exception ex) {
+            throw new RuntimeException(ex);
+        }
+    }
+
+    /**
+     * Segurar a frase: o menu manda o pedido (em inglês) para o ChatGPT, o Claude ou o Gemini. Com o
+     * app da IA instalado, vai para ele; sem o app, abre o site. O pedido também fica copiado.
+     */
+    @Test
+    public void phraseMenuSendsEnglishPromptsToAiApps() {
+        String content = AiAudioTest.rich("I really look forward to seeing you\nnext week", "look forward");
+        PhraseDb.get(ctx).insert(content, "I really look forward to seeing you\nnext week", System.currentTimeMillis());
+        android.content.IntentFilter share = new android.content.IntentFilter(Intent.ACTION_SEND);
+        share.addCategory(Intent.CATEGORY_DEFAULT);
+        try {
+            share.addDataType("text/plain");
+        } catch (android.content.IntentFilter.MalformedMimeTypeException e) {
+            throw new RuntimeException(e);
+        }
+        registerActivity(ctx, "com.openai.chatgpt", share); // só o ChatGPT instalado
+        android.content.IntentFilter web = new android.content.IntentFilter(Intent.ACTION_VIEW);
+        web.addCategory(Intent.CATEGORY_DEFAULT);
+        web.addCategory(Intent.CATEGORY_BROWSABLE);
+        web.addDataScheme("https");
+        registerActivity(ctx, "com.example.browser", web);
+        Shadows.shadowOf((android.app.Application) ctx).checkActivities(true);
+        try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+            sc.onActivity(a -> {
+                RecyclerView list = a.findViewById(R.id.list);
+                layoutList(list);
+                View card = cardAt(list, 1);
+                ClipboardManager cm = a.getSystemService(ClipboardManager.class);
+
+                // Sem áudio ligado: o menu não tem "Escutar áudio"
+                card.performLongClick();
+                idle();
+                android.app.Dialog menu = ShadowDialog.getLatestDialog();
+                assertEquals(View.GONE, menu.findViewById(R.id.menuListen).getVisibility());
+                assertEquals(View.VISIBLE, menu.findViewById(R.id.aiReviewGroup).getVisibility());
+                assertEquals(View.VISIBLE, menu.findViewById(R.id.aiMeaningGroup).getVisibility());
+
+                // Revisar no ChatGPT: vai para o app, com o pedido
+                menu.findViewById(R.id.aiReviewChatgpt).performClick();
+                idle();
+                Intent next = Shadows.shadowOf(a).getNextStartedActivity();
+                assertEquals(Intent.ACTION_SEND, next.getAction());
+                assertEquals("com.openai.chatgpt", next.getPackage());
+                String review = next.getStringExtra(Intent.EXTRA_TEXT);
+                assertTrue(review.startsWith("Please proofread this English sentence."));
+                assertTrue(review.contains("Sentence: \"I really look forward to seeing you next week\""));
+                assertTrue(review.contains("Reply only in English"));
+                assertEquals(review, cm.getPrimaryClip().getItemAt(0).getText().toString());
+
+                // Significado no Claude (app não instalado): abre o site com o pedido no endereço
+                card.performLongClick();
+                idle();
+                ShadowDialog.getLatestDialog().findViewById(R.id.aiMeaningClaude).performClick();
+                idle();
+                next = Shadows.shadowOf(a).getNextStartedActivity();
+                assertEquals(Intent.ACTION_VIEW, next.getAction());
+                assertEquals("claude.ai", next.getData().getHost());
+                String meaning = next.getData().getQueryParameter("q");
+                assertTrue(meaning.contains("I marked in bold the expression I want to understand: \"look forward\"."));
+                assertTrue(meaning.contains("If it is wrong or incomplete"));
+                assertTrue(meaning.endsWith("Reply only in English."));
+                assertEquals(meaning, cm.getPrimaryClip().getItemAt(0).getText().toString());
+
+                // Gemini: abre o site; o pedido fica copiado para colar
+                card.performLongClick();
+                idle();
+                ShadowDialog.getLatestDialog().findViewById(R.id.aiReviewGemini).performClick();
+                idle();
+                next = Shadows.shadowOf(a).getNextStartedActivity();
+                assertEquals("https://gemini.google.com/app", next.getDataString());
+                assertEquals(review, cm.getPrimaryClip().getItemAt(0).getText().toString());
+            });
+        } finally {
+            Shadows.shadowOf((android.app.Application) ctx).checkActivities(false);
+        }
+        // Frase sem negrito: só o pedido de revisão
+        PhraseDb db = PhraseDb.get(ctx);
+        for (Phrase p : db.active()) db.setStatus(p.id, Phrase.LEARNED, System.currentTimeMillis());
+        db.insert(SpanCodec.encode("No bold here"), "No bold here", System.currentTimeMillis());
+        try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+            sc.onActivity(a -> {
+                RecyclerView list = a.findViewById(R.id.list);
+                layoutList(list);
+                cardAt(list, 1).performLongClick();
+                idle();
+                android.app.Dialog menu = ShadowDialog.getLatestDialog();
+                assertEquals(View.VISIBLE, menu.findViewById(R.id.aiReviewGroup).getVisibility());
+                assertEquals(View.GONE, menu.findViewById(R.id.aiMeaningGroup).getVisibility());
+            });
+        }
+    }
+
+    /** Áudio ligado: o alto-falante depois da contagem baixa o áudio de todas; "Escutar áudio" toca a frase. */
+    @Test
+    public void speakerDownloadsAllAudioAndMenuPlaysIt() {
+        AiAudioTest.useTestKey();
+        FakeEleven fake = new FakeEleven();
+        PhraseAudio.get(ctx).http = fake;
+        AiAudioTest.clearAudio(ctx);
+        Prefs prefs = Prefs.get(ctx);
+        org.robolectric.shadows.ShadowMediaPlayer.setMediaInfoProvider(ds -> new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(1500, 0));
+        PhraseDb db = PhraseDb.get(ctx);
+        for (Phrase p : db.active()) db.setStatus(p.id, Phrase.LEARNED, System.currentTimeMillis());
+        db.insert(SpanCodec.encode("Break a leg"), "Break a leg", System.currentTimeMillis());
+        db.insert(SpanCodec.encode("It's not rocket science"), "It's not rocket science", System.currentTimeMillis());
+        try {
+            // Desligado: sem alto-falante
+            try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+                sc.onActivity(a -> {
+                    layoutList(a.findViewById(R.id.list));
+                    assertEquals(View.GONE, a.findViewById(R.id.btnTts).getVisibility());
+                });
+            }
+            prefs.setElevenKey(FakeEleven.KEY);
+            prefs.setTtsVoice("voz-sarah", "Sarah");
+            prefs.setTtsEnabled(true);
+            try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+                sc.onActivity(a -> {
+                    RecyclerView list = a.findViewById(R.id.list);
+                    layoutList(list);
+                    android.widget.ImageButton btn = a.findViewById(R.id.btnTts);
+                    assertEquals(View.VISIBLE, btn.getVisibility());
+                    assertEquals("2 frases", ((TextView) a.findViewById(R.id.listCount)).getText().toString());
+                    assertTrue(btn.getContentDescription().toString().startsWith("Baixar o áudio de todas as frases"));
+
+                    fake.delayMs = 150;
+                    btn.performClick();
+                    assertTrue(PhraseAudio.get(a).batchRunning());
+                    assertEquals(View.VISIBLE, a.findViewById(R.id.ttsProgress).getVisibility());
+                    AiAudioTest.waitFor(() -> !PhraseAudio.get(a).batchRunning());
+                    fake.delayMs = 0;
+                    assertEquals(2, fake.count("/v1/text-to-speech/voz-sarah"));
+                    assertEquals(View.GONE, a.findViewById(R.id.ttsProgress).getVisibility());
+                    assertTrue(btn.getContentDescription().toString().startsWith("Todas as frases já têm áudio"));
+
+                    // Segurar a frase: "Escutar áudio" toca o áudio guardado (sem gerar de novo)
+                    View card = cardAt(list, 1);
+                    card.performLongClick();
+                    idle();
+                    android.app.Dialog menu = ShadowDialog.getLatestDialog();
+                    View listen = menu.findViewById(R.id.menuListen);
+                    assertEquals(View.VISIBLE, listen.getVisibility());
+                    listen.performClick();
+                    idle();
+                    assertNotNull("a frase fica marcada enquanto toca", card.getTag(R.id.tag_speaking));
+                    assertEquals(2, fake.count("/v1/text-to-speech/"));
+                    Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(3));
+                    assertEquals(null, card.getTag(R.id.tag_speaking));
+                });
+            }
+            // Desligado nas configurações: o alto-falante some
+            prefs.setTtsEnabled(false);
+            try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+                sc.onActivity(a -> {
+                    layoutList(a.findViewById(R.id.list));
+                    assertEquals(View.GONE, a.findViewById(R.id.btnTts).getVisibility());
+                    cardAt(a.findViewById(R.id.list), 1).performLongClick();
+                    idle();
+                    assertEquals(View.GONE, ShadowDialog.getLatestDialog().findViewById(R.id.menuListen).getVisibility());
+                });
+            }
+        } finally {
+            prefs.setElevenKey(null);
+            prefs.setTtsVoice("", "");
+        }
+    }
+
+    /** Configurações: ligar o áudio pede a chave (conferida no ElevenLabs) e depois a voz. */
+    @Test
+    public void settingsTurnOnAudioWithKeyAndLibraryVoice() {
+        AiAudioTest.useTestKey();
+        FakeEleven fake = new FakeEleven();
+        PhraseAudio.get(ctx).http = fake;
+        Prefs prefs = Prefs.get(ctx);
+        prefs.setElevenKey(null);
+        prefs.setTtsVoice("", "");
+        try (ActivityScenario<SettingsActivity> sc = ActivityScenario.launch(SettingsActivity.class)) {
+            sc.onActivity(a -> {
+                com.google.android.material.materialswitch.MaterialSwitch sw = a.findViewById(R.id.switchTts);
+                TextView keyValue = a.findViewById(R.id.elevenKeyValue);
+                TextView voiceValue = a.findViewById(R.id.voiceValue);
+                assertTrue(!sw.isChecked());
+                assertEquals("Não configurada", keyValue.getText().toString());
+                assertEquals("Nenhuma", voiceValue.getText().toString());
+
+                // Desistir no meio: o botão volta a ficar desligado
+                a.findViewById(R.id.rowTts).performClick();
+                idle();
+                AlertDialog d = (AlertDialog) ShadowDialog.getLatestDialog();
+                assertTrue(sw.isChecked());
+                d.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
+                idle();
+                assertTrue(!sw.isChecked());
+                assertTrue(!prefs.ttsOn());
+
+                // Ligar: chave errada, depois a certa
+                a.findViewById(R.id.rowTts).performClick();
+                idle();
+                AlertDialog keyDialog = (AlertDialog) ShadowDialog.getLatestDialog();
+                com.google.android.material.textfield.TextInputLayout layout = keyDialog.findViewById(R.id.elevenKeyLayout);
+                TextView input = keyDialog.findViewById(R.id.elevenKeyInput);
+                input.setText("sk_chave_errada_1234567890");
+                keyDialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+                AiAudioTest.waitFor(() -> layout.getError() != null);
+                assertTrue(layout.getError().toString().contains("recusou a chave"));
+                assertTrue(keyDialog.isShowing());
+                assertTrue(!prefs.hasElevenKey());
+                input.setText(FakeEleven.KEY);
+                keyDialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+                AiAudioTest.waitFor(() -> !keyDialog.isShowing());
+                assertEquals(FakeEleven.KEY, prefs.elevenKey());
+
+                // Em seguida, a escolha da voz: as da conta
+                android.app.Dialog sheet = ShadowDialog.getLatestDialog();
+                assertTrue(sheet instanceof com.google.android.material.bottomsheet.BottomSheetDialog);
+                RecyclerView voices = sheet.findViewById(R.id.voiceList);
+                AiAudioTest.waitFor(() -> voices.getAdapter().getItemCount() == 2);
+                assertTrue(sw.isChecked());
+
+                // Biblioteca: busca "calm" e escolhe a Maya
+                ((com.google.android.material.button.MaterialButtonToggleGroup) sheet.findViewById(R.id.voiceTabs)).check(R.id.tabLibrary);
+                idle();
+                assertEquals(View.VISIBLE, sheet.findViewById(R.id.voiceSearchLayout).getVisibility());
+                TextView search = sheet.findViewById(R.id.voiceSearch);
+                search.setText("calm");
+                search.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+                AiAudioTest.waitFor(() -> voices.getAdapter().getItemCount() == 1 && "calm".equals(fake.last().param("search")));
+                voices.measure(View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1200, View.MeasureSpec.EXACTLY));
+                voices.layout(0, 0, 1000, 1200);
+                idle();
+                View row = voices.findViewHolderForAdapterPosition(0).itemView;
+                assertEquals("Maya - calm teacher", ((TextView) row.findViewById(R.id.voiceName)).getText().toString());
+                row.findViewById(R.id.voicePick).performClick();
+                AiAudioTest.waitFor(() -> !sheet.isShowing());
+                idle();
+                assertEquals("lib-maya-na-conta", prefs.ttsVoiceId());
+                assertTrue(prefs.ttsOn());
+                assertTrue(sw.isChecked());
+                assertEquals("Configurada", keyValue.getText().toString());
+                assertEquals("Maya - calm teacher", voiceValue.getText().toString());
+
+                // Desligar e ligar de novo: já tem chave e voz, liga direto
+                a.findViewById(R.id.rowTts).performClick();
+                idle();
+                assertTrue(!prefs.ttsOn());
+                a.findViewById(R.id.rowTts).performClick();
+                idle();
+                assertTrue(prefs.ttsOn());
+
+                // Remover a chave desliga o áudio
+                a.findViewById(R.id.rowElevenKey).performClick();
+                idle();
+                ((AlertDialog) ShadowDialog.getLatestDialog()).getButton(DialogInterface.BUTTON_NEUTRAL).performClick();
+                idle();
+                assertTrue(!prefs.hasElevenKey());
+                assertTrue(!prefs.ttsOn());
+                assertTrue(!sw.isChecked());
+            });
+        } finally {
+            prefs.setElevenKey(null);
+            prefs.setTtsVoice("", "");
         }
     }
 

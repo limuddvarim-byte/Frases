@@ -98,9 +98,17 @@ public class ScreenshotTest {
     public void screens() throws Exception {
         Context ctx = ApplicationProvider.getApplicationContext();
         Prefs.get(ctx).setAnimations(false);
+        Prefs.get(ctx).setLastUpdateCheck(System.currentTimeMillis());
         Prefs.get(ctx).setAiEnabled(true);
         Prefs.get(ctx).setDraft(null);
         seed(ctx);
+        // Áudio ligado com um ElevenLabs de mentira: o alto-falante aparece ao lado da contagem
+        AiAudioTest.useTestKey();
+        FakeEleven fake = new FakeEleven();
+        PhraseAudio.get(ctx).http = fake;
+        Prefs.get(ctx).setElevenKey(FakeEleven.KEY);
+        Prefs.get(ctx).setTtsVoice("voz-sarah", "Sarah");
+        Prefs.get(ctx).setTtsEnabled(true);
 
         try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
             sc.onActivity(a -> {
@@ -155,6 +163,13 @@ public class ScreenshotTest {
                     menu.findViewById(R.id.menuInfo).performClick();
                     idle();
                     save(ShadowDialog.getLatestDialog().getWindow().getDecorView(), "5_informacoes");
+                    ShadowDialog.getLatestDialog().dismiss();
+                    idle();
+                    // Alto-falante: baixa o áudio de todas as frases
+                    a.findViewById(R.id.btnTts).performClick();
+                    AiAudioTest.waitFor(() -> !PhraseAudio.get(a).batchRunning());
+                    Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(400));
+                    save(a.getWindow().getDecorView(), "1b_audio_pronto");
                 } catch (Exception e) {
                     throw new RuntimeException(e);
                 }
@@ -182,6 +197,29 @@ public class ScreenshotTest {
                     idle();
                     save(d.getWindow().getDecorView(), "6d_sincronizacao");
                     d.dismiss();
+                    idle();
+                    // Áudio das frases (ElevenLabs)
+                    View audioCard = (View) a.findViewById(R.id.rowTts).getParent();
+                    ((androidx.core.widget.NestedScrollView) a.findViewById(R.id.scroll)).scrollTo(0, audioCard.getTop() - 140);
+                    idle();
+                    save(a.getWindow().getDecorView(), "6e_audio");
+                    a.findViewById(R.id.rowElevenKey).performClick();
+                    idle();
+                    save(ShadowDialog.getLatestDialog().getWindow().getDecorView(), "6f_chave_elevenlabs");
+                    ShadowDialog.getLatestDialog().dismiss();
+                    idle();
+                    a.findViewById(R.id.rowVoice).performClick();
+                    idle();
+                    Dialog sheet = ShadowDialog.getLatestDialog();
+                    RecyclerView voices = sheet.findViewById(R.id.voiceList);
+                    AiAudioTest.waitFor(() -> voices.getAdapter().getItemCount() == 2);
+                    idle();
+                    save(sheet.getWindow().getDecorView(), "6g_vozes");
+                    ((com.google.android.material.button.MaterialButtonToggleGroup) sheet.findViewById(R.id.voiceTabs)).check(R.id.tabLibrary);
+                    AiAudioTest.waitFor(() -> fake.count("/v1/shared-voices") > 0 && voices.getAdapter().getItemCount() == 2);
+                    idle();
+                    save(sheet.getWindow().getDecorView(), "6h_biblioteca");
+                    sheet.dismiss();
                 } catch (Exception e) {
                     throw new RuntimeException(e);
                 }

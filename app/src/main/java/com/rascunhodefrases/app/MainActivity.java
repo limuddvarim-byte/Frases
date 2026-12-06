@@ -4,6 +4,7 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.app.Dialog;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
@@ -14,6 +15,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.net.Uri;
 import android.text.Html;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -25,6 +27,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
+import android.widget.ImageButton;
 import android.widget.TextView;
 
 import androidx.activity.result.ActivityResultLauncher;
@@ -48,10 +51,12 @@ import com.google.android.material.progressindicator.LinearProgressIndicator;
 
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
-public class MainActivity extends AppCompatActivity implements PhraseAdapter.Callbacks, SyncManager.Listener {
+public class MainActivity extends AppCompatActivity implements PhraseAdapter.Callbacks, SyncManager.Listener, PhraseAudio.BatchListener {
     public static final String EXTRA_OCR_TEXT = "ocr_text";
     /** Texto enviado pelo menu de copiar e colar de outro app ("Enviar frase p/ app"). */
     public static final String EXTRA_EDITOR_TEXT = "editor_text";
@@ -81,6 +86,9 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         }
     };
     private SyncManager sync;
+    private PhraseAudio audio;
+    private ImageButton btnTts;
+    private TextView ttsProgress;
     private ActivityResultLauncher<Intent> ocrLauncher;
     private ActivityResultLauncher<Intent> reviewLauncher;
     private Dialog menuDialog;
@@ -92,6 +100,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         db = PhraseDb.get(this);
         prefs = Prefs.get(this);
         sync = SyncManager.get(this);
+        audio = PhraseAudio.get(this);
         Ui.edgeToEdge(this, findViewById(R.id.root));
 
         list = findViewById(R.id.list);
@@ -106,6 +115,9 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         goalBar = header.findViewById(R.id.goalBar);
         rateLine = header.findViewById(R.id.rateLine);
         listCount = header.findViewById(R.id.listCount);
+        btnTts = header.findViewById(R.id.btnTts);
+        ttsProgress = header.findViewById(R.id.ttsProgress);
+        btnTts.setOnClickListener(v -> onTtsAll());
         emptyText = header.findViewById(R.id.emptyText);
         editorCard = header.findViewById(R.id.editorCard);
         editorHeader = header.findViewById(R.id.editorHeader);
@@ -239,6 +251,8 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         sync.addListener(this);
         handler.removeCallbacks(syncTick);
         handler.post(syncTick);
+        audio.setBatchListener(this);
+        bindTts();
     }
 
     @Override
@@ -247,6 +261,8 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         handler.removeCallbacks(midnight);
         handler.removeCallbacks(syncTick);
         sync.removeListener(this);
+        audio.setBatchListener(null);
+        audio.stop();
         prefs.setDraft(editor.isEmpty() ? null : SpanCodec.encode(editor.content()));
     }
 
@@ -348,6 +364,153 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         int n = adapter.getItemCount();
         listCount.setText(n == 1 ? "1 frase" : n + " frases");
         emptyText.setVisibility(n == 0 ? View.VISIBLE : View.GONE);
+        bindTts();
+    }
+
+    // ---------- Áudio das frases (ElevenLabs) ----------
+
+    private List<String> activeTexts() {
+        List<String> out = new ArrayList<>();
+        for (Phrase p : adapter.items()) out.add(p.plain != null ? p.plain : SpanCodec.plain(p.content));
+        return out;
+    }
+
+    /** Alto-falante depois da contagem de frases: só com o áudio ligado nas configurações. */
+    private void bindTts() {
+        boolean on = audio.on();
+        btnTts.setVisibility(on ? View.VISIBLE : View.GONE);
+        boolean busy = on && audio.batchRunning();
+        ttsProgress.setVisibility(busy ? View.VISIBLE : View.GONE);
+        if (!on) return;
+        boolean done = !busy && audio.allCached(activeTexts());
+        btnTts.setImageResource(busy ? R.drawable.ic_stop : R.drawable.ic_speaker);
+        btnTts.setPadding(Ui.dp(this, busy ? 10 : 8), Ui.dp(this, busy ? 10 : 8), Ui.dp(this, busy ? 10 : 8), Ui.dp(this, busy ? 10 : 8));
+        btnTts.setImageTintList(ColorStateList.valueOf(Ui.color(this, busy ? R.color.blue : done ? R.color.teal : R.color.muted)));
+        ttsProgress.setText(busy && audio.batchTotal() > 0 ? audio.batchDone() + "/" + audio.batchTotal() : "…");
+        String voice = prefs.ttsVoiceName().isEmpty() ? "escolhida" : prefs.ttsVoiceName();
+        btnTts.setContentDescription(busy ? "Baixando áudios: " + audio.batchDone() + " de " + audio.batchTotal() + ". Toque para parar"
+                : done ? "Todas as frases já têm áudio, voz " + voice + ". Para ouvir, segure uma frase"
+                : "Baixar o áudio de todas as frases, voz " + voice);
+    }
+
+    private void onTtsAll() {
+        if (audio.batchRunning()) {
+            audio.cancelBatch();
+            return;
+        }
+        List<String> texts = activeTexts();
+        if (texts.isEmpty()) {
+            Ui.pill(this, "Nenhuma frase na lista", R.drawable.ic_speaker);
+            return;
+        }
+        if (Ui.animationsOn(this)) Ui.pop(btnTts);
+        audio.downloadAll(texts);
+        bindTts();
+    }
+
+    @Override
+    public void onProgress(int done, int total) {
+        bindTts();
+    }
+
+    @Override
+    public void onFinished(int made, int missing, boolean cancelled, String error, boolean keyProblem) {
+        bindTts();
+        String n = made == 1 ? "1 áudio baixado" : made + " áudios baixados";
+        if (error != null && keyProblem) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle("Áudio das frases")
+                    .setMessage(error + (made > 0 ? "\n\n" + (made == 1 ? "1 áudio foi baixado antes disso." : made + " áudios foram baixados antes disso.") : ""))
+                    .setPositiveButton("Configurar", (d, w) -> startActivity(new Intent(this, SettingsActivity.class).putExtra(SettingsActivity.EXTRA_OPEN_ELEVEN_KEY, true)))
+                    .setNegativeButton("Agora não", null)
+                    .show();
+        } else if (error != null) {
+            Ui.pill(this, made > 0 ? error + " (" + n + " antes)" : error, R.drawable.ic_speaker);
+        } else if (cancelled) {
+            Ui.pill(this, "Parado: " + n, R.drawable.ic_speaker);
+        } else if (missing == 0) {
+            Ui.pill(this, "Todas as frases já tinham áudio", R.drawable.ic_speaker);
+        } else {
+            Ui.pill(this, "Áudio pronto em " + made + (made == 1 ? " frase" : " frases") + " · segure uma frase para ouvir", R.drawable.ic_speaker);
+            if (Ui.animationsOn(this)) Ui.pop(btnTts);
+        }
+    }
+
+    private void playPhrase(Phrase p, View card) {
+        if (audio.isPlaying(p.uid != null ? p.uid : p.id)) {
+            audio.stop();
+            return;
+        }
+        String text = p.plain != null ? p.plain : SpanCodec.plain(p.content);
+        audio.play(text, p.uid != null ? p.uid : p.id, new PhraseAudio.PlayListener() {
+            @Override
+            public void onLoading() {
+                Ui.pill(MainActivity.this, "Gerando o áudio…", R.drawable.ic_speaker);
+                card.setAlpha(0.7f);
+            }
+
+            @Override
+            public void onStart() {
+                card.setAlpha(1f);
+                setSpeaking(card, true);
+                bindTts();
+            }
+
+            @Override
+            public void onStop() {
+                card.setAlpha(1f);
+                setSpeaking(card, false);
+            }
+
+            @Override
+            public void onError(String error) {
+                card.setAlpha(1f);
+                setSpeaking(card, false);
+                Ui.pill(MainActivity.this, error, R.drawable.ic_speaker);
+            }
+        });
+    }
+
+    /** Contorno verde na frase enquanto o áudio toca. */
+    private void setSpeaking(View card, boolean on) {
+        if (!on) {
+            if (card.getTag(R.id.tag_speaking) != null) card.setForeground(null);
+            card.setTag(R.id.tag_speaking, null);
+            return;
+        }
+        android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
+        gd.setCornerRadius(Ui.dp(this, 16));
+        gd.setStroke(Ui.dp(this, 2), Ui.color(this, R.color.teal));
+        card.setForeground(gd);
+        card.setTag(R.id.tag_speaking, Boolean.TRUE);
+    }
+
+    // ---------- Pedir à IA (ChatGPT, Claude, Gemini) ----------
+
+    /**
+     * Manda o pedido (em inglês) para o app da IA; sem o app, abre o site. O pedido também fica
+     * copiado, para colar se o app não preencher sozinho.
+     */
+    void askAi(AiPrompts.Target t, String prompt) {
+        ClipboardManager cm = getSystemService(ClipboardManager.class);
+        cm.setPrimaryClip(ClipData.newPlainText("Pedido para a IA", prompt));
+        Intent send = new Intent(Intent.ACTION_SEND)
+                .setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, prompt)
+                .setPackage(t.pkg);
+        try {
+            startActivity(send);
+            Ui.pill(this, "Abrindo o " + t.name + " · o pedido também ficou copiado", R.drawable.ic_chat);
+            return;
+        } catch (ActivityNotFoundException | SecurityException e) {
+            // app não instalado: vai pelo site
+        }
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(t.webUrl(prompt))).addCategory(Intent.CATEGORY_BROWSABLE));
+            Ui.pill(this, t.prefills ? "Abrindo o " + t.name + " com o pedido" : "Abrindo o " + t.name + ": cole o pedido e envie", R.drawable.ic_chat);
+        } catch (ActivityNotFoundException e) {
+            Ui.pill(this, "Não deu para abrir o " + t.name + ". O pedido ficou copiado.", R.drawable.ic_chat);
+        }
     }
 
     private void countTo(TextView tv, int from, int to, String suffix, boolean anim) {
@@ -681,6 +844,21 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         Runnable close = () -> dismissMenu(d, scrim, content, box, null);
         scrim.setOnClickListener(x -> close.run());
         v.findViewById(R.id.menuInfo).setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> showInfo(p)));
+        boolean tts = audio.on();
+        v.findViewById(R.id.menuListen).setVisibility(tts ? View.VISIBLE : View.GONE);
+        v.findViewById(R.id.menuListenLine).setVisibility(tts ? View.VISIBLE : View.GONE);
+        v.findViewById(R.id.menuListen).setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> playPhrase(p, card)));
+        String review = AiPrompts.reviewPrompt(p.content);
+        int[] reviewIds = {R.id.aiReviewChatgpt, R.id.aiReviewClaude, R.id.aiReviewGemini};
+        int[] meaningIds = {R.id.aiMeaningChatgpt, R.id.aiMeaningClaude, R.id.aiMeaningGemini};
+        boolean bold = AiPrompts.hasBold(p.content);
+        String meaning = bold ? AiPrompts.meaningPrompt(p.content) : null;
+        v.findViewById(R.id.aiMeaningGroup).setVisibility(bold ? View.VISIBLE : View.GONE);
+        for (int i = 0; i < AiPrompts.TARGETS.length; i++) {
+            AiPrompts.Target t = AiPrompts.TARGETS[i];
+            v.findViewById(reviewIds[i]).setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> askAi(t, review)));
+            v.findViewById(meaningIds[i]).setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> askAi(t, meaning)));
+        }
         d.setOnCancelListener(x -> menuDialog = null);
         d.setOnDismissListener(x -> menuDialog = null);
         menuDialog = d;

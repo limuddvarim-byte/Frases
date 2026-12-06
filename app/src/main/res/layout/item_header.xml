@@ -332,6 +332,31 @@
             android:layout_height="wrap_content"
             android:textColor="@color/muted"
             android:textSize="12sp" />
+
+        <!-- Só com o áudio do ElevenLabs ligado: baixa o áudio de todas as frases -->
+        <TextView
+            android:id="@+id/ttsProgress"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:fontFamily="@font/inter_semibold"
+            android:textColor="@color/blue"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
+        <ImageButton
+            android:id="@+id/btnTts"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="-8dp"
+            android:background="@drawable/bg_icon_button"
+            android:contentDescription="Baixar o áudio de todas as frases"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_speaker"
+            android:visibility="gone"
+            app:tint="@color/muted" />
     </LinearLayout>
 
     <TextView

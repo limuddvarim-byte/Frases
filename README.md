@@ -35,7 +35,14 @@ A chave de assinatura está no repositório, mas criptografada (`signing/release
 - **Botão Apagar** em cada frase:
   - **Frase aprendida**: continua no total e soma +1 em aprendidas.
   - **Apagar**: para frase com erro de digitação. Sai do total e não conta como aprendida.
-- **Tocar** numa frase copia ela. **Segurar** abre o menu **Informações**, com a data e a hora em que foi adicionada.
+- **Tocar** numa frase copia ela. **Segurar** abre o menu da frase:
+  - **Escutar áudio** (só com o áudio ligado, veja abaixo).
+  - **Revisar gramática e pontuação**: escolha **ChatGPT**, **Claude** ou **Gemini**. A frase vai com um pedido em inglês para a IA corrigir erros de gramática, ortografia e pontuação (se houver), mantendo o seu jeito de escrever, e explicar cada mudança. A resposta vem em inglês.
+  - **Significado do negrito** (só em frases com negrito): pede à IA o significado da expressão em negrito naquele contexto. Se a expressão estiver errada ou incompleta (por exemplo, faltou uma palavra ou a preposição está errada), a IA corrige e mostra a expressão completa e a frase corrigida, com mais 2 exemplos. Pedido e resposta em inglês.
+  - **Informações**: a data e a hora em que a frase foi adicionada.
+
+  Com o app da IA instalado no celular, a frase vai direto para ele. Sem o app, abre o site (ChatGPT e Claude já abrem com o pedido escrito). O pedido também fica copiado: se o app ou o site não preencher sozinho (o Gemini não preenche), é só colar e enviar.
+- **Áudio das frases** (ElevenLabs): ligado em **Configurações → Áudio das frases**, aparece um alto-falante ao lado da contagem de frases. Tocar nele baixa o áudio de todas as frases da lista (tocar de novo enquanto baixa para). Para ouvir uma frase, segure-a e escolha **Escutar áudio**. A voz é escolhida nas configurações. Desligado, o alto-falante some.
 - **Bloqueio** com PIN de 4 dígitos e, se quiser, biometria (Configurações → Segurança → Bloquear o app).
 - **Enviar frase p/ app**: em qualquer app, selecione um texto e escolha **Enviar frase p/ app** no menu de copiar e colar do Android (às vezes fica dentro dos três pontinhos ⋮). O app abre com a frase no editor, numa linha só. Funciona bem com a tela dividida: a frase cai direto no app ao lado.
 - **Tela dividida** com outros apps: ícone ao lado de Configurações na tela inicial. Em **Configurações → Tela dividida → App padrão (opcional)** dá para escolher um app que abre direto ao lado (ou segure o ícone da tela inicial); sem app padrão, o app pergunta qual abrir. Também funciona pelos apps recentes do Android (a partir do Android 12L o app abre o outro sozinho; antes disso, use os apps recentes).
@@ -57,6 +64,7 @@ Para atualizar, é só instalar a versão nova por cima: as frases continuam. O 
 - **Copiar para o ChatGPT**: ao clicar numa frase com palavras em **negrito**, o app copia assim: `I **really** mean it`. O ChatGPT (e outros chats) mostra essas palavras em negrito. Para colar no Word, Google Docs ou e-mail com a formatação completa (cores, sublinhado), escolha **Configurações → Copiar frases → Com formatação**. O "Copiar" do botão direito segue a mesma escolha.
 - **Enviar frase p/ app**: copie um texto em qualquer programa e aperte **Ctrl+Alt+F** (no Mac, **Cmd+Option+F**): o app aparece com a frase no editor. O atalho muda em Configurações.
 - **Leitor de texto (OCR)**: cole uma imagem (**Ctrl+V**), arraste um arquivo de imagem para a janela ou abra pelo botão da câmera. Também tem zoom e a lista em letra grande.
+- **Menu da frase**: abre com o botão direito ou segurando o clique sobre a frase. **Revisar gramática e pontuação** e **Significado do negrito** abrem o ChatGPT ou o Claude no navegador já com o pedido; o Gemini abre vazio: cole o pedido com **Ctrl+V** (no Mac, **Cmd+V**) e envie.
 - **Atalhos**: **Ctrl+Enter** salva, **Ctrl+B / I / U** formatam, **Ctrl+Z / Ctrl+Y** desfazem e refazem.
 - **Janela**: o botão de tela dividida põe o app na metade direita da tela; o alfinete deixa o app sempre por cima das outras janelas.
 - **Iniciar com o Windows**: em **Configurações → Janela**. O app abre minimizado quando você liga o computador, e o atalho **Ctrl+Alt+F** já fica funcionando. No Mac a opção se chama **Abrir ao ligar o Mac**.
@@ -91,6 +99,22 @@ A correção usa a API da Anthropic (modelo Claude Opus 5.5).
 2. No app, vá em **Configurações → Correção com IA → Chave da API de IA** e cole a chave.
 
 A chave fica guardada no celular, criptografada pelo Android Keystore. Ela só é enviada para `api.anthropic.com`, junto com a frase que está sendo corrigida. Sem chave, o app salva as frases normalmente, sem correção.
+
+## Áudio das frases (ElevenLabs)
+
+O áudio usa as vozes do [ElevenLabs](https://elevenlabs.io), na sua conta.
+
+1. No ElevenLabs, vá em **Developers → API Keys** e crie uma chave com permissão de **Text to Speech** e de **Voices** (leitura e escrita, para poder adicionar vozes da biblioteca).
+2. No app (celular ou computador): **Configurações → Áudio das frases → Ouvir as frases**. O app pede a chave, confere no ElevenLabs e depois mostra as vozes para escolher:
+   - **Suas vozes**: as vozes padrão do ElevenLabs e as que já estão na sua conta.
+   - **Biblioteca**: as vozes da comunidade em inglês, com busca (por exemplo, `calm`, `british`, `teacher`). Toque no ▶ para ouvir a prévia. Ao escolher, a voz entra na sua conta do ElevenLabs.
+3. Para trocar a voz depois: **Configurações → Áudio das frases → Voz**.
+
+Cada áudio fica guardado no aparelho, então cada frase gasta créditos do ElevenLabs só na primeira vez (o ElevenLabs cobra por caractere). Trocar de voz gera áudios novos. Quando você baixa o áudio de todas, os áudios de frases que saíram da lista são apagados. Os áudios não entram no backup do Android.
+
+> **Plano grátis do ElevenLabs:** as vozes da **Biblioteca** não funcionam pela API no plano grátis; use as vozes de **Suas vozes** ou um plano pago. Quando os créditos acabam, o app avisa e para de baixar.
+
+A chave do ElevenLabs fica guardada criptografada no aparelho (no celular, pelo Android Keystore), separada da chave da Anthropic, e só é enviada para `api.elevenlabs.io`.
 
 ## Dica: legendas de streaming
 

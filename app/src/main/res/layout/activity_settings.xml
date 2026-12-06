@@ -610,6 +610,124 @@
 
         <TextView
             style="@style/Rascunho.SettingsSection"
+            android:text="Áudio das frases" />
+
+        <LinearLayout
+            style="@style/Rascunho.SettingsCard">
+
+            <LinearLayout
+                android:id="@+id/rowTts"
+                style="@style/Rascunho.SettingsRow">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Text.RowTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Ouvir as frases" />
+
+                    <TextView
+                        style="@style/Text.RowSub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Vozes do ElevenLabs" />
+                </LinearLayout>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchTts"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:contentDescription="Ouvir as frases" />
+            </LinearLayout>
+
+            <View style="@style/Rascunho.SettingsDivider" />
+
+            <LinearLayout
+                android:id="@+id/rowElevenKey"
+                style="@style/Rascunho.SettingsRow">
+
+                <TextView
+                    style="@style/Text.RowTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Chave da API do ElevenLabs" />
+
+                <TextView
+                    android:id="@+id/elevenKeyValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="Não configurada"
+                    android:textColor="@color/muted"
+                    android:textSize="14sp" />
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginStart="4dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_chevron_right"
+                    app:tint="@color/faint" />
+            </LinearLayout>
+
+            <View style="@style/Rascunho.SettingsDivider" />
+
+            <LinearLayout
+                android:id="@+id/rowVoice"
+                style="@style/Rascunho.SettingsRow">
+
+                <TextView
+                    style="@style/Text.RowTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Voz" />
+
+                <TextView
+                    android:id="@+id/voiceValue"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:gravity="end"
+                    android:maxLines="1"
+                    android:text="Nenhuma"
+                    android:textColor="@color/muted"
+                    android:textSize="14sp" />
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginStart="4dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_chevron_right"
+                    app:tint="@color/faint" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/ttsNote"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:lineSpacingMultiplier="1.15"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="14dp"
+                android:text="Ligado, aparece um alto-falante ao lado da contagem de frases: toque nele para baixar o áudio de todas. Para ouvir uma frase, segure-a e escolha Escutar áudio. Cada frase gasta créditos do ElevenLabs só na primeira vez."
+                android:textColor="@color/muted"
+                android:textSize="12sp" />
+
+        </LinearLayout>
+
+        <TextView
+            style="@style/Rascunho.SettingsSection"
             android:text="Câmera (leitor de texto)" />
 
         <LinearLayout

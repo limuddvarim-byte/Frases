@@ -35,13 +35,144 @@
 
         <LinearLayout
             android:id="@+id/menuBox"
-            android:layout_width="220dp"
+            android:layout_width="288dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:background="@drawable/bg_menu"
             android:clipToOutline="true"
             android:elevation="12dp"
             android:orientation="vertical">
+
+            <!-- Só com o áudio do ElevenLabs ligado -->
+            <TextView
+                android:id="@+id/menuListen"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:background="@drawable/bg_menu_item"
+                android:clickable="true"
+                android:drawablePadding="12dp"
+                android:drawableTint="@color/teal"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:text="Escutar áudio"
+                android:textColor="@color/ink"
+                android:textSize="15sp"
+                android:visibility="gone"
+                android:drawableStart="@drawable/ic_speaker" />
+
+            <View
+                android:id="@+id/menuListenLine"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/line2"
+                android:visibility="gone" />
+
+            <!-- Pedir à IA: o pedido vai em inglês, pedindo resposta em inglês -->
+            <LinearLayout
+                android:id="@+id/aiReviewGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingStart="16dp"
+                android:paddingTop="12dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="10dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:drawablePadding="12dp"
+                    android:drawableTint="@color/blue"
+                    android:gravity="center_vertical"
+                    android:text="Revisar gramática e pontuação"
+                    android:textColor="@color/ink"
+                    android:textSize="15sp"
+                    android:drawableStart="@drawable/ic_sparkle" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="36dp"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/aiReviewChatgpt"
+                        style="@style/Rascunho.AiChip"
+                        android:contentDescription="Revisar gramática e pontuação no ChatGPT"
+                        android:text="ChatGPT" />
+
+                    <TextView
+                        android:id="@+id/aiReviewClaude"
+                        style="@style/Rascunho.AiChip"
+                        android:contentDescription="Revisar gramática e pontuação no Claude"
+                        android:text="Claude" />
+
+                    <TextView
+                        android:id="@+id/aiReviewGemini"
+                        style="@style/Rascunho.AiChip"
+                        android:layout_marginEnd="0dp"
+                        android:contentDescription="Revisar gramática e pontuação no Gemini"
+                        android:text="Gemini" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Só quando a frase tem negrito -->
+            <LinearLayout
+                android:id="@+id/aiMeaningGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingStart="16dp"
+                android:paddingTop="12dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="10dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:drawablePadding="12dp"
+                    android:drawableTint="@color/blue"
+                    android:gravity="center_vertical"
+                    android:text="Significado do negrito"
+                    android:textColor="@color/ink"
+                    android:textSize="15sp"
+                    android:drawableStart="@drawable/ic_book" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="36dp"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/aiMeaningChatgpt"
+                        style="@style/Rascunho.AiChip"
+                        android:contentDescription="Significado do negrito no ChatGPT"
+                        android:text="ChatGPT" />
+
+                    <TextView
+                        android:id="@+id/aiMeaningClaude"
+                        style="@style/Rascunho.AiChip"
+                        android:contentDescription="Significado do negrito no Claude"
+                        android:text="Claude" />
+
+                    <TextView
+                        android:id="@+id/aiMeaningGemini"
+                        style="@style/Rascunho.AiChip"
+                        android:layout_marginEnd="0dp"
+                        android:contentDescription="Significado do negrito no Gemini"
+                        android:text="Gemini" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/line2" />
 
             <TextView
                 android:id="@+id/menuInfo"

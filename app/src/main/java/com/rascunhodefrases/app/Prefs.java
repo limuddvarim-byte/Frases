@@ -250,6 +250,60 @@ public final class Prefs {
         return true;
     }
 
+    // Áudio das frases (ElevenLabs): ligado, voz escolhida e a chave (criptografada, fora dos backups)
+    public boolean ttsEnabled() {
+        return s.getBoolean("tts_enabled", false);
+    }
+
+    /** Só liga com uma voz escolhida. */
+    public void setTtsEnabled(boolean v) {
+        s.edit().putBoolean("tts_enabled", v && !ttsVoiceId().isEmpty()).apply();
+    }
+
+    public String ttsVoiceId() {
+        return s.getString("tts_voice_id", "");
+    }
+
+    public String ttsVoiceName() {
+        return s.getString("tts_voice_name", "");
+    }
+
+    /** Voz vazia = nenhuma: desliga o áudio. */
+    public void setTtsVoice(String id, String name) {
+        String v = id == null ? "" : id;
+        SharedPreferences.Editor e = s.edit().putString("tts_voice_id", v).putString("tts_voice_name", v.isEmpty() || name == null ? "" : name);
+        if (v.isEmpty()) e.putBoolean("tts_enabled", false);
+        e.apply();
+    }
+
+    public String elevenKey() {
+        String enc = secure.getString("eleven_key", null);
+        return enc == null ? null : SecretStore.decrypt(enc);
+    }
+
+    public boolean hasElevenKey() {
+        String k = elevenKey();
+        return k != null && !k.trim().isEmpty();
+    }
+
+    /** Chave vazia apaga a chave e desliga o áudio. */
+    public boolean setElevenKey(String key) {
+        if (key == null || key.trim().isEmpty()) {
+            secure.edit().remove("eleven_key").apply();
+            s.edit().putBoolean("tts_enabled", false).apply();
+            return true;
+        }
+        String enc = SecretStore.encrypt(key.trim());
+        if (enc == null) return false;
+        secure.edit().putString("eleven_key", enc).apply();
+        return true;
+    }
+
+    /** Ligado nas configurações, com chave e voz: mostra o alto-falante e o "Escutar áudio". */
+    public boolean ttsOn() {
+        return ttsEnabled() && !ttsVoiceId().isEmpty() && hasElevenKey();
+    }
+
     // Câmera
     public boolean mergeLines() {
         return s.getBoolean("merge_lines", true);

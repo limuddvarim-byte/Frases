@@ -20,7 +20,11 @@ public final class SecretStore {
     private SecretStore() {
     }
 
+    /** Só nos testes (o Robolectric não tem o chip de segurança): uma chave comum no lugar. */
+    static SecretKey testKey;
+
     private static SecretKey key() throws Exception {
+        if (testKey != null) return testKey;
         KeyStore ks = KeyStore.getInstance(STORE);
         ks.load(null);
         KeyStore.Entry e = ks.getEntry(ALIAS, null);

@@ -61,7 +61,7 @@ jobs:
           ./gradlew --no-daemon assembleRelease
 
       - name: Testes
-        run: ./gradlew --no-daemon testDebugUnitTest --tests '*LogicTest' --tests '*ScreensTest'
+        run: ./gradlew --no-daemon testDebugUnitTest --tests '*LogicTest' --tests '*ScreensTest' --tests '*AiAudioTest'
 
       - name: Dar nome ao APK
         id: apk

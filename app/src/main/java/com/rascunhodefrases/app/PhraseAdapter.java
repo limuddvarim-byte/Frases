@@ -79,6 +79,11 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
         notifyItemInserted(0);
     }
 
+    /** As frases da lista, na ordem. */
+    public List<Phrase> items() {
+        return new ArrayList<>(items);
+    }
+
     public int indexOf(long id) {
         for (int i = 0; i < items.size(); i++) if (items.get(i).id == id) return i;
         return -1;
@@ -127,6 +132,10 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
         Phrase p = items.get(position);
         h.card.setTranslationX(0f);
         h.card.setAlpha(1f);
+        if (h.card.getTag(R.id.tag_speaking) != null) {
+            h.card.setForeground(null);
+            h.card.setTag(R.id.tag_speaking, null);
+        }
         h.text.setText(display(p));
         h.card.setContentDescription(display(p) + ". Toque para copiar, segure para mais opções.");
         h.card.setOnClickListener(v -> cb.onCopy(p, h.card));
