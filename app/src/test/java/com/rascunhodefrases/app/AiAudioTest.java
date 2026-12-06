@@ -219,6 +219,41 @@ public class AiAudioTest {
         assertTrue(ElevenLabs.errorFrom(401, "{\"detail\":{\"status\":\"invalid_api_key\",\"message\":\"Invalid API key\"}}").getMessage().contains("recusou a chave (“Invalid API key”)"));
     }
 
+    /**
+     * O Android usa o ICU nas expressões regulares, que não aceita (?U) nem UNICODE_CHARACTER_CLASS: o app
+     * fecha no celular, mas nos testes (Java do computador) funciona. Por isso, nada disso no código do app.
+     */
+    @Test
+    public void noRegexFlagsThatCrashOnAndroid() throws Exception {
+        java.nio.file.Path root = java.nio.file.Paths.get("src/main/java");
+        assertTrue("rodar a partir da pasta app", java.nio.file.Files.isDirectory(root));
+        List<java.nio.file.Path> files;
+        try (java.util.stream.Stream<java.nio.file.Path> w = java.nio.file.Files.walk(root)) {
+            files = w.filter(f -> f.toString().endsWith(".java")).collect(java.util.stream.Collectors.toList());
+        }
+        assertTrue(files.size() > 10);
+        for (java.nio.file.Path f : files) {
+            List<String> lines = java.nio.file.Files.readAllLines(f, java.nio.charset.StandardCharsets.UTF_8);
+            for (int i = 0; i < lines.size(); i++) {
+                String line = lines.get(i).trim();
+                if (line.startsWith("*") || line.startsWith("//") || line.startsWith("/*")) continue;
+                assertFalse(f.getFileName() + ":" + (i + 1) + " usa (?U)", line.contains("(?U"));
+                assertFalse(f.getFileName() + ":" + (i + 1) + " usa UNICODE_CHARACTER_CLASS", line.contains("UNICODE_CHARACTER_CLASS"));
+            }
+        }
+    }
+
+    @Test
+    public void specialSpacesBecomeOneSpaceLikeOnTheComputer() {
+        assertEquals("a b c d", AiPrompts.oneLine("  a\u00A0\u00A0b\u3000c\u2028d\n\t "));
+        assertEquals("", AiPrompts.oneLine(" \n\u00A0 "));
+        assertEquals("Hello world", ElevenLabs.spokenText("\uFEFFHello\r\n world\u202F"));
+        // Mesmo arquivo de áudio que o computador calcula para "Hello world"
+        assertEquals("f2d0b2ea30272f3c459b07d52646267b", ElevenLabs.audioKey("voz-sarah", "\u00A0Hello\u3000world\n"));
+        assertEquals("I really **look forward** to it", AiPrompts.withBoldMarks(rich("I really\u00A0look forward\u00A0to it", "look forward\u00A0")));
+        assertTrue(AiPrompts.reviewPrompt(rich("Hi\u00A0there\nfriend")).contains("Sentence: \"Hi there friend\""));
+    }
+
     @Test
     public void pastedKeyIsCleaned() {
         assertEquals("sk_abc123", ElevenLabs.cleanKey("  sk_abc123\n"));

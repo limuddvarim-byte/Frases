@@ -77,9 +77,31 @@ public final class AiPrompts {
         }
     }
 
-    /** Junta espaços e quebras de linha num espaço só. */
-    static String oneLine(String s) {
-        return s.replaceAll("(?U)\\s+", " ").trim();
+    /**
+     * Espaço, tabulação, quebra de linha ou espaço especial: os mesmos que o \\s do JavaScript, para o
+     * texto sair igual ao do app de computador. Sem expressão regular: o Android não aceita (?U).
+     */
+    public static boolean isSpace(char c) {
+        return c == ' ' || (c >= '\t' && c <= '\r') || c == '\u00A0' || c == '\u1680' || (c >= '\u2000' && c <= '\u200A')
+                || c == '\u2028' || c == '\u2029' || c == '\u202F' || c == '\u205F' || c == '\u3000' || c == '\uFEFF';
+    }
+
+    /** Junta espaços e quebras de linha num espaço só, sem espaços nas pontas. */
+    public static String oneLine(String s) {
+        if (s == null) return "";
+        StringBuilder out = new StringBuilder(s.length());
+        boolean pending = false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (isSpace(c)) {
+                pending = out.length() > 0;
+                continue;
+            }
+            if (pending) out.append(' ');
+            pending = false;
+            out.append(c);
+        }
+        return out.toString();
     }
 
     /** Trechos em negrito da frase, na ordem, sem espaços nas pontas. */
@@ -119,8 +141,8 @@ public final class AiPrompts {
                 out.append(piece);
             } else {
                 int s = 0, e = piece.length();
-                while (s < e && Character.isWhitespace(piece.charAt(s))) s++;
-                while (e > s && Character.isWhitespace(piece.charAt(e - 1))) e--;
+                while (s < e && isSpace(piece.charAt(s))) s++;
+                while (e > s && isSpace(piece.charAt(e - 1))) e--;
                 if (s == e) out.append(piece);
                 else out.append(piece, 0, s).append("**").append(oneLine(piece.substring(s, e))).append("**").append(piece.substring(e));
             }

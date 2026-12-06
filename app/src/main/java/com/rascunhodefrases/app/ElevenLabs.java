@@ -135,7 +135,7 @@ public final class ElevenLabs {
 
     /** Texto falado: a frase sem formatação, numa linha. */
     public static String spokenText(String text) {
-        return text == null ? "" : text.replaceAll("(?U)\\s+", " ").trim();
+        return AiPrompts.oneLine(text);
     }
 
     /** Nome do arquivo do áudio: muda se a voz ou o texto mudarem (igual ao do computador). */
@@ -157,8 +157,17 @@ public final class ElevenLabs {
      */
     public static String cleanKey(String raw) {
         if (raw == null) return "";
-        String k = raw.replaceAll("[\\s\\u00A0\\u200B-\\u200D\\u2060\\uFEFF]+", "");
-        return k.replaceAll("^[\"'“”‘’`]+|[\"'“”‘’`]+$", "");
+        StringBuilder k = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            boolean invisible = (c >= '\u200B' && c <= '\u200D') || c == '\u2060' || c == '\uFEFF';
+            if (!AiPrompts.isSpace(c) && !invisible) k.append(c);
+        }
+        String quotes = "\"'“”‘’`";
+        int a = 0, z = k.length();
+        while (a < z && quotes.indexOf(k.charAt(a)) >= 0) a++;
+        while (z > a && quotes.indexOf(k.charAt(z - 1)) >= 0) z--;
+        return k.substring(a, z);
     }
 
     // Nomes das permissões das chaves do ElevenLabs, como aparecem no site
