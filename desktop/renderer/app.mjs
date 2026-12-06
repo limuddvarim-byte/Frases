@@ -1561,7 +1561,7 @@ function openSettings(focusKey = null, openKey = false) {
     h("div", { class: "s-card" }, h("div", { class: "field" }, h("label", { text: "Ao clicar numa frase, copiar" }), copySeg)),
     h("p", {
       class: "s-note",
-      text: "Para ChatGPT e chats: o negrito vai como **palavra**, que o ChatGPT entende e mantém ao colar. Com formatação: para Word, Google Docs e e-mail. Vale para o clique na frase e para o "Copiar" do botão direito.",
+      text: "Para ChatGPT e chats: o negrito vai como **palavra**, que o ChatGPT entende e mantém ao colar. Com formatação: para Word, Google Docs e e-mail. Vale para o clique na frase e para o “Copiar” do botão direito.",
     }),
   );
 
@@ -2439,11 +2439,18 @@ async function boot() {
   } else setOpen(innerWidth >= 900, false);
   updateEditorMeta();
   if (S.locked) showLock();
-  requestAnimationFrame(() => {
+  // No próximo quadro; com a janela minimizada (aberta pelo Windows ao ligar) não há quadros,
+  // então um relógio garante que o app fica pronto do mesmo jeito.
+  let booted = false;
+  const finishBoot = () => {
+    if (booted) return;
+    booted = true;
     appEl.classList.remove("booting");
     appEl.removeAttribute("aria-busy");
     if (!S.locked && editorOpen) editor.focus(true);
-  });
+  };
+  requestAnimationFrame(finishBoot);
+  setTimeout(finishBoot, 400);
 
   rf.on("data", (d) => {
     if (d.phrases) S.phrases = d.phrases;
