@@ -85,19 +85,38 @@ export class Secure {
     return { ok: false, waitMs, attempts: this.d.failed };
   }
 
-  // ---------- Chave da API ----------
+  // ---------- Chaves (IA da Anthropic e ElevenLabs) ----------
 
-  apiKey() {
-    if (!this.d.apiKey) return null;
+  secret(name) {
+    if (!this.d[name]) return null;
     try {
-      if (this.d.apiKeyEnc && this.vault?.isEncryptionAvailable()) {
-        return this.vault.decryptString(Buffer.from(this.d.apiKey, "base64"));
+      if (this.d[`${name}Enc`] && this.vault?.isEncryptionAvailable()) {
+        return this.vault.decryptString(Buffer.from(this.d[name], "base64"));
       }
-      if (!this.d.apiKeyEnc) return Buffer.from(this.d.apiKey, "base64").toString("utf8");
+      if (!this.d[`${name}Enc`]) return Buffer.from(this.d[name], "base64").toString("utf8");
     } catch {
       // chave ilegível (outro usuário/computador): pede de novo
     }
     return null;
+  }
+
+  setSecret(name, value) {
+    value = String(value || "").trim();
+    if (!value) {
+      delete this.d[name];
+      delete this.d[`${name}Enc`];
+    } else if (this.vault?.isEncryptionAvailable()) {
+      this.d[name] = this.vault.encryptString(value).toString("base64");
+      this.d[`${name}Enc`] = true;
+    } else {
+      this.d[name] = Buffer.from(value, "utf8").toString("base64");
+      this.d[`${name}Enc`] = false;
+    }
+    this.save();
+  }
+
+  apiKey() {
+    return this.secret("apiKey");
   }
 
   hasApiKey() {
@@ -106,17 +125,20 @@ export class Secure {
   }
 
   setApiKey(key) {
-    key = String(key || "").trim();
-    if (!key) {
-      delete this.d.apiKey;
-      delete this.d.apiKeyEnc;
-    } else if (this.vault?.isEncryptionAvailable()) {
-      this.d.apiKey = this.vault.encryptString(key).toString("base64");
-      this.d.apiKeyEnc = true;
-    } else {
-      this.d.apiKey = Buffer.from(key, "utf8").toString("base64");
-      this.d.apiKeyEnc = false;
-    }
-    this.save();
+    this.setSecret("apiKey", key);
+  }
+
+  /** Chave da API do ElevenLabs (áudio das frases). */
+  elevenKey() {
+    return this.secret("elevenKey");
+  }
+
+  hasElevenKey() {
+    const k = this.elevenKey();
+    return !!(k && k.trim());
+  }
+
+  setElevenKey(key) {
+    this.setSecret("elevenKey", key);
   }
 }

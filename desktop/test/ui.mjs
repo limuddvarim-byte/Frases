@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
+import { FAKE_KEY } from "./fake-eleven.mjs";
 
 const require = createRequire(import.meta.url);
 let pw;
@@ -38,7 +39,7 @@ const app = await pw._electron.launch({
   executablePath: process.env.APP_BIN || electronPath,
   args: [...(process.env.APP_BIN ? [] : [ROOT]), "--no-sandbox", `--force-device-scale-factor=${SCALE}`],
   // RF_TEST_PLATFORM: a tela se comporta como no Windows (mostra "Iniciar com o Windows"); não mexe no sistema
-  env: { ...process.env, RF_USER_DATA: userData, RF_NO_UPDATES: "1", RF_FAKE_AI: JSON.stringify(FAKE_AI), RF_TEST_PLATFORM: "win32" },
+  env: { ...process.env, RF_USER_DATA: userData, RF_NO_UPDATES: "1", RF_FAKE_AI: JSON.stringify(FAKE_AI), RF_TEST_PLATFORM: "win32", RF_FAKE_TTS: "1", RF_NO_EXTERNAL: "1" },
 });
 const page = await app.firstWindow();
 const errors = [];
@@ -65,6 +66,7 @@ const clipboardHtml = () =>
     return "";
   });
 const state = () => page.evaluate(() => window.rf.state());
+const opened = () => app.evaluate(() => globalThis.__rfOpened || []);
 const text = (sel) => page.locator(sel).first().innerText();
 
 /** Seleciona um trecho do editor (como arrastar o mouse por cima). */
@@ -145,7 +147,10 @@ try {
     await page.click(".card .text", { button: "right" });
     await page.waitForSelector(".menu");
     await shot("menu_da_frase");
-    assert.deepEqual(await page.locator(".menu button").allInnerTexts(), ["Copiar", "Informações", "Frase aprendida", "Apagar…"]);
+    assert.deepEqual(await page.locator(".menu > button").allInnerTexts(), ["Copiar", "Informações", "Frase aprendida", "Apagar…"]);
+    // Pedidos para a IA: revisar, e o significado do negrito (a frase tem "really" em negrito)
+    assert.deepEqual(await page.locator(".menu .menu-label").allInnerTexts(), ["Revisar gramática e pontuação", "Significado do negrito"]);
+    assert.deepEqual(await page.locator(".menu .menu-group").first().locator("button").allInnerTexts(), ["ChatGPT", "Claude", "Gemini"]);
     await page.keyboard.press("Escape");
     await page.waitForSelector(".menu", { state: "detached" });
     await page.evaluate(() => window.rf.setSettings({ copyMode: "rich" }));
@@ -156,6 +161,33 @@ try {
     assert.match(await clipboardHtml(), /<strong>really<\/strong>/);
     await page.evaluate(() => window.rf.setSettings({ copyMode: "chat" }));
     await page.waitForTimeout(200);
+  });
+
+  await step("pedir à IA o significado do negrito (prompt em inglês, abre o Claude)", async () => {
+    // Segurar o clique na frase também abre o menu
+    const box = await page.locator(".card .text").first().boundingBox();
+    await page.mouse.move(box.x + 30, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForSelector(".menu", { timeout: 2000 });
+    await page.mouse.up();
+    await page.waitForTimeout(150);
+    assert.equal(await page.locator('.pill:has-text("Frase copiada")').count() > 1, false, "segurar não copia");
+    await page.click('.menu-group:has-text("Significado do negrito") button:has-text("Claude")');
+    await page.waitForSelector('.pill:has-text("Abrindo o Claude")');
+    const prompt = await clipboardText();
+    assert.match(prompt, /^I am learning English\. In the sentence below, I marked in bold the expression I want to understand: "really"\./);
+    assert.match(prompt, /Sentence: "I \*\*really\*\* mean it now"/);
+    assert.match(prompt, /If it is wrong or incomplete/);
+    assert.match(prompt, /Reply only in English\.$/);
+    const url = new URL((await opened()).at(-1));
+    assert.equal(url.origin + url.pathname, "https://claude.ai/new");
+    assert.equal(url.searchParams.get("q"), prompt);
+    // Revisar com o Gemini: abre o site e o pedido fica copiado para colar
+    await page.click(".card .text", { button: "right" });
+    await page.click('.menu-group:has-text("Revisar") button:has-text("Gemini")');
+    await page.waitForSelector('.pill:has-text("cole o pedido")');
+    assert.match(await clipboardText(), /^Please proofread this English sentence\./);
+    assert.equal((await opened()).at(-1), "https://gemini.google.com/app");
   });
 
   await step("mais frases, e uma marcada como aprendida", async () => {
@@ -233,6 +265,63 @@ try {
     assert.deepEqual(await page.locator(".num .val").allInnerTexts(), ["0", "0", "0%"]);
     // A lista continua igual
     assert.equal(await page.locator(".card:not(.exiting)").count(), 4);
+  });
+
+  await step("áudio das frases com o ElevenLabs (de teste): chave, voz da biblioteca, baixar e ouvir", async () => {
+    assert.equal(await page.locator(".tts-btn").isVisible(), false, "sem o áudio ligado, nada de alto-falante");
+    await page.click('.icon-btn[aria-label^="Configurações"]');
+    const row = page.locator('.s-row:has-text("Ouvir as frases")');
+    await row.scrollIntoViewIfNeeded();
+    await row.locator(".switch").click();
+    // Sem chave: pede a chave e confere antes de salvar
+    await page.waitForSelector('.dialog:has-text("Chave da API do ElevenLabs")');
+    await page.fill('.dialog input[type="password"]', "chave-errada");
+    await page.click('.dialog .btn:has-text("Salvar")');
+    await page.waitForSelector('.dialog .s-note.warn:has-text("recusou a chave")');
+    await page.fill('.dialog input[type="password"]', FAKE_KEY);
+    await page.click('.dialog .btn:has-text("Salvar")');
+    // Depois, escolher a voz
+    await page.waitForSelector(".voice-dialog .voice");
+    assert.deepEqual(await page.locator(".voice .t b").allInnerTexts(), ["Sarah", "George"]);
+    assert.match(await text('.voice:has-text("George")'), /masculina · meia-idade · britânico/);
+    await page.locator('.voice:has-text("Sarah") .icon-btn').click();
+    await page.waitForSelector('.voice:has-text("Sarah") .icon-btn.on');
+    await shot("vozes_elevenlabs");
+    await page.click('.voice-dialog .segment button:has-text("Biblioteca")');
+    await page.waitForSelector('.voice:has-text("Oliver")');
+    await page.fill('.voice-dialog input[type="search"]', "calm");
+    await page.waitForFunction(() => document.querySelectorAll(".voice").length === 1);
+    await shot("vozes_biblioteca");
+    await page.click('.voice:has-text("Maya")');
+    await page.waitForSelector(".voice-dialog", { state: "detached" });
+    let st = await state();
+    assert.equal(st.settings.ttsVoiceId, "lib-maya-na-conta");
+    assert.equal(st.settings.ttsVoiceName, "Maya - calm teacher");
+    assert.equal(st.settings.ttsEnabled, true);
+    assert.equal(st.tts.hasKey, true);
+    assert.match(await text('.s-row:has(b:text-is("Voz"))'), /Maya - calm teacher/);
+    await row.scrollIntoViewIfNeeded();
+    await shot("configuracoes_audio");
+    await page.keyboard.press("Escape");
+    // O alto-falante aparece depois da contagem de frases e baixa o áudio de todas
+    await page.waitForSelector(".tts-btn:not([hidden])");
+    await shot("alto_falante");
+    await page.click(".tts-btn");
+    await page.waitForSelector('.pill:has-text("Áudio pronto em 4 frases")', { timeout: 8000 });
+    await page.waitForSelector(".tts-btn.done");
+    // Botão direito → Escutar áudio
+    await page.click(".card .text", { button: "right" });
+    assert.deepEqual(await page.locator(".menu > button").allInnerTexts(), ["Copiar", "Escutar áudio", "Informações", "Frase aprendida", "Apagar…"]);
+    await page.click('.menu button:has-text("Escutar áudio")');
+    await page.waitForSelector(".card.speaking");
+    await shot("escutando_audio");
+    await page.waitForSelector(".card.speaking", { state: "detached", timeout: 5000 });
+    // Desligado nas configurações, o alto-falante some
+    await page.evaluate(() => window.rf.setSettings({ ttsEnabled: false }));
+    await page.click('.icon-btn[aria-label^="Configurações"]');
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".tts-btn", { state: "hidden" });
+    await page.evaluate(() => window.rf.setSettings({ ttsEnabled: true }));
   });
 
   await step("ler texto de uma imagem (OCR, sem internet)", async () => {

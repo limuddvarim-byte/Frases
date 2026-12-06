@@ -1,0 +1,173 @@
+// Pedidos para a IA (revisar e significado do negrito) e áudio das frases com o ElevenLabs.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { RichText } from "../renderer/lib/richtext.mjs";
+import { reviewPrompt, meaningPrompt, boldParts, withBoldMarks, AI_TARGETS } from "../renderer/lib/prompts.mjs";
+import * as tts from "../main/tts.js";
+import { Secure } from "../main/secure.js";
+import { Store } from "../main/store.js";
+import { fakeElevenFetch, calls, FAKE_KEY } from "./fake-eleven.mjs";
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "rf-tts-"));
+
+function rich(text, bold) {
+  const rt = new RichText(text);
+  for (const word of bold) {
+    const a = text.indexOf(word);
+    rt.setAttr("b", a, a + word.length, true);
+  }
+  return rt;
+}
+
+// A mesma frase de exemplo e os mesmos textos esperados estão no teste do Android (AiPromptsTest.java)
+const SAMPLE = rich("I really look forward to seeing you\nnext week", ["look forward"]);
+
+test("pedido de revisão: em inglês, pede resposta em inglês, frase numa linha", () => {
+  assert.equal(
+    reviewPrompt(SAMPLE),
+    [
+      "Please proofread this English sentence. Correct any grammar, spelling and punctuation mistakes, if there are any, keeping my original meaning and wording as much as possible.",
+      "",
+      'Sentence: "I really look forward to seeing you next week"',
+      "",
+      "Reply only in English, in this format:",
+      "Corrected sentence: (the corrected sentence, or the same sentence if it is already correct)",
+      'Changes: (each change with a short explanation of why it was needed, or "No mistakes found.")',
+    ].join("\n"),
+  );
+});
+
+test("pedido do significado: a expressão em negrito, e corrigir se estiver errada ou incompleta", () => {
+  assert.deepEqual(boldParts(SAMPLE), ["look forward"]);
+  assert.equal(withBoldMarks(SAMPLE), "I really **look forward** to seeing you next week");
+  assert.equal(
+    meaningPrompt(SAMPLE),
+    [
+      'I am learning English. In the sentence below, I marked in bold the expression I want to understand: "look forward".',
+      "",
+      'Sentence: "I really **look forward** to seeing you next week"',
+      "",
+      "Please:",
+      "1. Check whether the bold expression is correct and complete as used in this sentence. If it is wrong or incomplete (for example, a missing word or particle, or the wrong preposition), correct it and show the full expression and the corrected sentence.",
+      "2. Explain what it means in this context, in simple English.",
+      "3. Give 2 more example sentences using it with the same meaning.",
+      "",
+      "Reply only in English.",
+    ].join("\n"),
+  );
+});
+
+test("pedido do significado com duas expressões em negrito", () => {
+  const rt = rich("He gave up smoking and took up running", ["gave up", "took up"]);
+  const p = meaningPrompt(rt);
+  assert.match(p, /the expressions I want to understand: "gave up" and "took up"\./);
+  assert.match(p, /Sentence: "He \*\*gave up\*\* smoking and \*\*took up\*\* running"/);
+  assert.match(p, /Check whether each bold expression is correct/);
+  assert.match(p, /Explain what each one means/);
+  assert.deepEqual(boldParts(rich("a b c", [])), []);
+});
+
+test("ChatGPT e Claude recebem o pedido no endereço; o Gemini abre para colar", () => {
+  const prompt = reviewPrompt(SAMPLE);
+  const [gpt, claude, gemini] = AI_TARGETS;
+  assert.equal(new URL(gpt.url(prompt)).searchParams.get("q"), prompt);
+  assert.equal(new URL(gpt.url(prompt)).hostname, "chatgpt.com");
+  assert.equal(new URL(claude.url(prompt)).searchParams.get("q"), prompt);
+  assert.equal(new URL(claude.url(prompt)).pathname, "/new");
+  assert.equal(gemini.url(prompt), "https://gemini.google.com/app");
+  assert.equal(gemini.prefills, false);
+});
+
+test("ElevenLabs: lista as vozes da conta com rótulos em português", async () => {
+  const voices = await tts.listVoices(FAKE_KEY, fakeElevenFetch);
+  assert.deepEqual(voices.map((v) => v.id), ["voz-sarah", "voz-george"]);
+  assert.equal(voices[0].info, "feminina · jovem · americano · confident · entertainment tv");
+  assert.equal(voices[1].info, "masculina · meia-idade · britânico · warm · narrative story");
+  const last = calls.at(-1);
+  assert.equal(last.path, "/v2/voices");
+  assert.equal(last.query.page_size, "100");
+});
+
+test("ElevenLabs: chave errada vira mensagem em português que pede outra chave", async () => {
+  await assert.rejects(tts.listVoices("chave-errada", fakeElevenFetch), (e) => e.keyProblem && /recusou a chave/.test(e.message));
+  await assert.rejects(tts.listVoices("", fakeElevenFetch), (e) => e.keyProblem);
+});
+
+test("ElevenLabs: biblioteca em inglês, adicionar voz e gerar o áudio", async () => {
+  const r = await tts.searchLibrary(FAKE_KEY, "calm", 0, fakeElevenFetch);
+  assert.equal(r.voices.length, 1);
+  assert.deepEqual({ ...r.voices[0], preview: "" }, { id: "lib-maya", ownerId: "dono-1", name: "Maya - calm teacher", info: "feminina · jovem · americano · calm · informative educational", preview: "", added: false, freeOk: true });
+  assert.equal(calls.at(-1).query.language, "en");
+  assert.equal(calls.at(-1).query.search, "calm");
+
+  const id = await tts.addLibraryVoice(FAKE_KEY, "dono-1", "lib-maya", "Maya", fakeElevenFetch);
+  assert.equal(id, "lib-maya-na-conta");
+  assert.deepEqual(calls.at(-1).body, { new_name: "Maya" });
+
+  const audio = await tts.speak(FAKE_KEY, id, "  Hello,\n  world  ", fakeElevenFetch);
+  assert.ok(audio.length > 100);
+  const call = calls.at(-1);
+  assert.equal(call.path, "/v1/text-to-speech/lib-maya-na-conta");
+  assert.equal(call.query.output_format, "mp3_44100_128");
+  assert.deepEqual(call.body, { text: "Hello, world", model_id: "eleven_multilingual_v2" });
+});
+
+test("ElevenLabs: erros comuns em português", () => {
+  const msg = (status, body) => tts.errorFrom(status, JSON.stringify(body)).message;
+  assert.match(msg(401, { detail: { status: "quota_exceeded", message: "This request exceeds your quota." } }), /créditos do ElevenLabs acabaram/);
+  assert.match(msg(401, { detail: { status: "missing_permissions", message: "missing text_to_speech" } }), /não tem permissão/);
+  assert.match(msg(400, { detail: { status: "voice_not_found", message: "A voice with the voice_id x was not found." } }), /Escolha outra/);
+  assert.match(msg(402, { detail: { status: "free_users_not_allowed", message: "Free users cannot use library voices via the API" } }), /plano grátis/);
+  assert.match(msg(429, { detail: { status: "too_many_concurrent_requests", message: "busy" } }), /Tente de novo/);
+  assert.match(msg(422, { detail: [{ msg: "field required" }] }), /ElevenLabs: field required/);
+  assert.match(tts.errorFrom(500, "<html>").message, /problemas agora/);
+});
+
+test("áudios guardados: um arquivo por voz e texto; limpa os que não servem mais", () => {
+  const dir = tmp();
+  const cache = new tts.AudioCache(dir);
+  assert.equal(cache.has("v1", "Hello"), false);
+  cache.write("v1", "Hello  world", Buffer.from("abc"));
+  assert.equal(cache.has("v1", "Hello world"), true, "espaços extras não mudam o áudio");
+  assert.equal(cache.has("v2", "Hello world"), false, "outra voz, outro áudio");
+  cache.write("v1", "Bye", Buffer.from("xyz"));
+  assert.equal(cache.prune([tts.audioKey("v1", "Hello world")]), 1);
+  assert.equal(cache.has("v1", "Bye"), false);
+  assert.equal(cache.read("v1", "Hello world").toString(), "abc");
+});
+
+test("prévia da voz: só endereços conhecidos", async () => {
+  const ok = await tts.fetchPreview("https://storage.googleapis.com/eleven-public-prod/teste/sarah.mp3", fakeElevenFetch);
+  assert.ok(ok.length > 100);
+  await assert.rejects(tts.fetchPreview("https://exemplo.com/x.mp3", fakeElevenFetch));
+  await assert.rejects(tts.fetchPreview("http://storage.googleapis.com/x.mp3", fakeElevenFetch));
+});
+
+test("chave do ElevenLabs guardada separada da chave da Anthropic", () => {
+  const dir = tmp();
+  const s = new Secure(dir, null);
+  s.setApiKey("sk-ant-1");
+  s.setElevenKey("sk_el_2");
+  const again = new Secure(dir, null);
+  assert.equal(again.apiKey(), "sk-ant-1");
+  assert.equal(again.elevenKey(), "sk_el_2");
+  again.setElevenKey("");
+  assert.equal(new Secure(dir, null).hasElevenKey(), false);
+  assert.equal(new Secure(dir, null).apiKey(), "sk-ant-1");
+});
+
+test("áudio só liga com uma voz escolhida; a voz não muda por setSettings", () => {
+  const store = new Store(tmp());
+  store.setSettings({ ttsEnabled: true, ttsVoiceId: "x" });
+  assert.equal(store.settings.ttsEnabled, false);
+  assert.equal(store.settings.ttsVoiceId, "");
+  store.setVoice("voz-sarah", "Sarah");
+  store.setSettings({ ttsEnabled: true });
+  assert.equal(store.settings.ttsEnabled, true);
+  assert.equal(store.settings.ttsVoiceName, "Sarah");
+  store.setVoice("", "");
+  assert.equal(store.settings.ttsEnabled, false);
+});

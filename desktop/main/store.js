@@ -23,6 +23,10 @@ const DEFAULT_SETTINGS = {
   animations: true,
   alwaysOnTop: false,
   startAtLogin: false,
+  // Áudio das frases (ElevenLabs): ligado/desligado e a voz escolhida
+  ttsEnabled: false,
+  ttsVoiceId: "",
+  ttsVoiceName: "",
   shortcut: "CommandOrControl+Alt+F",
   lockAfterMs: 0,
   lastUpdateCheck: 0,
@@ -139,8 +143,20 @@ export class Store {
       if (!(k in DEFAULT_SETTINGS) || INTERNAL.has(k)) continue;
       if (k === "dailyGoal") this.setSynced("goal", v);
       else if (k === "copyMode") s.copyMode = v === "rich" ? "rich" : "chat";
+      else if (k === "ttsVoiceId" || k === "ttsVoiceName") continue; // só por setVoice
+      else if (k === "ttsEnabled") s.ttsEnabled = !!v && !!s.ttsVoiceId;
       else s[k] = v;
     }
+    this.changed("settings");
+    return s;
+  }
+
+  /** Voz do ElevenLabs para o áudio das frases (vazia = nenhuma; desliga o áudio). */
+  setVoice(id, name) {
+    const s = this.data.settings;
+    s.ttsVoiceId = String(id || "");
+    s.ttsVoiceName = s.ttsVoiceId ? String(name || "").slice(0, 100) : "";
+    if (!s.ttsVoiceId) s.ttsEnabled = false;
     this.changed("settings");
     return s;
   }

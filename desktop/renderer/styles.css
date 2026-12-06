@@ -733,3 +733,63 @@ a { color: var(--blue); }
 .link-btn{background:none;border:0;padding:0;font:inherit;color:var(--blue);font-weight:600;cursor:pointer;border-radius:4px}
 .link-btn:hover{text-decoration:underline}
 .link-btn:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+
+/* ---------- Pedidos para a IA no menu da frase ---------- */
+.menu .menu-group { padding: 6px 10px 8px; }
+.menu .menu-label { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--ink); }
+.menu .menu-label .ic { color: var(--blue); }
+.menu .menu-chips { display: flex; gap: 6px; margin: 7px 0 0 28px; }
+.menu .menu-chips button {
+  width: auto; flex: none; padding: 6px 11px; border-radius: 99px; font-size: 12.5px; font-weight: 600;
+  background: var(--chip); color: var(--ink2); justify-content: center;
+  transition: background-color 0.15s, color 0.15s, transform 0.12s var(--ease);
+}
+.menu .menu-chips button:hover, .menu .menu-chips button:focus-visible { background: var(--blue-tint); color: var(--blue); }
+.menu .menu-chips button:active { transform: scale(0.94); }
+
+/* ---------- Áudio das frases (ElevenLabs) ---------- */
+.list-head .tts-btn { width: 30px; height: 30px; border-radius: 9px; align-self: center; margin-left: -4px; color: var(--muted); }
+.list-head .tts-btn .ic { width: 19px; height: 19px; }
+.list-head .tts-btn:hover { color: var(--blue); background: var(--blue-tint); }
+.list-head .tts-btn.done { color: var(--teal); }
+.list-head .tts-btn.busy { color: var(--blue); background: var(--blue-tint); animation: ttsPulse 1.2s ease-in-out infinite; }
+.list-head .tts-btn:not([hidden]) { animation: popIn 0.22s var(--ease) both; }
+.list-head .tts-btn.busy:not([hidden]) { animation: ttsPulse 1.2s ease-in-out infinite; }
+.tts-prog { color: var(--blue); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; margin-left: -6px; }
+.card .speaking {
+  position: absolute; right: 90px; top: 50%; transform: translateY(-50%) scale(0.6);
+  display: flex; align-items: center; gap: 4px;
+  color: var(--teal); font-size: 12px; font-weight: 600; opacity: 0; pointer-events: none;
+  transition: opacity 0.2s, transform 0.25s var(--spring);
+}
+.card.speaking { border-color: #9fd3cb; box-shadow: 0 0 0 3px var(--teal-tint); }
+.card.speaking .speaking { opacity: 1; transform: translateY(-50%) scale(1); }
+.card.speaking .speaking .ic { animation: ttsPulse 0.9s ease-in-out infinite; }
+.card.loading-audio { cursor: progress; }
+.card.loading-audio .text { opacity: 0.6; transition: opacity 0.2s; }
+
+.voice-dialog { width: min(560px, calc(100vw - 32px)); }
+.voice-dialog .segment { margin: 4px 0 12px; }
+.voice-dialog .input[type="search"] { margin-bottom: 10px; }
+.voice-list {
+  max-height: min(380px, 50vh); overflow-y: auto; border: 1px solid var(--line); border-radius: 14px;
+  background: #fff;
+}
+.voice { display: flex; align-items: center; gap: 12px; padding: 10px 12px; cursor: pointer; transition: background-color 0.15s; animation: rise 0.25s var(--ease) both; }
+.voice + .voice { border-top: 1px solid var(--line2); }
+.voice:hover, .voice:focus-visible { background: var(--surface); outline: none; }
+.voice.sel { background: var(--blue-tint); }
+.voice.busy { opacity: 0.55; pointer-events: none; }
+.voice .t { flex: 1; min-width: 0; }
+.voice .t b { display: block; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voice .t span { display: block; color: var(--muted); font-size: 12px; margin-top: 1px; }
+.voice .use { font-size: 12px; font-weight: 600; color: var(--blue); flex: none; }
+.voice .icon-btn.small { width: 34px; height: 34px; flex: none; }
+.voice .icon-btn.small.on { background: var(--teal-tint); color: var(--teal); }
+.voice-msg { display: flex; align-items: center; gap: 10px; justify-content: center; padding: 28px 16px; color: var(--muted); font-size: 13.5px; text-align: center; }
+.voice-msg.err { color: var(--orange); }
+.voice-dialog > .btn.small { margin-top: 10px; }
+.spinner.tiny { width: 16px; height: 16px; border-width: 2px; }
+.voice-msg .spinner { width: 20px; height: 20px; border-width: 2.5px; }
+@keyframes ttsPulse { 50% { transform: scale(1.12); } }
+.no-anim .list-head .tts-btn, .no-anim .card.speaking .speaking .ic, .no-anim .voice { animation: none !important; }

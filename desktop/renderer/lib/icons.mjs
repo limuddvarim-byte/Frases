@@ -159,3 +159,9 @@ export function icon(name, size = 22, extra = "") {
   return `<svg class="ic ${extra}" width="${size}" height="${size}" viewBox="${i.vb}" aria-hidden="true" focusable="false">${i.body}</svg>`;
 }
 ICONS.search = { vb: "0 0 24 24", body: '<path d="M10.5,4a6.5,6.5 0 1,1 0,13a6.5,6.5 0 1,1 0,-13z M15.3,15.3L20,20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' };
+// Áudio das frases e pedidos para a IA
+ICONS.speaker = { vb: "0 0 24 24", body: '<path d="M4,9.5h3.2L12,5.5v13l-4.8,-4H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M15.5,9a4,4 0 0,1 0,6M18.2,6.4a7.6,7.6 0 0,1 0,11.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>' };
+ICONS.play = { vb: "0 0 24 24", body: '<path d="M8,5.8v12.4a0.8,0.8 0 0,0 1.2,0.7l9.6,-6.2a0.8,0.8 0 0,0 0,-1.4L9.2,5.1A0.8,0.8 0 0,0 8,5.8z" fill="currentColor"/>' };
+ICONS.stop = { vb: "0 0 24 24", body: '<path d="M7.5,6.5h9a1,1 0 0,1 1,1v9a1,1 0 0,1 -1,1h-9a1,1 0 0,1 -1,-1v-9a1,1 0 0,1 1,-1z" fill="currentColor"/>' };
+ICONS.chat = { vb: "0 0 24 24", body: '<path d="M5.5,5h13A1.5,1.5 0 0,1 20,6.5v8.5A1.5,1.5 0 0,1 18.5,16.5H11l-4.5,3.5v-3.5h-1A1.5,1.5 0 0,1 4,15V6.5A1.5,1.5 0 0,1 5.5,5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8,9.5h8M8,12.5h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>' };
+ICONS.book = { vb: "0 0 24 24", body: '<path d="M5,5.5A1.5,1.5 0 0,1 6.5,4H19v13H6.5A1.5,1.5 0 0,0 5,18.5z M5,18.5A1.5,1.5 0 0,0 6.5,20H19v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M9,8h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>' };

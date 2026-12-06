@@ -9,6 +9,7 @@ import { syncOnce, newCode, normalizeUrl, codeOk, formatCode, SyncError, DEFAULT
 import * as ai from "./ai.js";
 import * as ocr from "./ocr.js";
 import * as updates from "./updates.js";
+import * as tts from "./tts.js";
 import { applyStartAtLogin, openedAtLogin } from "./startup.js";
 import { cleanSent } from "../renderer/lib/textjoin.mjs";
 
@@ -36,6 +37,10 @@ let syncing = null;
 let syncTimer = null;
 let lastSyncTry = 0;
 let syncStatus = { state: "idle", message: "" };
+// Áudio das frases (ElevenLabs)
+let audioCache = null;
+let ttsFetch = fetch;
+let ttsBatch = null;
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -64,6 +69,7 @@ function publicState() {
     // RF_TEST_PLATFORM: só para os testes da tela mostrarem as opções do Windows
     platform: process.env.RF_TEST_PLATFORM || process.platform,
     hasApiKey: secure.hasApiKey(),
+    tts: { hasKey: secure.hasElevenKey() },
     lock: { enabled: secure.lockEnabled(), hasPin: secure.hasPin() },
     locked,
   };
@@ -287,8 +293,15 @@ function contextMenu(params) {
 function openExternal(url) {
   try {
     const u = new URL(url);
-    const ok = ["github.com", "console.anthropic.com", "dash.cloudflare.com", "objects.githubusercontent.com"];
-    if (u.protocol === "https:" && ok.some((h) => u.hostname === h || u.hostname.endsWith("." + h))) shell.openExternal(u.toString());
+    const ok = [
+      "github.com", "console.anthropic.com", "dash.cloudflare.com", "objects.githubusercontent.com", "elevenlabs.io",
+      // Revisar a frase ou pedir o significado do negrito numa IA
+      "chatgpt.com", "claude.ai", "gemini.google.com",
+    ];
+    if (u.protocol !== "https:" || !ok.some((h) => u.hostname === h || u.hostname.endsWith("." + h))) return;
+    // Só nos testes automáticos: guarda o endereço em vez de abrir o navegador
+    if (process.env.RF_NO_EXTERNAL) (globalThis.__rfOpened ||= []).push(u.toString());
+    else shell.openExternal(u.toString());
   } catch {
     // endereço inválido
   }
@@ -321,6 +334,7 @@ function handlers() {
     const s = store.settings;
     if (s.alwaysOnTop !== before.alwaysOnTop && win) win.setAlwaysOnTop(!!s.alwaysOnTop);
     if (s.startAtLogin !== before.startAtLogin) applyStartAtLogin(app, s.startAtLogin);
+    if (s.ttsEnabled && !secure.hasElevenKey()) store.setSettings({ ttsEnabled: false });
     let shortcutOk = true;
     if (s.shortcut !== before.shortcut) shortcutOk = registerShortcut();
     if (s.dailyGoal !== before.dailyGoal) scheduleSync();
@@ -350,6 +364,111 @@ function handlers() {
     } catch (e) {
       return { error: e.message || "Não deu para revisar agora.", keyProblem: !!e.keyProblem };
     }
+  });
+
+  // ---------- Áudio das frases (ElevenLabs) ----------
+
+  const settingsOut = () => ({ ...store.settings, window: undefined });
+  const fail = (e) => ({ error: e?.message || "Não deu para falar com o ElevenLabs agora.", keyProblem: !!e?.keyProblem });
+
+  ipcMain.handle("tts:setKey", async (_e, rawKey) => {
+    const key = String(rawKey || "").trim();
+    if (!key) {
+      secure.setElevenKey("");
+      store.setSettings({ ttsEnabled: false });
+      return { ok: true, hasKey: false, settings: settingsOut() };
+    }
+    try {
+      // Confere a chave pedindo as vozes da conta (que a tela de escolher voz já usa)
+      const voices = await tts.listVoices(key, ttsFetch);
+      secure.setElevenKey(key);
+      return { ok: true, hasKey: true, voices, settings: settingsOut() };
+    } catch (e) {
+      return { ok: false, ...fail(e) };
+    }
+  });
+  ipcMain.handle("tts:voices", async () => {
+    try {
+      return { voices: await tts.listVoices(secure.elevenKey(), ttsFetch) };
+    } catch (e) {
+      return fail(e);
+    }
+  });
+  ipcMain.handle("tts:library", async (_e, query, page) => {
+    try {
+      return await tts.searchLibrary(secure.elevenKey(), String(query || ""), Number(page) || 0, ttsFetch);
+    } catch (e) {
+      return fail(e);
+    }
+  });
+  ipcMain.handle("tts:pick", async (_e, v) => {
+    let id = String(v?.id || "");
+    const name = String(v?.name || "");
+    if (!id) return { error: "Voz inválida." };
+    try {
+      // Voz da biblioteca: entra na sua conta do ElevenLabs para poder ser usada
+      if (v.ownerId && !v.added) id = await tts.addLibraryVoice(secure.elevenKey(), String(v.ownerId), id, name, ttsFetch);
+      store.setVoice(id, name);
+      return { ok: true, settings: settingsOut() };
+    } catch (e) {
+      return fail(e);
+    }
+  });
+  ipcMain.handle("tts:preview", async (_e, url) => {
+    try {
+      return { bytes: await tts.fetchPreview(String(url || ""), ttsFetch) };
+    } catch (e) {
+      return fail(e);
+    }
+  });
+  ipcMain.handle("tts:cached", (_e, texts) => {
+    const voice = store.settings.ttsVoiceId;
+    return (Array.isArray(texts) ? texts : []).map((t) => !!voice && audioCache.has(voice, String(t)));
+  });
+  const audioFor = async (text) => {
+    const voice = store.settings.ttsVoiceId;
+    if (!voice) throw new tts.TtsError("Escolha uma voz nas configurações.");
+    const cached = audioCache.read(voice, text);
+    if (cached) return { bytes: cached, cached: true };
+    const bytes = await tts.speak(secure.elevenKey(), voice, text, ttsFetch);
+    audioCache.write(voice, text, bytes);
+    return { bytes, cached: false };
+  };
+  ipcMain.handle("tts:audio", async (_e, text) => {
+    try {
+      return await audioFor(String(text || ""));
+    } catch (e) {
+      return fail(e);
+    }
+  });
+  // Baixa o áudio de todas as frases da lista, uma de cada vez, avisando o progresso
+  ipcMain.handle("tts:all", async (_e, rawTexts) => {
+    if (ttsBatch) return { busy: true };
+    const voice = store.settings.ttsVoiceId;
+    const texts = [...new Set((Array.isArray(rawTexts) ? rawTexts : []).map((t) => tts.spokenText(t)).filter(Boolean))];
+    const missing = texts.filter((t) => !audioCache.has(voice, t));
+    const batch = (ttsBatch = { cancel: false });
+    let made = 0;
+    try {
+      send("tts", { done: 0, total: missing.length });
+      for (const t of missing) {
+        if (batch.cancel) break;
+        await audioFor(t);
+        made++;
+        send("tts", { done: made, total: missing.length });
+      }
+      if (!batch.cancel) audioCache.prune(texts.map((t) => tts.audioKey(voice, t)));
+      return { made, total: texts.length, missing: missing.length, cancelled: batch.cancel };
+    } catch (e) {
+      return { made, total: texts.length, missing: missing.length, ...fail(e) };
+    } finally {
+      ttsBatch = null;
+      send("tts", { done: -1, total: 0 });
+    }
+  });
+  ipcMain.handle("tts:cancel", () => {
+    if (ttsBatch) ttsBatch.cancel = true;
+    return true;
   });
 
   ipcMain.handle("pin:set", (_e, pin) => {
@@ -452,11 +571,14 @@ function handlers() {
 
 app.on("second-instance", () => showWindow());
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   const dir = app.getPath("userData");
   store = new Store(dir);
   secure = new Secure(dir, safeStorage);
   locked = secure.lockEnabled();
+  audioCache = new tts.AudioCache(dir);
+  // Só nos testes automáticos: um ElevenLabs de mentira, sem internet
+  if (process.env.RF_FAKE_TTS) ttsFetch = (await import("../test/fake-eleven.mjs")).fakeElevenFetch;
 
   protocol.handle("app", async (req) => {
     const url = new URL(req.url);

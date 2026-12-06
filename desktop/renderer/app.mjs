@@ -8,6 +8,7 @@ import * as wd from "./lib/worddiff.mjs";
 import { counters, allTime, activeList, todayLabel, weekdayOf, LEARNED, DELETED } from "./lib/stats.mjs";
 import { join } from "./lib/textjoin.mjs";
 import { icon } from "./lib/icons.mjs";
+import { reviewPrompt, meaningPrompt, boldParts, AI_TARGETS } from "./lib/prompts.mjs";
 import { Editor } from "./editor.mjs";
 
 const rf = window.rf;
@@ -21,6 +22,7 @@ const S = {
   version: "",
   platform: "",
   hasApiKey: false,
+  tts: { hasKey: false },
   lock: { enabled: false, hasPin: false },
   locked: false,
   update: null,
@@ -267,6 +269,35 @@ function openMenu(x, y, items) {
       el.append(h("hr"));
       continue;
     }
+    if (it.chips) {
+      el.append(
+        h(
+          "div",
+          { class: "menu-group", role: "group", "aria-label": it.label },
+          h("div", { class: "menu-label" }, ic(it.icon, 18), h("span", { text: it.label })),
+          h(
+            "div",
+            { class: "menu-chips" },
+            it.chips.map((c) =>
+              h(
+                "button",
+                {
+                  type: "button",
+                  role: "menuitem",
+                  "aria-label": `${it.label} ${c.label}`,
+                  onclick: () => {
+                    closeMenu();
+                    c.action();
+                  },
+                },
+                c.label,
+              ),
+            ),
+          ),
+        ),
+      );
+      continue;
+    }
     el.append(
       h(
         "button",
@@ -439,6 +470,9 @@ function buildMain() {
       renderList(false);
     }
   });
+  // Alto-falante (só com o áudio do ElevenLabs ligado): baixa o áudio de todas as frases
+  ui.ttsBtn = h("button", { class: "icon-btn tts-btn", type: "button", hidden: true, onclick: () => onTtsAll() }, ic("speaker", 20));
+  ui.ttsProg = h("span", { class: "tts-prog", hidden: true });
   ui.list = h("div", { class: "list", role: "list" });
   ui.empty = h("div", { class: "empty" });
   const right = h(
@@ -449,6 +483,8 @@ function buildMain() {
       { class: "list-head" },
       h("h2", { text: "Frases" }),
       ui.listCount,
+      ui.ttsBtn,
+      ui.ttsProg,
       h("span", { class: "spacer" }),
       h("div", { class: "search-wrap" }, ic("search", 16), ui.search),
     ),
@@ -859,15 +895,42 @@ function makeCard(p) {
     { class: "card", tabindex: "0", role: "listitem", title: "Clique para copiar · botão direito para mais opções" },
     text,
     h("span", { class: "copied" }, ic("check", 15), "Copiada"),
+    h("span", { class: "speaking" }, ic("speaker", 15), "Tocando"),
     del,
   );
   card._content = p.content;
   card._p = p;
   card.addEventListener("click", (e) => {
+    if (card._longPress) {
+      card._longPress = false;
+      return;
+    }
     if (e.target.closest(".del")) return;
     if (getSelection()?.toString()) return;
     copyPhrase(card._p, card);
   });
+  // Segurar o clique na frase também abre o menu (como o toque longo no celular)
+  let pressTimer = null, pressAt = null;
+  const cancelPress = () => {
+    clearTimeout(pressTimer);
+    pressAt = null;
+  };
+  card.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.target.closest(".del")) return;
+    card._longPress = false;
+    pressAt = { x: e.clientX, y: e.clientY };
+    clearTimeout(pressTimer);
+    pressTimer = setTimeout(() => {
+      if (!pressAt || getSelection()?.toString()) return;
+      card._longPress = true;
+      phraseMenu(card._p, card, pressAt.x, pressAt.y);
+      pressAt = null;
+    }, 550);
+  });
+  card.addEventListener("pointermove", (e) => {
+    if (pressAt && Math.hypot(e.clientX - pressAt.x, e.clientY - pressAt.y) > 6) cancelPress();
+  });
+  for (const ev of ["pointerup", "pointerleave", "pointercancel"]) card.addEventListener(ev, cancelPress);
   del.addEventListener("click", (e) => {
     e.stopPropagation();
     openDeleteSheet(card._p);
@@ -899,13 +962,141 @@ function makeCard(p) {
 
 function phraseMenu(p, card, x, y) {
   // Um "Copiar" só: o jeito de copiar (ChatGPT ou com formatação) fica em Configurações → Copiar frases
+  const rt = RichText.decode(p.content);
+  const aiGroup = (label, iconName, prompt) => ({
+    label,
+    icon: iconName,
+    chips: AI_TARGETS.map((t) => ({ label: t.name, action: () => askAi(t, prompt) })),
+  });
   openMenu(x, y, [
     { label: "Copiar", icon: "copy", action: () => copyPhrase(p, card) },
+    ttsOn() ? { label: "Escutar áudio", icon: "speaker", action: () => playPhrase(p, card) } : null,
+    "sep",
+    aiGroup("Revisar gramática e pontuação", "sparkle", reviewPrompt(rt)),
+    boldParts(rt).length ? aiGroup("Significado do negrito", "book", meaningPrompt(rt)) : null,
+    "sep",
     { label: "Informações", icon: "info", action: () => showInfo(p) },
     "sep",
     { label: "Frase aprendida", icon: "check", action: () => setStatus(p, LEARNED) },
     { label: "Apagar…", icon: "trash", danger: true, action: () => openDeleteSheet(p) },
-  ]);
+  ].filter(Boolean));
+}
+
+/** Abre o ChatGPT, o Claude ou o Gemini com o pedido (em inglês) e deixa o pedido copiado para colar. */
+async function askAi(target, prompt) {
+  await rf.copy({ text: prompt });
+  await rf.openExternal(target.url(prompt));
+  pill(
+    target.prefills
+      ? `Abrindo o ${target.name} com o pedido (também ficou copiado, se precisar colar)`
+      : `Abrindo o ${target.name}: cole o pedido com ${MOD()}+V e envie`,
+    "chat",
+  );
+}
+
+// ---------- Áudio das frases (ElevenLabs) ----------
+
+const ttsOn = () => !!(S.settings.ttsEnabled && S.settings.ttsVoiceId && S.tts?.hasKey);
+let ttsProgress = null;
+let ttsAllCached = false;
+let ttsCheckTimer = null;
+let player = null;
+
+function audioType(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  return b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 ? "audio/wav" : "audio/mpeg";
+}
+
+function stopAudio() {
+  if (!player) return;
+  const p = player;
+  player = null;
+  p.audio.pause();
+  URL.revokeObjectURL(p.url);
+  p.card?.classList.remove("speaking");
+  p.onStop?.();
+}
+
+async function playBytes(bytes, { card = null, onStop = null } = {}) {
+  stopAudio();
+  const url = URL.createObjectURL(new Blob([bytes], { type: audioType(bytes) }));
+  const audio = new Audio(url);
+  const me = { audio, url, card, onStop };
+  player = me;
+  card?.classList.add("speaking");
+  audio.onended = () => player === me && stopAudio();
+  try {
+    await audio.play();
+    return true;
+  } catch {
+    if (player === me) stopAudio();
+    pill("Não deu para tocar o áudio", "speaker");
+    return false;
+  }
+}
+
+async function playPhrase(p, card) {
+  if (player?.card === card) return stopAudio();
+  const slow = setTimeout(() => pill("Gerando o áudio…", "speaker"), 350);
+  card?.classList.add("loading-audio");
+  const r = await rf.ttsAudio(p.plain);
+  clearTimeout(slow);
+  card?.classList.remove("loading-audio");
+  if (r?.error) return pill(r.error, "speaker");
+  await playBytes(r.bytes, { card });
+  if (!r.cached) scheduleTtsCheck();
+}
+
+function scheduleTtsCheck() {
+  clearTimeout(ttsCheckTimer);
+  ttsCheckTimer = setTimeout(() => renderTts(true), 250);
+}
+
+async function renderTts(check = false) {
+  if (!ui.ttsBtn) return;
+  const on = ttsOn();
+  ui.ttsBtn.hidden = !on;
+  ui.ttsProg.hidden = !on || !ttsProgress;
+  if (!on) return;
+  const busy = !!ttsProgress;
+  if (check && !busy) {
+    const texts = activeList(S.phrases).map((p) => p.plain);
+    const got = texts.length ? await rf.ttsCached(texts) : [];
+    ttsAllCached = got.length > 0 && got.every(Boolean);
+  }
+  ui.ttsBtn.replaceChildren(ic(busy ? "stop" : "speaker", busy ? 16 : 20));
+  ui.ttsBtn.classList.toggle("busy", busy);
+  ui.ttsBtn.classList.toggle("done", !busy && ttsAllCached);
+  ui.ttsProg.textContent = busy && ttsProgress.total ? `${ttsProgress.done}/${ttsProgress.total}` : busy ? "…" : "";
+  const voice = S.settings.ttsVoiceName || "escolhida";
+  const title = busy
+    ? `Baixando áudios: ${ttsProgress.done} de ${ttsProgress.total} (clique para parar)`
+    : ttsAllCached
+      ? `Todas as frases já têm áudio (voz ${voice}). Para ouvir: botão direito numa frase → Escutar áudio`
+      : `Baixar o áudio de todas as frases (voz ${voice})`;
+  ui.ttsBtn.title = title;
+  ui.ttsBtn.setAttribute("aria-label", title);
+}
+
+async function onTtsAll() {
+  if (ttsProgress) {
+    rf.ttsCancel();
+    return;
+  }
+  const texts = activeList(S.phrases).map((p) => p.plain);
+  if (!texts.length) return pill("Nenhuma frase na lista", "speaker");
+  ttsProgress = { done: 0, total: 0 };
+  renderTts();
+  const r = await rf.ttsAll(texts);
+  ttsProgress = null;
+  if (r?.busy) return;
+  if (r?.error) {
+    pill(r.made ? `${r.error} (${r.made} ${r.made === 1 ? "áudio baixado" : "áudios baixados"} antes)` : r.error, "speaker");
+    if (r.keyProblem) openSettings("tts");
+  } else if (r.cancelled) pill(`Parado: ${r.made} ${r.made === 1 ? "áudio baixado" : "áudios baixados"}`, "speaker");
+  else if (!r.missing) pill("Todas as frases já tinham áudio", "speaker");
+  else pill(`Áudio pronto em ${r.made} ${r.made === 1 ? "frase" : "frases"} · botão direito numa frase → Escutar áudio`, "speaker");
+  renderTts(true);
 }
 
 function enterCard(el) {
@@ -1026,6 +1217,7 @@ function showInfo(p) {
 function refreshAll(animate) {
   refreshCounters();
   renderList(animate);
+  if (ttsOn()) scheduleTtsCheck();
 }
 
 // ---------- Topo: sincronização, lado a lado, por cima ----------
@@ -1079,6 +1271,7 @@ async function setSettings(patch) {
   renderPin();
   if (ui.aiSwitch) ui.aiSwitch.input.checked = !!S.settings.aiEnabled;
   if ("dailyGoal" in patch) refreshCounters();
+  if ("ttsEnabled" in patch) renderTts(true);
   return r;
 }
 
@@ -1534,6 +1727,51 @@ function openSettings(focusKey = null, openKey = false) {
     h("div", { class: "s-card" }, row("sparkle", "", "Sugerir correções antes de salvar", "Só erros de digitação, frases em inglês", aiSw), keyRow),
   );
 
+  // Áudio das frases (ElevenLabs)
+  const ttsSw = toggle(S.settings.ttsEnabled && S.tts.hasKey, async (v) => {
+    ttsSw.input.checked = false;
+    if (v && !S.tts.hasKey && !(await elevenKeyDialog())) return renderTtsRows();
+    if (v && !S.settings.ttsVoiceId && !(await voicePicker())) return renderTtsRows();
+    await setSettings({ ttsEnabled: v });
+    renderTtsRows();
+    pill(S.settings.ttsEnabled ? "Áudio ligado: o alto-falante fica ao lado da contagem de frases" : "Áudio desligado", "speaker");
+  }, "Ouvir as frases");
+  const elKeyRow = row("key", "gray", "Chave da API do ElevenLabs", "", ic("chevron_right", 20), {
+    onclick: async () => {
+      await elevenKeyDialog();
+      renderTtsRows();
+    },
+  });
+  const voiceRow = row("speaker", "gray", "Voz", "", ic("chevron_right", 20), {
+    onclick: async () => {
+      if (!S.tts.hasKey && !(await elevenKeyDialog())) return renderTtsRows();
+      await voicePicker();
+      renderTtsRows();
+    },
+  });
+  const renderTtsRows = () => {
+    ttsSw.input.checked = ttsOn();
+    elKeyRow.sub.textContent = S.tts.hasKey ? "Configurada" : "Não configurada";
+    voiceRow.sub.textContent = S.settings.ttsVoiceName || (S.settings.ttsVoiceId ? "Escolhida" : "Escolher uma voz");
+    renderTts(true);
+  };
+  renderTtsRows();
+  section(
+    "tts",
+    "Áudio das frases",
+    h(
+      "div",
+      { class: "s-card" },
+      row("speaker", "", "Ouvir as frases", "A pronúncia de cada frase, com uma voz do ElevenLabs", ttsSw),
+      elKeyRow,
+      voiceRow,
+    ),
+    h("p", {
+      class: "s-note",
+      text: "Ligado, aparece um alto-falante ao lado da contagem de frases: ele baixa o áudio de todas de uma vez. Para ouvir uma frase, clique nela com o botão direito (ou segure o clique) e escolha “Escutar áudio”. Cada frase gasta créditos do ElevenLabs só na primeira vez: o áudio fica guardado neste computador.",
+    }),
+  );
+
   // Copiar frases
   const copySeg = h("div", { class: "segment", role: "radiogroup", "aria-label": "Ao copiar uma frase" });
   const renderCopy = () => {
@@ -1716,6 +1954,7 @@ function openSettings(focusKey = null, openKey = false) {
       if (document.activeElement !== goalN) goalN.textContent = String(S.settings.dailyGoal || 10);
       keyRow.sub.textContent = S.hasApiKey ? "Configurada" : "Não configurada";
       aiSw.input.checked = !!S.settings.aiEnabled;
+      renderTtsRows();
     },
   };
   setTimeout(() => scrollTo(focusKey), anim() ? 200 : 0);
@@ -1760,6 +1999,195 @@ function apiKeyDialog() {
     h("div", { class: "actions-row" }, remove, h("span", { style: "flex:1" }), h("button", { class: "btn ghost", type: "button", text: "Cancelar", onclick: () => d.close() }), save),
   );
   setTimeout(() => input.focus(), 50);
+}
+
+/** Chave da API do ElevenLabs. Conferida antes de salvar. Devolve true se ficou salva. */
+function elevenKeyDialog() {
+  return new Promise((resolve) => {
+    let ok = false;
+    const d = dialog({ label: "Chave da API do ElevenLabs", onClose: () => resolve(ok) });
+    const input = h("input", { class: "input mono", type: "password", placeholder: "sk_…", autocomplete: "off", spellcheck: "false", "aria-label": "Chave da API do ElevenLabs" });
+    const err = h("p", { class: "s-note warn", style: "margin:8px 0 0", hidden: true });
+    const save = h("button", { class: "btn primary", type: "button", text: "Salvar" });
+    const remove = h("button", { class: "btn ghost", type: "button", text: "Remover chave" });
+    remove.hidden = !S.tts.hasKey;
+    save.onclick = async () => {
+      const v = input.value.trim();
+      if (!v) return replay(input, "shake");
+      save.disabled = true;
+      save.textContent = "Conferindo…";
+      const r = await rf.ttsSetKey(v);
+      save.disabled = false;
+      save.textContent = "Salvar";
+      if (!r?.ok) {
+        err.textContent = r?.error || "Não deu para conferir a chave.";
+        err.hidden = false;
+        replay(input, "shake");
+        return;
+      }
+      S.tts = { ...S.tts, hasKey: true };
+      if (r.settings) S.settings = r.settings;
+      ok = true;
+      d.close();
+      pill("Chave do ElevenLabs salva", "check");
+    };
+    remove.onclick = async () => {
+      const r = await rf.ttsSetKey("");
+      S.tts = { ...S.tts, hasKey: false };
+      if (r?.settings) S.settings = r.settings;
+      d.close();
+      renderTts();
+      pill("Chave do ElevenLabs removida");
+    };
+    input.addEventListener("keydown", (e) => e.key === "Enter" && save.click());
+    d.box.append(
+      h("h3", { text: "Chave da API do ElevenLabs" }),
+      h("p", { text: "O áudio das frases usa a sua chave do ElevenLabs. Ela fica guardada só neste computador, protegida pelo sistema." }),
+      input,
+      err,
+      h("p", { style: "margin-top:10px;font-size:13px" }, h("a", { href: "#", text: "Criar uma chave em elevenlabs.io", onclick: (e) => (e.preventDefault(), rf.openExternal("https://elevenlabs.io/app/settings/api-keys")) })),
+      h("p", { class: "s-note", style: "margin:4px 0 0", text: "Na chave, deixe ligados Text to Speech e Voices (com permissão de escrever, para adicionar vozes da biblioteca)." }),
+      h("div", { class: "actions-row" }, remove, h("span", { style: "flex:1" }), h("button", { class: "btn ghost", type: "button", text: "Cancelar", onclick: () => d.close() }), save),
+    );
+    setTimeout(() => input.focus(), 50);
+  });
+}
+
+/** Escolher a voz: as da sua conta (inclui as padrão do ElevenLabs) ou da biblioteca. Devolve true se escolheu. */
+function voicePicker() {
+  return new Promise((resolve) => {
+    let picked = false;
+    const d = dialog({ label: "Voz do áudio", cls: "voice-dialog", onClose: () => (stopAudio(), resolve(picked)) });
+    let tab = "mine", page = 0, lib = [], searchTimer = null, token = 0;
+    const seg = h("div", { class: "segment", role: "tablist", "aria-label": "Vozes" });
+    const search = h("input", { class: "input", type: "search", placeholder: "Buscar na biblioteca (ex.: calm, british, teacher)", spellcheck: "false", "aria-label": "Buscar vozes na biblioteca" });
+    const listEl = h("div", { class: "voice-list", role: "listbox", "aria-label": "Vozes" });
+    const more = h("button", { class: "btn secondary small", type: "button", text: "Mostrar mais", hidden: true });
+    const note = h("p", { class: "s-note", style: "margin:10px 0 0" });
+    const msg = (text, cls = "") => listEl.replaceChildren(h("div", { class: `voice-msg ${cls}` }, cls === "busy" ? h("span", { class: "spinner" }) : null, h("span", { text })));
+
+    const preview = async (v, btn) => {
+      if (player?.preview === v.id) return stopAudio();
+      btn.replaceChildren(h("span", { class: "spinner tiny" }));
+      const r = await rf.ttsPreview(v.preview);
+      btn.replaceChildren(ic("play", 18));
+      if (r?.error) return pill(r.error, "speaker");
+      if (d.layer.closed) return;
+      btn.replaceChildren(ic("stop", 16));
+      btn.classList.add("on");
+      const okPlay = await playBytes(r.bytes, { onStop: () => (btn.replaceChildren(ic("play", 18)), btn.classList.remove("on")) });
+      if (okPlay && player) player.preview = v.id;
+    };
+
+    const item = (v, fromLib) => {
+      const sel = !fromLib && v.id === S.settings.ttsVoiceId;
+      const prev = h("button", { class: "icon-btn small", type: "button", title: `Ouvir a voz ${v.name}`, "aria-label": `Ouvir a voz ${v.name}` }, ic("play", 18));
+      prev.hidden = !v.preview;
+      prev.onclick = (e) => {
+        e.stopPropagation();
+        preview(v, prev);
+      };
+      const el = h(
+        "div",
+        { class: `voice ${sel ? "sel" : ""}`, role: "option", "aria-selected": String(sel), tabindex: "0" },
+        checkMark(sel),
+        h("div", { class: "t" }, h("b", { text: v.name }), h("span", { text: v.info || "" })),
+        prev,
+        fromLib ? h("span", { class: "use", text: v.added ? "Usar" : "Adicionar" }) : null,
+      );
+      const pick = async () => {
+        if (el.classList.contains("busy")) return;
+        el.classList.add("busy");
+        const r = await rf.ttsPick({ id: v.id, name: v.name, ownerId: fromLib ? v.ownerId : undefined, added: !!v.added });
+        el.classList.remove("busy");
+        if (r?.error) {
+          replay(el, "shake");
+          return pill(r.error, "speaker");
+        }
+        S.settings = r.settings;
+        picked = true;
+        d.close();
+        renderTts(true);
+        pill(`Voz: ${v.name}`, "speaker");
+      };
+      el.addEventListener("click", pick);
+      el.addEventListener("keydown", (e) => {
+        if (e.target === el && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          pick();
+        }
+      });
+      return el;
+    };
+
+    async function loadMine() {
+      const my = ++token;
+      msg("Carregando as suas vozes…", "busy");
+      const r = await rf.ttsVoices();
+      if (my !== token) return;
+      if (r?.error) return msg(r.error, "err");
+      if (!r.voices.length) return msg("Nenhuma voz na sua conta. Procure uma na biblioteca.");
+      listEl.replaceChildren(...r.voices.map((v) => item(v, false)));
+    }
+
+    async function loadLib(reset) {
+      const my = ++token;
+      if (reset) {
+        page = 0;
+        lib = [];
+        msg("Procurando vozes…", "busy");
+      }
+      more.disabled = true;
+      const r = await rf.ttsLibrary(search.value, page);
+      more.disabled = false;
+      if (my !== token) return;
+      if (r?.error) return msg(r.error, "err");
+      lib.push(...r.voices);
+      if (!lib.length) msg("Nenhuma voz com esse nome ou estilo.");
+      else listEl.replaceChildren(...lib.map((v) => item(v, true)));
+      more.hidden = !r.more;
+    }
+
+    more.onclick = () => {
+      page++;
+      loadLib(false);
+    };
+    search.addEventListener("input", () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => loadLib(true), 400);
+    });
+
+    const setTab = (t) => {
+      tab = t;
+      stopAudio();
+      seg.replaceChildren(
+        ...[["mine", "Suas vozes"], ["lib", "Biblioteca"]].map(([v, label]) =>
+          h("button", { type: "button", role: "tab", "aria-selected": String(tab === v), class: tab === v ? "sel" : "", text: label, onclick: () => tab !== v && setTab(v) }),
+        ),
+      );
+      search.hidden = tab !== "lib";
+      more.hidden = true;
+      note.textContent =
+        tab === "lib"
+          ? "Vozes em inglês da comunidade do ElevenLabs. Ao escolher, a voz entra na sua conta. No plano grátis, as vozes da biblioteca não funcionam pela API: use as suas vozes ou um plano pago."
+          : "As vozes padrão do ElevenLabs e as que você adicionou. Toque em ▶ para ouvir antes de escolher.";
+      if (tab === "lib") {
+        loadLib(true);
+        setTimeout(() => search.focus(), 50);
+      } else loadMine();
+    };
+
+    d.box.append(
+      h("h3", { text: "Voz do áudio" }),
+      seg,
+      search,
+      listEl,
+      more,
+      note,
+      h("div", { class: "actions-row" }, h("button", { class: "btn ghost", type: "button", text: "Fechar", onclick: () => d.close() })),
+    );
+    setTab("mine");
+  });
 }
 
 // =====================================================================
@@ -2433,6 +2861,7 @@ async function boot() {
   renderSyncButton();
   refreshCounters();
   renderList("boot");
+  renderTts(true);
   if (S.draft) {
     editor.setContent(S.draft);
     setOpen(true, false);
@@ -2459,6 +2888,7 @@ async function boot() {
     renderPin();
     ui.aiSwitch.input.checked = !!S.settings.aiEnabled;
     refreshAll(true);
+    renderTts();
     settingsUI?.refresh();
   });
   rf.on("sync", (d) => {
@@ -2472,6 +2902,11 @@ async function boot() {
     }
     if (ocrUI) topLayer()?.close();
     putTextInEditor(text);
+  });
+  rf.on("tts", (d) => {
+    if (!ttsProgress) return;
+    if (d.done >= 0) ttsProgress = d;
+    renderTts();
   });
   rf.on("lock", () => showLock());
   rf.on("update", (r) => showUpdate(r));

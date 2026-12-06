@@ -28,8 +28,17 @@ contextBridge.exposeInMainWorld("rf", {
   focusWindow: call("window:focus"),
   snapWindow: call("window:snap"),
   lockNow: call("lock:now"),
+  ttsSetKey: call("tts:setKey"),
+  ttsVoices: call("tts:voices"),
+  ttsLibrary: call("tts:library"),
+  ttsPick: call("tts:pick"),
+  ttsPreview: call("tts:preview"),
+  ttsCached: call("tts:cached"),
+  ttsAudio: call("tts:audio"),
+  ttsAll: call("tts:all"),
+  ttsCancel: call("tts:cancel"),
   on(channel, fn) {
-    const allowed = ["data", "sync", "send-text", "lock", "update"];
+    const allowed = ["data", "sync", "send-text", "lock", "update", "tts"];
     if (!allowed.includes(channel)) return () => {};
     const h = (_e, payload) => fn(payload);
     ipcRenderer.on(channel, h);
