@@ -54,6 +54,30 @@ export function audioKey(voiceId, text) {
 }
 
 /** Mensagem em português a partir da resposta de erro do ElevenLabs. */
+/** A chave como foi colada, sem espaços, quebras de linha, caracteres invisíveis e aspas nas pontas. */
+export function cleanKey(raw) {
+  return String(raw ?? "")
+    .replace(/[\s\u00A0\u200B-\u200D\u2060\uFEFF]+/g, "")
+    .replace(/^["'“”‘’`]+|["'“”‘’`]+$/g, "");
+}
+
+// Nomes das permissões das chaves do ElevenLabs, como aparecem no site
+const PERMISSIONS = {
+  voices_read: "Voices (leitura)",
+  voices_write: "Voices (escrita)",
+  text_to_speech: "Text to Speech",
+  models_read: "Models (leitura)",
+  user_read: "User (leitura)",
+};
+
+/** A chave existe, mas falta uma permissão: diz qual e onde ativar. */
+export function permissionMessage(msg) {
+  const name = (/permissions?\W+([a-z]+(?:_[a-z]+)+)/i.exec(String(msg || ""))?.[1] || "").toLowerCase();
+  const which = name ? `a permissão ${PERMISSIONS[name] || name}` : "uma permissão que o app precisa";
+  return `A chave do ElevenLabs foi reconhecida, mas não tem ${which}. No site do ElevenLabs, em Developers → API Keys, `
+    + "edite a chave e ative Text to Speech e Voices (leitura e escrita), ou crie uma chave sem restrição (“Restrict key” desligado).";
+}
+
 export function errorFrom(status, body) {
   let detail = null;
   try {
@@ -68,11 +92,11 @@ export function errorFrom(status, body) {
   if (code === "quota_exceeded" || /quota|credits? (remaining|left)/i.test(msg)) {
     return new TtsError("Os créditos do ElevenLabs acabaram. Eles voltam no começo do próximo ciclo do seu plano.", { status });
   }
-  if (code === "missing_permissions") {
-    return new TtsError("A chave do ElevenLabs não tem permissão para isso. Crie uma chave com acesso a Text to Speech e Voices.", { keyProblem: true, status });
+  if (code === "missing_permissions" || /missing[\s\S]{0,40}permission|permission[\s\S]{0,40}(missing|required|denied|not allowed)/i.test(msg)) {
+    return new TtsError(permissionMessage(msg), { keyProblem: true, status });
   }
   if (code === "invalid_api_key" || (status === 401 && !code)) {
-    return new TtsError("O ElevenLabs recusou a chave. Confira se ela foi copiada inteira.", { keyProblem: true, status });
+    return new TtsError(`O ElevenLabs recusou a chave${msg ? ` (“${msg}”)` : ""}. Confira se ela foi copiada inteira, sem faltar letras.`, { keyProblem: true, status });
   }
   if (code === "voice_not_found" || (status === 404 && /voice/i.test(msg))) {
     return new TtsError("Essa voz não está mais na sua conta do ElevenLabs. Escolha outra nas configurações.", { status });

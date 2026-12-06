@@ -372,7 +372,7 @@ function handlers() {
   const fail = (e) => ({ error: e?.message || "Não deu para falar com o ElevenLabs agora.", keyProblem: !!e?.keyProblem });
 
   ipcMain.handle("tts:setKey", async (_e, rawKey) => {
-    const key = String(rawKey || "").trim();
+    const key = tts.cleanKey(rawKey);
     if (!key) {
       secure.setElevenKey("");
       store.setSettings({ ttsEnabled: false });

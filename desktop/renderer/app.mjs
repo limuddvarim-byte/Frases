@@ -2045,8 +2045,8 @@ function elevenKeyDialog() {
       h("p", { text: "O áudio das frases usa a sua chave do ElevenLabs. Ela fica guardada só neste computador, protegida pelo sistema." }),
       input,
       err,
-      h("p", { style: "margin-top:10px;font-size:13px" }, h("a", { href: "#", text: "Criar uma chave em elevenlabs.io", onclick: (e) => (e.preventDefault(), rf.openExternal("https://elevenlabs.io/app/settings/api-keys")) })),
-      h("p", { class: "s-note", style: "margin:4px 0 0", text: "Na chave, deixe ligados Text to Speech e Voices (com permissão de escrever, para adicionar vozes da biblioteca)." }),
+      h("p", { style: "margin-top:10px;font-size:13px" }, h("a", { href: "#", text: "Abrir as chaves no site do ElevenLabs (Developers → API Keys)", onclick: (e) => (e.preventDefault(), rf.openExternal("https://elevenlabs.io/app/developers/api-keys")) })),
+      h("p", { class: "s-note", style: "margin:4px 0 0", text: "Na chave, ative Text to Speech e Voices (leitura e escrita), ou desligue “Restrict key”. Vozes da biblioteca precisam de um plano pago do ElevenLabs." }),
       h("div", { class: "actions-row" }, remove, h("span", { style: "flex:1" }), h("button", { class: "btn ghost", type: "button", text: "Cancelar", onclick: () => d.close() }), save),
     );
     setTimeout(() => input.focus(), 50);

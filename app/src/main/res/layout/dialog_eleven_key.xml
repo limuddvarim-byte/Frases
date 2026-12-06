@@ -1,53 +1,77 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
+<!-- A caixa da chave vem primeiro e tudo rola: com o teclado aberto a janela fica baixa,
+     e a caixa (com a mensagem de erro logo abaixo) continua visível. -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/elevenKeyScroll"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="vertical"
-    android:paddingStart="24dp"
-    android:paddingTop="8dp"
-    android:paddingEnd="24dp">
+    android:fillViewport="true">
 
-    <TextView
+    <LinearLayout
+        xmlns:app="http://schemas.android.com/apk/res-auto"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:lineSpacingMultiplier="1.2"
-        android:text="O áudio das frases usa as vozes do ElevenLabs. Cole aqui a sua chave de API. Ela fica guardada só neste celular, criptografada."
-        android:textColor="@color/ink2"
-        android:textSize="14sp" />
+        android:orientation="vertical"
+        android:paddingStart="24dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="24dp"
+        android:paddingBottom="4dp">
 
-    <com.google.android.material.textfield.TextInputLayout
-        android:id="@+id/elevenKeyLayout"
-        style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:hint="Chave da API (sk_…)"
-        app:boxCornerRadiusBottomEnd="12dp"
-        app:boxCornerRadiusBottomStart="12dp"
-        app:boxCornerRadiusTopEnd="12dp"
-        app:boxCornerRadiusTopStart="12dp"
-        app:boxStrokeColor="@color/blue"
-        app:endIconMode="password_toggle"
-        app:hintTextColor="@color/blue">
-
-        <com.google.android.material.textfield.TextInputEditText
-            android:id="@+id/elevenKeyInput"
+        <com.google.android.material.textfield.TextInputLayout
+            android:id="@+id/elevenKeyLayout"
+            style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:importantForAutofill="no"
-            android:inputType="textPassword|textNoSuggestions"
-            android:maxLines="1"
-            android:textSize="14sp" />
-    </com.google.android.material.textfield.TextInputLayout>
+            android:hint="Cole a chave aqui (sk_…)"
+            app:boxCornerRadiusBottomEnd="12dp"
+            app:boxCornerRadiusBottomStart="12dp"
+            app:boxCornerRadiusTopEnd="12dp"
+            app:boxCornerRadiusTopStart="12dp"
+            app:boxStrokeColor="@color/blue"
+            app:endIconMode="password_toggle"
+            app:errorEnabled="false"
+            app:hintTextColor="@color/blue">
 
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:lineSpacingMultiplier="1.2"
-        android:text="Crie a chave em elevenlabs.io → Developers → API Keys, com permissão de Text to Speech e de Voices. Vozes da biblioteca precisam de um plano pago do ElevenLabs."
-        android:textColor="@color/muted"
-        android:textSize="12sp" />
-</LinearLayout>
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/elevenKeyInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:imeOptions="actionDone"
+                android:importantForAutofill="no"
+                android:inputType="textPassword|textNoSuggestions"
+                android:maxLines="1"
+                android:textSize="14sp" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:lineSpacingMultiplier="1.2"
+            android:text="O áudio das frases usa as vozes do ElevenLabs. A chave fica guardada só neste celular, criptografada."
+            android:textColor="@color/ink2"
+            android:textSize="13sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:lineSpacingMultiplier="1.2"
+            android:text="Na chave, ative Text to Speech e Voices (leitura e escrita), ou desligue “Restrict key”. Vozes da biblioteca precisam de um plano pago do ElevenLabs."
+            android:textColor="@color/muted"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/elevenKeyLink"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="?attr/selectableItemBackground"
+            android:minHeight="40dp"
+            android:gravity="center_vertical"
+            android:text="Abrir as chaves no site do ElevenLabs"
+            android:textColor="@color/blue"
+            android:textSize="13sp" />
+    </LinearLayout>
+</ScrollView>

@@ -151,6 +151,37 @@ public final class ElevenLabs {
         }
     }
 
+    /**
+     * A chave como foi colada, sem o que vem junto sem querer: espaços, quebras de linha,
+     * caracteres invisíveis e aspas nas pontas.
+     */
+    public static String cleanKey(String raw) {
+        if (raw == null) return "";
+        String k = raw.replaceAll("[\\s\\u00A0\\u200B-\\u200D\\u2060\\uFEFF]+", "");
+        return k.replaceAll("^[\"'“”‘’`]+|[\"'“”‘’`]+$", "");
+    }
+
+    // Nomes das permissões das chaves do ElevenLabs, como aparecem no site
+    private static final Map<String, String> PERMISSIONS = new HashMap<>();
+
+    static {
+        PERMISSIONS.put("voices_read", "Voices (leitura)");
+        PERMISSIONS.put("voices_write", "Voices (escrita)");
+        PERMISSIONS.put("text_to_speech", "Text to Speech");
+        PERMISSIONS.put("models_read", "Models (leitura)");
+        PERMISSIONS.put("user_read", "User (leitura)");
+    }
+
+    /** A chave existe, mas falta uma permissão: diz qual e onde ativar. */
+    static String permissionMessage(String msg) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?i)permissions?\\W+([a-z]+(?:_[a-z]+)+)").matcher(msg == null ? "" : msg);
+        String name = m.find() ? m.group(1).toLowerCase(Locale.ROOT) : "";
+        String which = name.isEmpty() ? "uma permissão que o app precisa"
+                : "a permissão " + (PERMISSIONS.containsKey(name) ? PERMISSIONS.get(name) : name);
+        return "A chave do ElevenLabs foi reconhecida, mas não tem " + which + ". No site do ElevenLabs, em Developers → API Keys, "
+                + "edite a chave e ative Text to Speech e Voices (leitura e escrita), ou crie uma chave sem restrição (“Restrict key” desligado).";
+    }
+
     /** Mensagem em português a partir da resposta de erro do ElevenLabs. */
     static TtsException errorFrom(int status, String body) {
         Object detail = null;
@@ -174,11 +205,11 @@ public final class ElevenLabs {
         if ("quota_exceeded".equals(code) || low.contains("quota") || low.matches("(?s).*credits? (remaining|left).*")) {
             return new TtsException("Os créditos do ElevenLabs acabaram. Eles voltam no começo do próximo ciclo do seu plano.", false);
         }
-        if ("missing_permissions".equals(code)) {
-            return new TtsException("A chave do ElevenLabs não tem permissão para isso. Crie uma chave com acesso a Text to Speech e Voices.", true);
+        if ("missing_permissions".equals(code) || low.matches("(?s).*(missing.{0,40}permission|permission.{0,40}(missing|required|denied|not allowed)).*")) {
+            return new TtsException(permissionMessage(msg), true);
         }
         if ("invalid_api_key".equals(code) || (status == 401 && code.isEmpty())) {
-            return new TtsException("O ElevenLabs recusou a chave. Confira se ela foi copiada inteira.", true);
+            return new TtsException("O ElevenLabs recusou a chave" + (msg.isEmpty() ? "" : " (“" + msg + "”)") + ". Confira se ela foi copiada inteira, sem faltar letras.", true);
         }
         if ("voice_not_found".equals(code) || (status == 404 && low.contains("voice"))) {
             return new TtsException("Essa voz não está mais na sua conta do ElevenLabs. Escolha outra nas configurações.", false);

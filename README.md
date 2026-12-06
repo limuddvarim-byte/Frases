@@ -104,7 +104,7 @@ A chave fica guardada no celular, criptografada pelo Android Keystore. Ela só �
 
 O áudio usa as vozes do [ElevenLabs](https://elevenlabs.io), na sua conta.
 
-1. No ElevenLabs, vá em **Developers → API Keys** e crie uma chave com permissão de **Text to Speech** e de **Voices** (leitura e escrita, para poder adicionar vozes da biblioteca).
+1. No ElevenLabs, vá em **Developers → API Keys** e crie uma chave. As chaves do ElevenLabs vêm **restritas**: ative **Text to Speech** e **Voices** (leitura e escrita, para poder adicionar vozes da biblioteca), ou desligue **Restrict key**. Se o app disser que a chave "foi reconhecida, mas não tem a permissão…", edite a chave no site e ative a permissão que ele indicar.
 2. No app (celular ou computador): **Configurações → Áudio das frases → Ouvir as frases**. O app pede a chave, confere no ElevenLabs e depois mostra as vozes para escolher:
    - **Suas vozes**: as vozes padrão do ElevenLabs e as que já estão na sua conta.
    - **Biblioteca**: as vozes da comunidade em inglês, com busca (por exemplo, `calm`, `british`, `teacher`). Toque no ▶ para ouvir a prévia. Ao escolher, a voz entra na sua conta do ElevenLabs.

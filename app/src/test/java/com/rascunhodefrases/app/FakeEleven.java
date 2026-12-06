@@ -17,6 +17,8 @@ import java.util.regex.Pattern;
  */
 final class FakeEleven implements ElevenLabs.Http {
     static final String KEY = "sk_teste_elevenlabs";
+    /** Uma chave de verdade, mas criada sem a permissão Voices (as chaves do ElevenLabs vêm restritas). */
+    static final String NO_VOICES_KEY = "sk_teste_sem_permissao_voices";
 
     static final class Call {
         final String method, path, query, body;
@@ -62,7 +64,10 @@ final class FakeEleven implements ElevenLabs.Http {
         }
         try {
             if ("storage.googleapis.com".equals(u.getHost())) return new ElevenLabs.Reply(200, fakeMp3());
-            if (!KEY.equals(key)) return json(401, "{\"detail\":{\"status\":\"invalid_api_key\",\"message\":\"Invalid API key\"}}");
+            if (NO_VOICES_KEY.equals(key) && u.getPath().contains("voices")) {
+                return json(401, "{\"detail\":{\"status\":\"missing_permissions\",\"message\":\"The API key you used is missing the permission voices_read to execute this operation.\"}}");
+            }
+            if (!KEY.equals(key) && !NO_VOICES_KEY.equals(key)) return json(401, "{\"detail\":{\"status\":\"invalid_api_key\",\"message\":\"Invalid API key\"}}");
             String path = u.getPath();
             if ("/v2/voices".equals(path)) {
                 JSONArray v = new JSONArray()

@@ -206,6 +206,18 @@ public class ScreenshotTest {
                     a.findViewById(R.id.rowElevenKey).performClick();
                     idle();
                     save(ShadowDialog.getLatestDialog().getWindow().getDecorView(), "6f_chave_elevenlabs");
+                    // A mesma janela com o teclado aberto (só a parte de cima da tela sobra)
+                    View keyDecor = ShadowDialog.getLatestDialog().getWindow().getDecorView();
+                    keyDecor.measure(View.MeasureSpec.makeMeasureSpec(keyDecor.getWidth(), View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec((int) (300 * a.getResources().getDisplayMetrics().density), View.MeasureSpec.AT_MOST));
+                    keyDecor.layout(0, 0, keyDecor.getWidth(), keyDecor.getMeasuredHeight());
+                    Bitmap small = Bitmap.createBitmap(keyDecor.getWidth(), keyDecor.getMeasuredHeight(), Bitmap.Config.ARGB_8888);
+                    Canvas sc2 = new Canvas(small);
+                    sc2.drawColor(Color.LTGRAY);
+                    keyDecor.draw(sc2);
+                    try (FileOutputStream os = new FileOutputStream(new File("build/screenshots", "6f2_chave_com_teclado.png"))) {
+                        small.compress(Bitmap.CompressFormat.PNG, 100, os);
+                    }
                     ShadowDialog.getLatestDialog().dismiss();
                     idle();
                     a.findViewById(R.id.rowVoice).performClick();

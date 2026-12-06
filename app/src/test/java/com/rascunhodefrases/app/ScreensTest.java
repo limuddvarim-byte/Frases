@@ -847,7 +847,24 @@ public class ScreensTest {
                 assertTrue(layout.getError().toString().contains("recusou a chave"));
                 assertTrue(keyDialog.isShowing());
                 assertTrue(!prefs.hasElevenKey());
-                input.setText(FakeEleven.KEY);
+
+                // Com o teclado aberto a janela fica baixa: a caixa da chave e o erro continuam à vista
+                View decor = keyDialog.getWindow().getDecorView();
+                int w = decor.getWidth() > 0 ? decor.getWidth() : 1080;
+                decor.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec((int) (300 * a.getResources().getDisplayMetrics().density), View.MeasureSpec.AT_MOST));
+                decor.layout(0, 0, w, decor.getMeasuredHeight());
+                android.graphics.Rect seen = new android.graphics.Rect();
+                assertTrue("a caixa da chave aparece", input.getGlobalVisibleRect(seen) && seen.height() >= input.getHeight() * 0.9);
+
+                // Chave certa, mas sem a permissão Voices: diz o que ativar no ElevenLabs
+                input.setText("  " + FakeEleven.NO_VOICES_KEY + "\n");
+                keyDialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+                AiAudioTest.waitFor(() -> layout.getError() != null && layout.getError().toString().contains("permissão"));
+                assertTrue(layout.getError().toString().contains("não tem a permissão Voices (leitura)"));
+                assertTrue(!prefs.hasElevenKey());
+                // Colada com espaço e caractere invisível: funciona igual
+                input.setText(" \u200B" + FakeEleven.KEY + " ");
                 keyDialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
                 AiAudioTest.waitFor(() -> !keyDialog.isShowing());
                 assertEquals(FakeEleven.KEY, prefs.elevenKey());

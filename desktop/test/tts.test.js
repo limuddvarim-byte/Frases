@@ -9,7 +9,7 @@ import { reviewPrompt, meaningPrompt, boldParts, withBoldMarks, AI_TARGETS } fro
 import * as tts from "../main/tts.js";
 import { Secure } from "../main/secure.js";
 import { Store } from "../main/store.js";
-import { fakeElevenFetch, calls, FAKE_KEY } from "./fake-eleven.mjs";
+import { fakeElevenFetch, calls, FAKE_KEY, NO_VOICES_KEY } from "./fake-eleven.mjs";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "rf-tts-"));
 
@@ -115,10 +115,30 @@ test("ElevenLabs: biblioteca em inglês, adicionar voz e gerar o áudio", async 
   assert.deepEqual(call.body, { text: "Hello, world", model_id: "eleven_multilingual_v2" });
 });
 
+test("ElevenLabs: chave sem a permissão Voices diz qual permissão falta e onde ativar", async () => {
+  await assert.rejects(tts.listVoices(NO_VOICES_KEY, fakeElevenFetch), (e) =>
+    e.keyProblem
+    && /foi reconhecida, mas não tem a permissão Voices \(leitura\)/.test(e.message)
+    && /Developers → API Keys/.test(e.message)
+    && !/recusou/.test(e.message));
+  // Mesmo sem o código, pela mensagem
+  assert.match(tts.errorFrom(403, JSON.stringify({ detail: { message: "Missing permission text_to_speech for this API key" } })).message, /não tem a permissão Text to Speech/);
+  // Chave recusada mostra o que o ElevenLabs disse
+  assert.match(tts.errorFrom(401, JSON.stringify({ detail: { status: "invalid_api_key", message: "Invalid API key" } })).message, /recusou a chave \(“Invalid API key”\)/);
+});
+
+test("chave colada com espaços, quebra de linha, caracteres invisíveis ou aspas", () => {
+  assert.equal(tts.cleanKey("  sk_abc123\n"), "sk_abc123");
+  assert.equal(tts.cleanKey("\u200Bsk_abc\u200D123\uFEFF"), "sk_abc123");
+  assert.equal(tts.cleanKey("“sk_abc 123”"), "sk_abc123");
+  assert.equal(tts.cleanKey("'sk_abc123'"), "sk_abc123");
+  assert.equal(tts.cleanKey(null), "");
+});
+
 test("ElevenLabs: erros comuns em português", () => {
   const msg = (status, body) => tts.errorFrom(status, JSON.stringify(body)).message;
   assert.match(msg(401, { detail: { status: "quota_exceeded", message: "This request exceeds your quota." } }), /créditos do ElevenLabs acabaram/);
-  assert.match(msg(401, { detail: { status: "missing_permissions", message: "missing text_to_speech" } }), /não tem permissão/);
+  assert.match(msg(401, { detail: { status: "missing_permissions", message: "missing text_to_speech" } }), /não tem uma permissão que o app precisa/);
   assert.match(msg(400, { detail: { status: "voice_not_found", message: "A voice with the voice_id x was not found." } }), /Escolha outra/);
   assert.match(msg(402, { detail: { status: "free_users_not_allowed", message: "Free users cannot use library voices via the API" } }), /plano grátis/);
   assert.match(msg(429, { detail: { status: "too_many_concurrent_requests", message: "busy" } }), /Tente de novo/);

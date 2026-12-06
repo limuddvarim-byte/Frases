@@ -2,6 +2,8 @@
 // Responde como a API de verdade: vozes da conta, biblioteca, adicionar voz e gerar áudio.
 
 export const FAKE_KEY = "sk_teste_elevenlabs";
+/** Uma chave de verdade, mas criada sem a permissão Voices (as chaves do ElevenLabs vêm restritas). */
+export const NO_VOICES_KEY = "sk_teste_sem_permissao_voices";
 
 /** Um áudio WAV curtinho (um "bip"), que o navegador consegue tocar. */
 export function beep(ms = 250, hz = 660) {
@@ -48,7 +50,10 @@ export async function fakeElevenFetch(url, init = {}) {
   calls.push({ method: init.method || "GET", path: u.pathname, query: Object.fromEntries(u.searchParams), body: init.body ? JSON.parse(init.body) : null });
   await new Promise((r) => setTimeout(r, 60));
   if (u.hostname === "storage.googleapis.com") return new Response(beep(1500, 520), { status: 200, headers: { "content-type": "audio/wav" } });
-  if (key !== FAKE_KEY) return json(401, { detail: { status: "invalid_api_key", message: "Invalid API key" } });
+  if (key === NO_VOICES_KEY && /voices/.test(u.pathname)) {
+    return json(401, { detail: { status: "missing_permissions", message: "The API key you used is missing the permission voices_read to execute this operation." } });
+  }
+  if (key !== FAKE_KEY && key !== NO_VOICES_KEY) return json(401, { detail: { status: "invalid_api_key", message: "Invalid API key" } });
   if (u.pathname === "/v2/voices") return json(200, { voices: VOICES, has_more: false, total_count: VOICES.length, next_page_token: null });
   if (u.pathname === "/v1/shared-voices") {
     const q = (u.searchParams.get("search") || "").toLowerCase();

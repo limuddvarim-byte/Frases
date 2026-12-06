@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { FAKE_KEY } from "./fake-eleven.mjs";
+import { FAKE_KEY, NO_VOICES_KEY } from "./fake-eleven.mjs";
 
 const require = createRequire(import.meta.url);
 let pw;
@@ -278,7 +278,13 @@ try {
     await page.fill('.dialog input[type="password"]', "chave-errada");
     await page.click('.dialog .btn:has-text("Salvar")');
     await page.waitForSelector('.dialog .s-note.warn:has-text("recusou a chave")');
-    await page.fill('.dialog input[type="password"]', FAKE_KEY);
+    // Chave certa, mas sem a permissão Voices: diz o que ativar no ElevenLabs
+    await page.fill('.dialog input[type="password"]', `  ${NO_VOICES_KEY}\n`);
+    await page.click('.dialog .btn:has-text("Salvar")');
+    await page.waitForSelector('.dialog .s-note.warn:has-text("não tem a permissão Voices (leitura)")');
+    await shot("chave_sem_permissao");
+    // Colada com espaços e um caractere invisível: funciona igual
+    await page.fill('.dialog input[type="password"]', ` \u200B${FAKE_KEY} `);
     await page.click('.dialog .btn:has-text("Salvar")');
     // Depois, escolher a voz
     await page.waitForSelector(".voice-dialog .voice");

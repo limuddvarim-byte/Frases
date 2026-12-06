@@ -563,6 +563,9 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         MaterialAlertDialogBuilder b = new MaterialAlertDialogBuilder(this)
                 .setTitle("Chave da API de IA")
                 .setView(v)
+                // Margens pequenas: com o teclado aberto sobra pouca altura, e ela vai para a caixa da chave
+                .setBackgroundInsetTop(Ui.dp(this, 12))
+                .setBackgroundInsetBottom(Ui.dp(this, 12))
                 .setPositiveButton("Salvar", null)
                 .setNegativeButton("Cancelar", null);
         if (has) b.setNeutralButton("Remover", (d, w) -> {
@@ -573,8 +576,13 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         AlertDialog d = b.create();
         d.setOnShowListener(x -> {
             input.requestFocus();
+            input.setOnEditorActionListener((tv, action, ev) -> {
+                if (action != android.view.inputmethod.EditorInfo.IME_ACTION_DONE) return false;
+                d.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+                return true;
+            });
             d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(btn -> {
-                String key = input.getText() == null ? "" : input.getText().toString().trim();
+                String key = ElevenLabs.cleanKey(input.getText() == null ? "" : input.getText().toString());
                 if (key.isEmpty()) {
                     layout.setError("Cole a chave aqui");
                     Ui.shake(layout);
@@ -642,10 +650,20 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         TextInputEditText input = v.findViewById(R.id.elevenKeyInput);
         boolean has = prefs.hasElevenKey();
         if (has) layout.setPlaceholderText("Já configurada · cole outra para trocar");
+        v.findViewById(R.id.elevenKeyLink).setOnClickListener(x -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://elevenlabs.io/app/developers/api-keys")));
+            } catch (android.content.ActivityNotFoundException ignored) {
+                Ui.pill(this, "Abra elevenlabs.io no navegador");
+            }
+        });
         boolean[] saved = {false};
         MaterialAlertDialogBuilder b = new MaterialAlertDialogBuilder(this)
                 .setTitle("Chave da API do ElevenLabs")
                 .setView(v)
+                // Margens pequenas: com o teclado aberto sobra pouca altura, e ela vai para a caixa da chave
+                .setBackgroundInsetTop(Ui.dp(this, 12))
+                .setBackgroundInsetBottom(Ui.dp(this, 12))
                 .setPositiveButton("Salvar", null)
                 .setNegativeButton("Cancelar", null);
         if (has) b.setNeutralButton("Remover", (d, w) -> {
@@ -661,15 +679,20 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         d.setOnShowListener(x -> {
             input.requestFocus();
             android.widget.Button ok = d.getButton(AlertDialog.BUTTON_POSITIVE);
+            input.setOnEditorActionListener((tv, action, ev) -> {
+                if (action != android.view.inputmethod.EditorInfo.IME_ACTION_DONE) return false;
+                if (ok.isEnabled()) ok.performClick();
+                return true;
+            });
             ok.setOnClickListener(btn -> {
-                String key = input.getText() == null ? "" : input.getText().toString().trim();
+                String key = ElevenLabs.cleanKey(input.getText() == null ? "" : input.getText().toString());
                 if (key.isEmpty()) {
                     layout.setError("Cole a chave aqui");
                     Ui.shake(layout);
                     return;
                 }
-                if (key.length() < 16 || key.matches(".*\\s.*")) {
-                    layout.setError("Isso não parece uma chave do ElevenLabs. Copie a chave inteira.");
+                if (key.length() < 16) {
+                    layout.setError("A chave parece incompleta. Copie a chave inteira no site do ElevenLabs.");
                     Ui.shake(layout);
                     return;
                 }
@@ -684,6 +707,9 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
                     if (error != null) {
                         layout.setError(error);
                         Ui.shake(layout);
+                        // Fecha o teclado para a mensagem aparecer inteira
+                        android.view.inputmethod.InputMethodManager imm = getSystemService(android.view.inputmethod.InputMethodManager.class);
+                        if (imm != null) imm.hideSoftInputFromWindow(input.getWindowToken(), 0);
                         return;
                     }
                     if (!prefs.setElevenKey(key)) {

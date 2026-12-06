@@ -194,12 +194,38 @@ public class AiAudioTest {
             assertTrue(e.keyProblem);
         }
         assertTrue(ElevenLabs.errorFrom(401, "{\"detail\":{\"status\":\"quota_exceeded\",\"message\":\"This request exceeds your quota.\"}}").getMessage().contains("créditos do ElevenLabs acabaram"));
-        assertTrue(ElevenLabs.errorFrom(401, "{\"detail\":{\"status\":\"missing_permissions\",\"message\":\"x\"}}").getMessage().contains("não tem permissão"));
+        assertTrue(ElevenLabs.errorFrom(401, "{\"detail\":{\"status\":\"missing_permissions\",\"message\":\"x\"}}").getMessage().contains("não tem uma permissão que o app precisa"));
         assertTrue(ElevenLabs.errorFrom(400, "{\"detail\":{\"status\":\"voice_not_found\",\"message\":\"x\"}}").getMessage().contains("Escolha outra"));
         assertTrue(ElevenLabs.errorFrom(402, "{\"detail\":{\"status\":\"free_users_not_allowed\",\"message\":\"Free users cannot use library voices via the API\"}}").getMessage().contains("plano grátis"));
         assertTrue(ElevenLabs.errorFrom(429, "{\"detail\":{\"status\":\"too_many_concurrent_requests\",\"message\":\"busy\"}}").getMessage().contains("Tente de novo"));
         assertEquals("ElevenLabs: field required", ElevenLabs.errorFrom(422, "{\"detail\":[{\"msg\":\"field required\"}]}").getMessage());
         assertTrue(ElevenLabs.errorFrom(500, "<html>").getMessage().contains("problemas agora"));
+    }
+
+    @Test
+    public void keyWithoutVoicesPermissionSaysWhatToTurnOn() {
+        try {
+            ElevenLabs.listVoices(fake, FakeEleven.NO_VOICES_KEY);
+            fail();
+        } catch (ElevenLabs.TtsException e) {
+            assertTrue(e.keyProblem);
+            assertTrue(e.getMessage(), e.getMessage().contains("foi reconhecida, mas não tem a permissão Voices (leitura)"));
+            assertTrue(e.getMessage().contains("Developers → API Keys"));
+            assertFalse(e.getMessage().contains("recusou"));
+        }
+        // Mesmo sem o código, pela mensagem
+        assertTrue(ElevenLabs.errorFrom(403, "{\"detail\":{\"message\":\"Missing permission text_to_speech for this API key\"}}").getMessage().contains("não tem a permissão Text to Speech"));
+        // Chave recusada mostra o que o ElevenLabs disse
+        assertTrue(ElevenLabs.errorFrom(401, "{\"detail\":{\"status\":\"invalid_api_key\",\"message\":\"Invalid API key\"}}").getMessage().contains("recusou a chave (“Invalid API key”)"));
+    }
+
+    @Test
+    public void pastedKeyIsCleaned() {
+        assertEquals("sk_abc123", ElevenLabs.cleanKey("  sk_abc123\n"));
+        assertEquals("sk_abc123", ElevenLabs.cleanKey("\u200Bsk_abc\u200D123\uFEFF"));
+        assertEquals("sk_abc123", ElevenLabs.cleanKey("“sk_abc 123”"));
+        assertEquals("sk_abc123", ElevenLabs.cleanKey("'sk_abc123'"));
+        assertEquals("", ElevenLabs.cleanKey(null));
     }
 
     @Test
