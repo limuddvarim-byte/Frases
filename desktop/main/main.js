@@ -578,7 +578,13 @@ app.whenReady().then(async () => {
   locked = secure.lockEnabled();
   audioCache = new tts.AudioCache(dir);
   // Só nos testes automáticos: um ElevenLabs de mentira, sem internet
-  if (process.env.RF_FAKE_TTS) ttsFetch = (await import("../test/fake-eleven.mjs")).fakeElevenFetch;
+  if (process.env.RF_FAKE_TTS) {
+    try {
+      ttsFetch = (await import("../test/fake-eleven.mjs")).fakeElevenFetch;
+    } catch {
+      // app empacotado: não tem a pasta de testes
+    }
+  }
 
   protocol.handle("app", async (req) => {
     const url = new URL(req.url);
