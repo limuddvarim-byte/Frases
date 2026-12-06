@@ -1,13 +1,19 @@
 package com.rascunhodefrases.app;
 
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.os.Build;
+import android.os.PersistableBundle;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.LinearInterpolator;
 import android.widget.TextView;
 
 import androidx.activity.result.ActivityResultLauncher;
@@ -23,14 +29,26 @@ import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 
-public class SettingsActivity extends AppCompatActivity {
+public class SettingsActivity extends AppCompatActivity implements SyncManager.Listener {
     public static final String EXTRA_OPEN_API_KEY = "open_api_key";
 
     private static final long[] LOCK_AFTER = {0, 60_000, 5 * 60_000, 15 * 60_000};
     private static final String[] LOCK_AFTER_NAMES = {"Imediatamente", "Depois de 1 minuto", "Depois de 5 minutos", "Depois de 15 minutos"};
 
+    private static final Locale PT_BR = new Locale("pt", "BR");
+
     private Prefs prefs;
+    private PhraseDb db;
+    private SyncManager sync;
+    private TextView countTodaySub, countAllSub, syncSub, syncCodeSub;
+    private View syncOptions, syncNowIcon;
+    private ObjectAnimator spin;
+    /** A rodada foi pedida aqui (botão): mostra o resultado num aviso. */
+    private boolean manualSync;
     private TextView goalValue, lockAfterValue, apiKeyValue, bioSub, versionText, updateSub;
     private MaterialSwitch switchLock, switchBio, switchAi, switchMerge, switchAnim;
     private View lockOptions;
@@ -47,8 +65,16 @@ public class SettingsActivity extends AppCompatActivity {
         setContentView(R.layout.activity_settings);
         Ui.edgeToEdge(this, findViewById(R.id.root));
         prefs = Prefs.get(this);
+        db = PhraseDb.get(this);
+        sync = SyncManager.get(this);
 
         goalValue = findViewById(R.id.goalValue);
+        countTodaySub = findViewById(R.id.countTodaySub);
+        countAllSub = findViewById(R.id.countAllSub);
+        syncSub = findViewById(R.id.syncSub);
+        syncCodeSub = findViewById(R.id.syncCodeSub);
+        syncOptions = findViewById(R.id.syncOptions);
+        syncNowIcon = findViewById(R.id.syncNowIcon);
         lockAfterValue = findViewById(R.id.lockAfterValue);
         apiKeyValue = findViewById(R.id.apiKeyValue);
         bioSub = findViewById(R.id.bioSub);
@@ -80,6 +106,19 @@ public class SettingsActivity extends AppCompatActivity {
             changeGoal(+5);
             return true;
         });
+
+        // Contadores
+        findViewById(R.id.btnResetToday).setOnClickListener(v -> confirmReset(false));
+        findViewById(R.id.btnResetAll).setOnClickListener(v -> confirmReset(true));
+
+        // Sincronização
+        findViewById(R.id.rowSync).setOnClickListener(v -> showSyncDialog());
+        findViewById(R.id.rowSyncNow).setOnClickListener(v -> {
+            if (sync.isRunning()) return;
+            manualSync = true;
+            sync.request(0);
+        });
+        findViewById(R.id.rowSyncCopy).setOnClickListener(v -> copySyncCode());
 
         // Bloqueio
         setPin = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), r -> {
@@ -157,7 +196,16 @@ public class SettingsActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        sync.addListener(this);
         bind();
+        if (sync.isRunning()) onSyncStart();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        sync.removeListener(this);
+        stopSpin();
     }
 
     private void rowToggles(int rowId, MaterialSwitch sw) {
@@ -185,6 +233,8 @@ public class SettingsActivity extends AppCompatActivity {
         apiKeyValue.setTextColor(Ui.color(this, prefs.hasApiKey() ? R.color.teal : R.color.orange));
         switchMerge.setChecked(prefs.mergeLines());
         switchAnim.setChecked(prefs.animations());
+        bindCounters(false);
+        bindSync();
         binding = false;
     }
 
@@ -203,6 +253,215 @@ public class SettingsActivity extends AppCompatActivity {
         prefs.setDailyGoal(v);
         goalValue.setText(String.valueOf(v));
         Ui.pop(goalValue);
+        sync.request(2000);
+    }
+
+    // ---------- Contadores ----------
+
+    private static String countLine(int total, int learned) {
+        return total + (total == 1 ? " frase" : " frases") + " · " + learned + (learned == 1 ? " aprendida" : " aprendidas");
+    }
+
+    private void bindCounters(boolean animate) {
+        long[] d = PhraseDb.today();
+        long from = prefs.todayFrom(d[0]);
+        String today = countLine(db.countTotal(from, d[1]), db.countLearned(from, d[1]));
+        if (from > d[0]) today += " · desde " + new SimpleDateFormat("HH:mm", PT_BR).format(new Date(from));
+        long all = prefs.allResetAt();
+        String allTime = countLine(db.countAllTotal(all), db.countAllLearned(all));
+        if (all > 0) allTime += " · desde " + new SimpleDateFormat("d 'de' MMM 'de' yyyy", PT_BR).format(new Date(all));
+        boolean changedToday = !today.contentEquals(countTodaySub.getText());
+        boolean changedAll = !allTime.contentEquals(countAllSub.getText());
+        countTodaySub.setText(today);
+        countAllSub.setText(allTime);
+        if (animate && Ui.animationsOn(this)) {
+            if (changedToday) Ui.pop(countTodaySub);
+            if (changedAll) Ui.pop(countAllSub);
+        }
+    }
+
+    private void confirmReset(boolean allTime) {
+        String also = prefs.syncOn() ? " Com a sincronização ligada, zera no computador também." : "";
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(allTime ? "Zerar todos os tempos?" : "Zerar a contagem de hoje?")
+                .setMessage((allTime
+                        ? "Os números de todos os tempos e os de hoje voltam para 0."
+                        : "Os números de hoje (total, aprendidas e a meta do dia) voltam para 0.")
+                        + " Nenhuma frase é apagada: elas continuam na lista." + also)
+                .setPositiveButton("Zerar", (dlg, w) -> {
+                    prefs.resetCounters(allTime);
+                    sync.request(500);
+                    bindCounters(true);
+                    Ui.pill(this, allTime ? "Contagem de todos os tempos zerada" : "Contagem de hoje zerada", R.drawable.ic_check);
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    // ---------- Sincronização ----------
+
+    private static String maskCode(String code) {
+        int dash = code.indexOf('-');
+        if (dash < 0) return code.length() <= 4 ? code : code.substring(0, 4) + "••••";
+        return code.substring(0, dash) + code.substring(dash).replaceAll("[A-Z0-9]", "•");
+    }
+
+    private static String when(long t) {
+        long now = System.currentTimeMillis();
+        if (now - t < 60_000) return "agora há pouco";
+        String hm = new SimpleDateFormat("HH:mm", PT_BR).format(new Date(t));
+        if (PhraseDb.isToday(t)) return "hoje às " + hm;
+        return new SimpleDateFormat("dd/MM", PT_BR).format(new Date(t)) + " às " + hm;
+    }
+
+    private void bindSync() {
+        boolean on = prefs.syncOn();
+        syncOptions.setVisibility(on ? View.VISIBLE : View.GONE);
+        syncCodeSub.setText(on ? maskCode(prefs.syncCode()) : "");
+        String err = prefs.syncError();
+        int color = R.color.muted;
+        String text;
+        if (!on) {
+            text = "Desligada · toque para configurar";
+        } else if (sync.isRunning()) {
+            text = "Sincronizando…";
+            color = R.color.blue;
+        } else if (!err.isEmpty()) {
+            text = err;
+            color = R.color.orange;
+        } else if (prefs.syncLastAt() > 0) {
+            text = "Ligada · sincronizou " + when(prefs.syncLastAt());
+            color = R.color.teal;
+        } else {
+            text = "Ligada · ainda não sincronizou";
+        }
+        syncSub.setText(text);
+        syncSub.setTextColor(Ui.color(this, color));
+    }
+
+    @Override
+    public void onSyncStart() {
+        bindSync();
+        if (!Ui.animationsOn(this) || spin != null) return;
+        spin = ObjectAnimator.ofFloat(syncNowIcon, View.ROTATION, 0f, 360f);
+        spin.setDuration(900);
+        spin.setInterpolator(new LinearInterpolator());
+        spin.setRepeatCount(ValueAnimator.INFINITE);
+        spin.start();
+    }
+
+    private void stopSpin() {
+        if (spin == null) return;
+        spin.cancel();
+        spin = null;
+        syncNowIcon.animate().rotation(0f).setDuration(200).start();
+    }
+
+    @Override
+    public void onSyncDone(SyncClient.Result r, String error) {
+        if (isFinishing()) return;
+        stopSpin();
+        goalValue.setText(String.valueOf(prefs.dailyGoal()));
+        bindSync();
+        bindCounters(true);
+        if (error != null) {
+            if (manualSync) Ui.pill(this, error);
+            Ui.shake(syncSub);
+        } else if (manualSync && r != null) {
+            Ui.pill(this, r.phrases > 0
+                    ? "Sincronizado · " + r.phrases + (r.phrases == 1 ? " frase atualizada" : " frases atualizadas")
+                    : "Sincronizado", R.drawable.ic_check);
+            Ui.pop(syncSub);
+        }
+        manualSync = false;
+    }
+
+    private void copySyncCode() {
+        ClipboardManager cm = getSystemService(ClipboardManager.class);
+        ClipData clip = ClipData.newPlainText("Código de sincronização", prefs.syncCode());
+        // Android 13+: não mostra o código na prévia da área de transferência
+        PersistableBundle extras = new PersistableBundle();
+        extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
+        clip.getDescription().setExtras(extras);
+        cm.setPrimaryClip(clip);
+        Ui.pill(this, "Código copiado · cole no app do computador", R.drawable.ic_copy);
+    }
+
+    private static void clearErrorOnType(TextInputEditText input, TextInputLayout layout) {
+        input.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int st, int c, int a) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int st, int b, int c) {
+                layout.setError(null);
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+            }
+        });
+    }
+
+    private void showSyncDialog() {
+        View v = LayoutInflater.from(this).inflate(R.layout.dialog_sync, null);
+        TextInputLayout urlLayout = v.findViewById(R.id.syncUrlLayout);
+        TextInputEditText urlInput = v.findViewById(R.id.syncUrlInput);
+        TextInputLayout codeLayout = v.findViewById(R.id.syncCodeLayout);
+        TextInputEditText codeInput = v.findViewById(R.id.syncCodeInput);
+        // Só o código fica em letra de máquina; o rótulo do campo continua na letra do app
+        codeLayout.setTypeface(androidx.core.content.res.ResourcesCompat.getFont(this, R.font.inter));
+        urlInput.setText(prefs.syncUrl().replaceFirst("^https://", ""));
+        codeInput.setText(prefs.syncCode());
+        clearErrorOnType(urlInput, urlLayout);
+        clearErrorOnType(codeInput, codeLayout);
+        v.findViewById(R.id.btnNewCode).setOnClickListener(b -> {
+            codeInput.setText(SyncClient.newCode());
+            Ui.pop(codeLayout);
+        });
+        v.findViewById(R.id.btnPasteCode).setOnClickListener(b -> {
+            ClipboardManager cm = getSystemService(ClipboardManager.class);
+            ClipData clip = cm.getPrimaryClip();
+            CharSequence t = clip != null && clip.getItemCount() > 0 ? clip.getItemAt(0).coerceToText(this) : null;
+            if (t == null || !SyncClient.codeOk(t.toString().trim())) {
+                codeLayout.setError("Não há um código copiado. Copie o código no app do computador.");
+                Ui.shake(codeLayout);
+                return;
+            }
+            codeInput.setText(SyncClient.formatCode(t.toString().trim()));
+            Ui.pop(codeLayout);
+        });
+        MaterialAlertDialogBuilder b = new MaterialAlertDialogBuilder(this)
+                .setTitle("Sincronizar com o computador")
+                .setView(v)
+                .setPositiveButton("Salvar e sincronizar", null)
+                .setNegativeButton("Cancelar", null);
+        if (prefs.syncOn()) b.setNeutralButton("Desligar", (d, w) -> {
+            sync.disable();
+            bind();
+            Ui.pill(this, "Sincronização desligada · as frases continuam aqui");
+        });
+        AlertDialog d = b.create();
+        d.setOnShowListener(x -> d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(btn -> {
+            String url = SyncClient.normalizeUrl(urlInput.getText() == null ? "" : urlInput.getText().toString());
+            String code = codeInput.getText() == null ? "" : codeInput.getText().toString();
+            if (url.isEmpty()) {
+                urlLayout.setError("Coloque o endereço do servidor (termina em .workers.dev)");
+                Ui.shake(urlLayout);
+                return;
+            }
+            if (!SyncClient.codeOk(code)) {
+                codeLayout.setError("O código tem pelo menos 16 letras e números. Toque em “Gerar código novo” ou cole o do computador.");
+                Ui.shake(codeLayout);
+                return;
+            }
+            d.dismiss();
+            manualSync = true;
+            sync.configure(url, SyncClient.formatCode(code));
+            bind();
+        }));
+        d.show();
     }
 
     private void chooseLockAfter() {

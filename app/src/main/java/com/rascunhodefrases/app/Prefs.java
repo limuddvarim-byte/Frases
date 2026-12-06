@@ -4,8 +4,13 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.util.Base64;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.List;
 
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
@@ -23,17 +28,189 @@ public final class Prefs {
     }
 
     private Prefs(Context c) {
-        s = c.getSharedPreferences("settings", Context.MODE_PRIVATE);
-        secure = c.getSharedPreferences("secure", Context.MODE_PRIVATE);
+        this(c, "settings", "secure");
     }
 
-    // Meta diária
+    private Prefs(Context c, String settingsName, String secureName) {
+        s = c.getSharedPreferences(settingsName, Context.MODE_PRIVATE);
+        secure = c.getSharedPreferences(secureName, Context.MODE_PRIVATE);
+    }
+
+    /** Para os testes: configurações separadas, como se fosse outro aparelho. */
+    static Prefs forTest(Context c, String name) {
+        return new Prefs(c.getApplicationContext(), name + "_settings", name + "_secure");
+    }
+
+    // Meta diária (sincronizada com os outros aparelhos)
     public int dailyGoal() {
         return s.getInt("daily_goal", 10);
     }
 
     public void setDailyGoal(int v) {
-        s.edit().putInt("daily_goal", Math.max(1, Math.min(100, v))).apply();
+        int goal = cleanGoal(v);
+        if (goal == dailyGoal()) return;
+        SharedPreferences.Editor e = s.edit().putInt("daily_goal", goal);
+        touch(e, GOAL);
+        e.apply();
+    }
+
+    private static int cleanGoal(double v) {
+        if (Double.isNaN(v) || v == 0) v = 10;
+        return (int) Math.max(1, Math.min(100, Math.round(v)));
+    }
+
+    // ---------- Zerar contadores (sincronizado) ----------
+    // Nada é apagado: guarda a hora do "zerar" e os contadores só contam o que veio depois.
+
+    /** Hora do último "zerar hoje" (0 = nunca). */
+    public long dayResetAt() {
+        return s.getLong("day_reset_at", 0);
+    }
+
+    /** Hora do último "zerar todos os tempos" (0 = nunca). Também zera o dia. */
+    public long allResetAt() {
+        return s.getLong("all_reset_at", 0);
+    }
+
+    /** Início da contagem de hoje: meia-noite ou o último "zerar", o que for mais tarde. */
+    public long todayFrom(long midnight) {
+        return Math.max(midnight, Math.max(dayResetAt(), allResetAt()));
+    }
+
+    public void resetCounters(boolean allTime) {
+        String id = allTime ? ALL_RESET : DAY_RESET;
+        String key = allTime ? "all_reset_at" : "day_reset_at";
+        long v = Math.max(System.currentTimeMillis(), s.getLong(key, 0) + 1);
+        SharedPreferences.Editor e = s.edit().putLong(key, v);
+        touch(e, id);
+        e.apply();
+    }
+
+    // ---------- Configurações sincronizadas ----------
+
+    static final String GOAL = "goal", DAY_RESET = "dayReset", ALL_RESET = "allReset";
+    private static final String[] SYNCED = {GOAL, DAY_RESET, ALL_RESET};
+
+    private long syncedModified(String id) {
+        return s.getLong("sync_" + id + "_modified", 0);
+    }
+
+    /** Marca a mudança para ir ao servidor. A hora sempre cresce, mesmo se o relógio voltar. */
+    private void touch(SharedPreferences.Editor e, String id) {
+        long m = Math.max(System.currentTimeMillis(), syncedModified(id) + 1);
+        e.putLong("sync_" + id + "_modified", m).putBoolean("sync_" + id + "_dirty", true);
+    }
+
+    private long syncedValue(String id) {
+        switch (id) {
+            case GOAL:
+                return dailyGoal();
+            case DAY_RESET:
+                return dayResetAt();
+            default:
+                return allResetAt();
+        }
+    }
+
+    /** Configurações que mudaram aqui e ainda não foram para o servidor. */
+    public List<JSONObject> dirtySettingRecords() {
+        List<JSONObject> out = new ArrayList<>();
+        for (String id : SYNCED) {
+            if (!s.getBoolean("sync_" + id + "_dirty", false)) continue;
+            try {
+                out.add(new JSONObject()
+                        .put("id", id)
+                        .put("kind", "setting")
+                        .put("modified", syncedModified(id))
+                        .put("data", new JSONObject().put("value", syncedValue(id))));
+            } catch (JSONException ignored) {
+                // Não acontece: só números
+            }
+        }
+        return out;
+    }
+
+    public void markSettingClean(String id, long modified) {
+        if (syncedModified(id) == modified) s.edit().putBoolean("sync_" + id + "_dirty", false).apply();
+    }
+
+    public void markAllSettingsDirty() {
+        SharedPreferences.Editor e = s.edit();
+        for (String id : SYNCED) if (syncedModified(id) > 0) e.putBoolean("sync_" + id + "_dirty", true);
+        e.apply();
+    }
+
+    /** Aplica uma configuração vinda de outro aparelho; a mais nova vence. Devolve true se mudou algo. */
+    public boolean applyRemoteSetting(String id, long modified, JSONObject data) {
+        boolean known = false;
+        for (String k : SYNCED) known |= k.equals(id);
+        if (!known || data == null || syncedModified(id) > modified) return false;
+        SharedPreferences.Editor e = s.edit();
+        boolean changed;
+        if (GOAL.equals(id)) {
+            int v = cleanGoal(data.optDouble("value", 10));
+            changed = v != dailyGoal();
+            e.putInt("daily_goal", v);
+        } else {
+            String key = DAY_RESET.equals(id) ? "day_reset_at" : "all_reset_at";
+            long v = Math.max(0, Math.round(data.optDouble("value", 0)));
+            changed = v != s.getLong(key, 0);
+            e.putLong(key, v);
+        }
+        e.putLong("sync_" + id + "_modified", modified).putBoolean("sync_" + id + "_dirty", false).apply();
+        return changed;
+    }
+
+    // ---------- Sincronização: servidor e código ----------
+    // O código fica no arquivo "secure", que não vai para backups. O andamento (seq) também:
+    // assim um backup restaurado em outro celular sempre começa a sincronização do zero.
+
+    public String syncUrl() {
+        return s.getString("sync_url", "");
+    }
+
+    public String syncCode() {
+        return secure.getString("sync_code", "");
+    }
+
+    public boolean syncOn() {
+        return !syncUrl().isEmpty() && !syncCode().isEmpty();
+    }
+
+    /** Guarda o servidor e o código. Devolve true se mudou (aí tudo precisa ir de novo). */
+    public boolean setSyncConfig(String url, String code) {
+        url = url == null ? "" : url;
+        code = code == null ? "" : code;
+        boolean changed = !url.equals(syncUrl()) || !code.equals(syncCode());
+        s.edit().putString("sync_url", url).apply();
+        SharedPreferences.Editor e = secure.edit().putString("sync_code", code);
+        if (changed) e.putLong("sync_last_seq", 0).putLong("sync_last_at", 0).remove("sync_error");
+        e.apply();
+        return changed;
+    }
+
+    public long syncLastSeq() {
+        return secure.getLong("sync_last_seq", 0);
+    }
+
+    public void setSyncLastSeq(long seq) {
+        secure.edit().putLong("sync_last_seq", seq).apply();
+    }
+
+    public long syncLastAt() {
+        return secure.getLong("sync_last_at", 0);
+    }
+
+    public String syncError() {
+        return secure.getString("sync_error", "");
+    }
+
+    /** Fim de uma rodada: hora (se deu certo) e a mensagem de erro (vazia se deu certo). */
+    public void setSyncResult(long at, String error) {
+        SharedPreferences.Editor e = secure.edit();
+        if (error == null || error.isEmpty()) e.putLong("sync_last_at", at).remove("sync_error");
+        else e.putString("sync_error", error);
+        e.apply();
     }
 
     // IA

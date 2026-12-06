@@ -12,4 +12,8 @@ public final class Phrase {
     public long createdAt;
     public int status;
     public long statusAt;
+    /** Id que vale em todos os aparelhos (sincronização). */
+    public String uid;
+    /** Hora da última mudança: na sincronização, a mais nova vence. */
+    public long modified;
 }

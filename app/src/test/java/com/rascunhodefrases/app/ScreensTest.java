@@ -6,7 +6,9 @@ import static org.junit.Assert.assertTrue;
 
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.os.Looper;
 import android.text.Editable;
@@ -16,6 +18,7 @@ import android.text.style.StyleSpan;
 import android.view.View;
 import android.widget.TextView;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
@@ -27,6 +30,9 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.LooperMode;
+import org.robolectric.shadows.ShadowDialog;
+
+import org.json.JSONObject;
 
 import java.util.List;
 
@@ -713,6 +719,102 @@ public class ScreensTest {
         assertEquals(total0 + 1, db.countTotal(d[0], d[1]));
         assertEquals(learned0 + 1, db.countLearned(d[0], d[1]));
         assertEquals(active0, db.active().size());
+    }
+
+    /** Tira o "zerar" e a sincronização deste teste das configurações (que ficam na memória entre os testes). */
+    private static void forgetSyncAndResets(Prefs p) throws Exception {
+        for (String name : new String[]{"s", "secure"}) {
+            java.lang.reflect.Field f = Prefs.class.getDeclaredField(name);
+            f.setAccessible(true);
+            SharedPreferences sp = (SharedPreferences) f.get(p);
+            SharedPreferences.Editor e = sp.edit();
+            for (String k : sp.getAll().keySet()) if (k.startsWith("sync_") || k.endsWith("_reset_at")) e.remove(k);
+            e.commit();
+        }
+    }
+
+    @Test
+    public void settingsResetCountersAndTurnOnSync() throws Exception {
+        PhraseDb db = PhraseDb.get(ctx);
+        Prefs prefs = Prefs.get(ctx);
+        SyncManager sync = SyncManager.get(ctx);
+        long now = System.currentTimeMillis();
+        long id = db.insert(SpanCodec.encode("hello there"), "hello there", now - 2000);
+        db.setStatus(id, Phrase.LEARNED, now - 1000);
+        List<JSONObject> sent = new java.util.ArrayList<>();
+        sync.transport = (url, code, body, t) -> {
+            try {
+                sent.add(new JSONObject(body).put("url", url).put("code", code));
+            } catch (org.json.JSONException e) {
+                throw new RuntimeException(e);
+            }
+            return new SyncClient.Reply(200, "{\"seq\":3,\"more\":false,\"stored\":[],\"changes\":[]}");
+        };
+        try (ActivityScenario<SettingsActivity> sc = ActivityScenario.launch(SettingsActivity.class)) {
+            sc.onActivity(a -> {
+                idle();
+                TextView today = a.findViewById(R.id.countTodaySub);
+                TextView all = a.findViewById(R.id.countAllSub);
+                assertTrue(today.getText().toString(), today.getText().toString().matches("[1-9]\\d* frases? · [1-9]\\d* aprendidas?"));
+                String allBefore = all.getText().toString();
+
+                // Zerar hoje: pergunta antes, não apaga nada, só muda a contagem de hoje
+                a.findViewById(R.id.btnResetToday).performClick();
+                idle();
+                AlertDialog confirm = (AlertDialog) ShadowDialog.getLatestDialog();
+                confirm.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+                idle();
+                assertTrue(prefs.dayResetAt() >= now);
+                assertTrue(today.getText().toString(), today.getText().toString().startsWith("0 frases · 0 aprendidas · desde "));
+                assertEquals(allBefore, all.getText().toString());
+                assertEquals(Phrase.LEARNED, db.find(id).status);
+
+                // Ligar a sincronização: endereço sem https, código gerado na hora
+                a.findViewById(R.id.rowSync).performClick();
+                idle();
+                AlertDialog dlg = (AlertDialog) ShadowDialog.getLatestDialog();
+                ((TextView) dlg.findViewById(R.id.syncUrlInput)).setText("Rascunho-Sync.teste.workers.dev/");
+                dlg.findViewById(R.id.btnNewCode).performClick();
+                String code = ((TextView) dlg.findViewById(R.id.syncCodeInput)).getText().toString();
+                assertTrue(SyncClient.codeOk(code));
+                dlg.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+                idle();
+                for (int i = 0; i < 250 && (sync.isRunning() || sent.isEmpty()); i++) {
+                    try {
+                        Thread.sleep(20);
+                    } catch (InterruptedException ignored) {
+                        // segue
+                    }
+                    idle();
+                }
+                idle();
+                assertTrue(prefs.syncOn());
+                assertEquals("https://rascunho-sync.teste.workers.dev", prefs.syncUrl());
+                assertEquals(1, sent.size());
+                try {
+                    assertEquals("https://rascunho-sync.teste.workers.dev/v1/sync", sent.get(0).getString("url"));
+                    assertEquals(code, sent.get(0).getString("code"));
+                    String changes = sent.get(0).getJSONArray("changes").toString();
+                    assertTrue("a frase daqui foi junto", changes.contains("hello there"));
+                    assertTrue("o zerar também", changes.contains("dayReset"));
+                } catch (org.json.JSONException e) {
+                    throw new RuntimeException(e);
+                }
+                assertEquals(3, prefs.syncLastSeq());
+                assertEquals(View.VISIBLE, a.findViewById(R.id.syncOptions).getVisibility());
+                String status = ((TextView) a.findViewById(R.id.syncSub)).getText().toString();
+                assertTrue(status, status.startsWith("Ligada · sincronizou"));
+                assertTrue(((TextView) a.findViewById(R.id.syncCodeSub)).getText().toString().contains("•"));
+
+                a.findViewById(R.id.rowSyncCopy).performClick();
+                ClipboardManager cm = a.getSystemService(ClipboardManager.class);
+                assertEquals(code, cm.getPrimaryClip().getItemAt(0).getText().toString());
+            });
+        } finally {
+            sync.disable();
+            sync.transport = new SyncClient.HttpTransport();
+            forgetSyncAndResets(prefs);
+        }
     }
 
     @Test

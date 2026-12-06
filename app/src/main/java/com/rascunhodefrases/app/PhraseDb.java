@@ -7,11 +7,19 @@ import android.database.DatabaseUtils;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
+import java.util.UUID;
 
-/** Banco de dados local das frases. Fica no celular e é mantido nas atualizações do app. */
+/**
+ * Banco de dados local das frases. Fica no celular e é mantido nas atualizações do app.
+ * Cada frase tem um "uid" (o mesmo em todos os aparelhos) e uma marca "dirty" enquanto a mudança
+ * ainda não foi para o servidor de sincronização.
+ */
 public final class PhraseDb extends SQLiteOpenHelper {
     private static PhraseDb instance;
 
@@ -20,9 +28,20 @@ public final class PhraseDb extends SQLiteOpenHelper {
         return instance;
     }
 
-    private PhraseDb(Context c) {
-        super(c, "frases.db", null, 1);
+    /** Para os testes: um banco separado, sem mexer no do app. */
+    static PhraseDb forTest(Context c, String name) {
+        return new PhraseDb(c.getApplicationContext(), name);
     }
+
+    private PhraseDb(Context c) {
+        this(c, "frases.db");
+    }
+
+    private PhraseDb(Context c, String name) {
+        super(c, name, null, 2);
+    }
+
+    private static final String COLS = "id, content, plain, created_at, status, status_at, uid, modified";
 
     @Override
     public void onCreate(SQLiteDatabase db) {
@@ -32,14 +51,35 @@ public final class PhraseDb extends SQLiteOpenHelper {
                 + "plain TEXT NOT NULL,"
                 + "created_at INTEGER NOT NULL,"
                 + "status INTEGER NOT NULL DEFAULT 0,"
-                + "status_at INTEGER NOT NULL DEFAULT 0)");
+                + "status_at INTEGER NOT NULL DEFAULT 0,"
+                + "uid TEXT,"
+                + "modified INTEGER NOT NULL DEFAULT 0,"
+                + "dirty INTEGER NOT NULL DEFAULT 1)");
         db.execSQL("CREATE INDEX idx_phrases_status ON phrases(status)");
         db.execSQL("CREATE INDEX idx_phrases_created ON phrases(created_at)");
+        db.execSQL("CREATE UNIQUE INDEX idx_phrases_uid ON phrases(uid)");
+        db.execSQL("CREATE INDEX idx_phrases_dirty ON phrases(dirty)");
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        // Versão 1: nada para migrar ainda. Novas versões do banco devem migrar aqui sem apagar dados.
+        if (oldVersion < 2) {
+            // Versão 2 (sincronização): cada frase ganha um id que vale em todos os aparelhos.
+            // Nenhuma frase é apagada; todas ficam marcadas para ir ao servidor na primeira vez.
+            db.execSQL("ALTER TABLE phrases ADD COLUMN uid TEXT");
+            db.execSQL("ALTER TABLE phrases ADD COLUMN modified INTEGER NOT NULL DEFAULT 0");
+            db.execSQL("ALTER TABLE phrases ADD COLUMN dirty INTEGER NOT NULL DEFAULT 1");
+            try (Cursor c = db.rawQuery("SELECT id, created_at, status_at FROM phrases", null)) {
+                while (c.moveToNext()) {
+                    ContentValues v = new ContentValues();
+                    v.put("uid", UUID.randomUUID().toString());
+                    v.put("modified", Math.max(1, Math.max(c.getLong(1), c.getLong(2))));
+                    db.update("phrases", v, "id = ?", new String[]{String.valueOf(c.getLong(0))});
+                }
+            }
+            db.execSQL("CREATE UNIQUE INDEX idx_phrases_uid ON phrases(uid)");
+            db.execSQL("CREATE INDEX idx_phrases_dirty ON phrases(dirty)");
+        }
     }
 
     public long insert(String content, String plain, long now) {
@@ -49,13 +89,16 @@ public final class PhraseDb extends SQLiteOpenHelper {
         v.put("created_at", now);
         v.put("status", Phrase.ACTIVE);
         v.put("status_at", 0);
+        v.put("uid", UUID.randomUUID().toString());
+        v.put("modified", now);
+        v.put("dirty", 1);
         return getWritableDatabase().insert("phrases", null, v);
     }
 
     public List<Phrase> active() {
         List<Phrase> out = new ArrayList<>();
         try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT id, content, plain, created_at, status, status_at FROM phrases WHERE status = 0 ORDER BY created_at DESC, id DESC",
+                "SELECT " + COLS + " FROM phrases WHERE status = 0 ORDER BY created_at DESC, id DESC",
                 null)) {
             while (c.moveToNext()) out.add(read(c));
         }
@@ -64,8 +107,15 @@ public final class PhraseDb extends SQLiteOpenHelper {
 
     public Phrase find(long id) {
         try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT id, content, plain, created_at, status, status_at FROM phrases WHERE id = ?",
+                "SELECT " + COLS + " FROM phrases WHERE id = ?",
                 new String[]{String.valueOf(id)})) {
+            return c.moveToNext() ? read(c) : null;
+        }
+    }
+
+    public Phrase findByUid(String uid) {
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT " + COLS + " FROM phrases WHERE uid = ?", new String[]{uid})) {
             return c.moveToNext() ? read(c) : null;
         }
     }
@@ -78,14 +128,90 @@ public final class PhraseDb extends SQLiteOpenHelper {
         p.createdAt = c.getLong(3);
         p.status = c.getInt(4);
         p.statusAt = c.getLong(5);
+        p.uid = c.getString(6);
+        p.modified = c.getLong(7);
         return p;
     }
 
     public void setStatus(long id, int status, long now) {
+        // "modified" sempre cresce, mesmo se o relógio do celular voltar: assim a mudança vence no servidor
+        getWritableDatabase().execSQL(
+                "UPDATE phrases SET status = ?, status_at = ?, modified = MAX(?, modified + 1), dirty = 1 WHERE id = ?",
+                new Object[]{status, now, now, id});
+    }
+
+    // ---------- Sincronização ----------
+
+    /** Frases que mudaram aqui e ainda não foram para o servidor, no formato do servidor. */
+    public List<JSONObject> dirtyRecords() {
+        List<JSONObject> out = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery(
+                "SELECT " + COLS + " FROM phrases WHERE dirty = 1 ORDER BY modified, id", null)) {
+            while (c.moveToNext()) {
+                Phrase p = read(c);
+                try {
+                    JSONObject data = new JSONObject()
+                            .put("content", p.content)
+                            .put("plain", p.plain)
+                            .put("created", p.createdAt)
+                            .put("status", p.status)
+                            .put("statusAt", p.statusAt);
+                    out.add(new JSONObject()
+                            .put("id", p.uid)
+                            .put("kind", "phrase")
+                            .put("modified", p.modified)
+                            .put("data", data));
+                } catch (JSONException ignored) {
+                    // Não acontece: só números e textos
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Depois de enviar: limpa a marca, se a frase não mudou de novo enquanto enviava. */
+    public void markClean(String uid, long modified) {
+        getWritableDatabase().execSQL("UPDATE phrases SET dirty = 0 WHERE uid = ? AND modified = ?",
+                new Object[]{uid, modified});
+    }
+
+    /** Servidor novo ou apagado: tudo volta a ser enviado. */
+    public void markAllDirty() {
+        getWritableDatabase().execSQL("UPDATE phrases SET dirty = 1");
+    }
+
+    public int countDirty() {
+        return (int) DatabaseUtils.longForQuery(getReadableDatabase(),
+                "SELECT COUNT(*) FROM phrases WHERE dirty = 1", null);
+    }
+
+    /**
+     * Aplica uma frase vinda de outro aparelho. A versão mais nova vence.
+     * @return true se algo mudou aqui (para atualizar a tela)
+     */
+    public boolean applyRemote(String uid, long modified, JSONObject d) {
+        if (uid == null || uid.isEmpty() || d == null) return false;
+        int status = d.optInt("status", Phrase.ACTIVE);
+        if (status != Phrase.ACTIVE && status != Phrase.LEARNED && status != Phrase.DELETED) status = Phrase.ACTIVE;
         ContentValues v = new ContentValues();
+        v.put("content", d.optString("content", ""));
+        v.put("plain", d.optString("plain", ""));
+        long created = d.optLong("created", 0);
+        v.put("created_at", created > 0 ? created : modified);
         v.put("status", status);
-        v.put("status_at", now);
-        getWritableDatabase().update("phrases", v, "id = ?", new String[]{String.valueOf(id)});
+        v.put("status_at", d.optLong("statusAt", 0));
+        v.put("modified", modified);
+        v.put("dirty", 0);
+        SQLiteDatabase db = getWritableDatabase();
+        Phrase old = findByUid(uid);
+        if (old == null) {
+            v.put("uid", uid);
+            return db.insert("phrases", null, v) != -1;
+        }
+        if (old.modified > modified) return false;
+        db.update("phrases", v, "id = ?", new String[]{String.valueOf(old.id)});
+        return !(old.content.equals(v.getAsString("content")) && old.status == status
+                && old.statusAt == v.getAsLong("status_at") && old.createdAt == v.getAsLong("created_at"));
     }
 
     /** Frases adicionadas no período, menos as apagadas por erro de digitação. */
@@ -100,6 +226,19 @@ public final class PhraseDb extends SQLiteOpenHelper {
         return (int) DatabaseUtils.longForQuery(getReadableDatabase(),
                 "SELECT COUNT(*) FROM phrases WHERE status = 1 AND status_at >= ? AND status_at < ?",
                 new String[]{String.valueOf(from), String.valueOf(to)});
+    }
+
+    /** Desde o último "zerar todos os tempos" (0 = desde sempre). */
+    public int countAllTotal(long from) {
+        return (int) DatabaseUtils.longForQuery(getReadableDatabase(),
+                "SELECT COUNT(*) FROM phrases WHERE created_at >= ? AND status != 2",
+                new String[]{String.valueOf(from)});
+    }
+
+    public int countAllLearned(long from) {
+        return (int) DatabaseUtils.longForQuery(getReadableDatabase(),
+                "SELECT COUNT(*) FROM phrases WHERE status = 1 AND status_at >= ?",
+                new String[]{String.valueOf(from)});
     }
 
     public int countActive() {

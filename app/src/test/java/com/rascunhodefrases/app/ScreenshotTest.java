@@ -166,6 +166,23 @@ public class ScreenshotTest {
                 try {
                     idle();
                     save(a.getWindow().getDecorView(), "6_configuracoes");
+                    // Contadores e sincronização
+                    View card = (View) a.findViewById(R.id.rowCountToday).getParent();
+                    ((androidx.core.widget.NestedScrollView) a.findViewById(R.id.scroll)).scrollTo(0, card.getTop() - 140);
+                    idle();
+                    save(a.getWindow().getDecorView(), "6b_contadores_sincronizacao");
+                    a.findViewById(R.id.btnResetAll).performClick();
+                    idle();
+                    save(ShadowDialog.getLatestDialog().getWindow().getDecorView(), "6c_zerar");
+                    ShadowDialog.getLatestDialog().dismiss();
+                    a.findViewById(R.id.rowSync).performClick();
+                    idle();
+                    Dialog d = ShadowDialog.getLatestDialog();
+                    ((android.widget.TextView) d.findViewById(R.id.syncUrlInput)).setText("rascunho-sync.seu-nome.workers.dev");
+                    d.findViewById(R.id.btnNewCode).performClick();
+                    idle();
+                    save(d.getWindow().getDecorView(), "6d_sincronizacao");
+                    d.dismiss();
                 } catch (Exception e) {
                     throw new RuntimeException(e);
                 }

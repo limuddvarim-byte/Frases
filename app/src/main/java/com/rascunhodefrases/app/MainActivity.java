@@ -51,7 +51,7 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.Locale;
 
-public class MainActivity extends AppCompatActivity implements PhraseAdapter.Callbacks {
+public class MainActivity extends AppCompatActivity implements PhraseAdapter.Callbacks, SyncManager.Listener {
     public static final String EXTRA_OCR_TEXT = "ocr_text";
     /** Texto enviado pelo menu de copiar e colar de outro app ("Enviar frase p/ app"). */
     public static final String EXTRA_EDITOR_TEXT = "editor_text";
@@ -72,6 +72,15 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
     private int shownTotal = -1, shownLearned = -1, shownRate = -1;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable midnight = this::onNewDay;
+    /** Com o app aberto, sincroniza a cada minuto (as frases do computador chegam sozinhas). */
+    private final Runnable syncTick = new Runnable() {
+        @Override
+        public void run() {
+            sync.request(0);
+            handler.postDelayed(this, 60_000);
+        }
+    };
+    private SyncManager sync;
     private ActivityResultLauncher<Intent> ocrLauncher;
     private ActivityResultLauncher<Intent> reviewLauncher;
     private Dialog menuDialog;
@@ -82,6 +91,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         setContentView(R.layout.activity_main);
         db = PhraseDb.get(this);
         prefs = Prefs.get(this);
+        sync = SyncManager.get(this);
         Ui.edgeToEdge(this, findViewById(R.id.root));
 
         list = findViewById(R.id.list);
@@ -226,12 +236,17 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         setupAnimator();
         scheduleMidnight();
         UpdateChecker.dailySilentCheck(this);
+        sync.addListener(this);
+        handler.removeCallbacks(syncTick);
+        handler.post(syncTick);
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         handler.removeCallbacks(midnight);
+        handler.removeCallbacks(syncTick);
+        sync.removeListener(this);
         prefs.setDraft(editor.isEmpty() ? null : SpanCodec.encode(editor.content()));
     }
 
@@ -258,6 +273,19 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         list.setItemAnimator(a);
     }
 
+    // ---------- Sincronização ----------
+
+    @Override
+    public void onSyncDone(SyncClient.Result r, String error) {
+        if (r == null || isFinishing()) return;
+        if (r.phrases > 0) {
+            adapter.replaceAll(db.active());
+            Ui.pill(this, r.phrases == 1 ? "1 frase atualizada de outro aparelho"
+                    : r.phrases + " frases atualizadas de outro aparelho", R.drawable.ic_cloud);
+        }
+        if (r.phrases > 0 || r.settings > 0) refreshCounters(true);
+    }
+
     // ---------- Data e contadores ----------
 
     private String todayLabel() {
@@ -279,8 +307,10 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
 
     private void refreshCounters(boolean animate) {
         long[] d = PhraseDb.today();
-        int total = db.countTotal(d[0], d[1]);
-        int learned = db.countLearned(d[0], d[1]);
+        // Depois de "Zerar" nas configurações, só conta o que veio depois (nenhuma frase é apagada)
+        long from = prefs.todayFrom(d[0]);
+        int total = db.countTotal(from, d[1]);
+        int learned = db.countLearned(from, d[1]);
         int goal = prefs.dailyGoal();
         int rate = total == 0 ? (learned > 0 ? 100 : 0) : Math.min(100, Math.round(learned * 100f / total));
         boolean anim = animate && Ui.animationsOn(this);
@@ -588,6 +618,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         LinearLayoutManager lm = (LinearLayoutManager) list.getLayoutManager();
         if (lm != null && lm.findFirstVisibleItemPosition() <= 1) list.scrollToPosition(0);
         refreshCounters(true);
+        sync.request(1500);
         Ui.pill(this, fixed ? "Frase corrigida e salva" : "Frase salva", R.drawable.ic_check);
     }
 
@@ -747,6 +778,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
 
     private void removePhrase(Phrase p, View card, int status) {
         db.setStatus(p.id, status, System.currentTimeMillis());
+        sync.request(1500);
         Runnable done = () -> {
             adapter.remove(p.id);
             refreshCounters(true);

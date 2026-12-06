@@ -6,6 +6,7 @@ import android.view.ViewGroup;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.button.MaterialButton;
@@ -38,6 +39,39 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
         items.clear();
         items.addAll(list);
         notifyDataSetChanged();
+    }
+
+    /** Troca a lista pela nova (vinda da sincronização), animando só o que entrou, saiu ou mudou. */
+    public void replaceAll(List<Phrase> next) {
+        List<Phrase> old = new ArrayList<>(items);
+        DiffUtil.DiffResult d = DiffUtil.calculateDiff(new DiffUtil.Callback() {
+            @Override
+            public int getOldListSize() {
+                return old.size();
+            }
+
+            @Override
+            public int getNewListSize() {
+                return next.size();
+            }
+
+            @Override
+            public boolean areItemsTheSame(int o, int n) {
+                return old.get(o).id == next.get(n).id;
+            }
+
+            @Override
+            public boolean areContentsTheSame(int o, int n) {
+                return old.get(o).content.equals(next.get(n).content);
+            }
+        });
+        for (Phrase p : next) {
+            int i = indexOf(p.id);
+            if (i >= 0 && !items.get(i).content.equals(p.content)) cache.remove(p.id);
+        }
+        items.clear();
+        items.addAll(next);
+        d.dispatchUpdatesTo(this);
     }
 
     public void addFirst(Phrase p) {
