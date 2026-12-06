@@ -91,6 +91,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
     private TextView ttsProgress;
     private ActivityResultLauncher<Intent> ocrLauncher;
     private ActivityResultLauncher<Intent> reviewLauncher;
+    private ActivityResultLauncher<Uri> folderLauncher;
     private Dialog menuDialog;
 
     @Override
@@ -175,6 +176,15 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
                 if (t != null) putTextInEditor(t);
             }
         });
+        // Pasta dos áudios escolhida na primeira vez (ou depois de um erro na pasta): baixa em seguida
+        folderLauncher = registerForActivityResult(new ActivityResultContracts.OpenDocumentTree(), uri -> {
+            if (uri == null) {
+                prefs.setAudioFolderAsked();
+                startTtsAll();
+                return;
+            }
+            AudioFolder.use(this, uri, this::startTtsAll);
+        });
         reviewLauncher = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), r -> {
             if (r.getResultCode() != RESULT_OK || r.getData() == null) return;
             String json = r.getData().getStringExtra(ReviewActivity.EXTRA_CONTENT);
@@ -252,6 +262,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         handler.removeCallbacks(syncTick);
         handler.post(syncTick);
         audio.setBatchListener(this);
+        audio.refresh(null);
         bindTts();
     }
 
@@ -398,14 +409,46 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
             audio.cancelBatch();
             return;
         }
-        List<String> texts = activeTexts();
-        if (texts.isEmpty()) {
+        if (activeTexts().isEmpty()) {
             Ui.pill(this, "Nenhuma frase na lista", R.drawable.ic_speaker);
             return;
         }
+        if (audio.inApp() && !prefs.audioFolderAsked()) {
+            askAudioFolder();
+            return;
+        }
+        startTtsAll();
+    }
+
+    private void startTtsAll() {
+        List<String> texts = activeTexts();
+        if (texts.isEmpty() || audio.batchRunning()) return;
         if (Ui.animationsOn(this)) Ui.pop(btnTts);
         audio.downloadAll(texts);
         bindTts();
+    }
+
+    /** Na primeira vez: onde guardar os áudios? (dá para mudar depois nas configurações) */
+    private void askAudioFolder() {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Onde guardar os áudios?")
+                .setMessage("Cada frase vira um arquivo mp3 com o texto no nome. Escolha uma pasta do celular (por exemplo, dentro de Music) para ver os arquivos e usar em outros apps, ou deixe dentro do app.\n\nDá para mudar depois em Configurações → Áudio das frases.")
+                .setPositiveButton("Escolher pasta", (d, w) -> pickAudioFolder())
+                .setNegativeButton("Dentro do app", (d, w) -> {
+                    prefs.setAudioFolderAsked();
+                    startTtsAll();
+                })
+                .show();
+    }
+
+    private void pickAudioFolder() {
+        try {
+            folderLauncher.launch(AudioFolder.startAt());
+        } catch (ActivityNotFoundException e) {
+            prefs.setAudioFolderAsked();
+            Ui.pill(this, "Este celular não tem o seletor de pastas: os áudios ficam dentro do app", R.drawable.ic_folder);
+            startTtsAll();
+        }
     }
 
     @Override
@@ -414,10 +457,22 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
     }
 
     @Override
-    public void onFinished(int made, int missing, boolean cancelled, String error, boolean keyProblem) {
+    public void onFilesChanged() {
+        bindTts();
+    }
+
+    @Override
+    public void onFinished(int made, int missing, boolean cancelled, String error, boolean keyProblem, boolean folderProblem) {
         bindTts();
         String n = made == 1 ? "1 áudio baixado" : made + " áudios baixados";
-        if (error != null && keyProblem) {
+        if (error != null && folderProblem) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle("Pasta dos áudios")
+                    .setMessage(error + (made > 0 ? "\n\n" + (made == 1 ? "1 áudio foi baixado antes disso." : made + " áudios foram baixados antes disso.") : ""))
+                    .setPositiveButton("Escolher pasta", (d, w) -> pickAudioFolder())
+                    .setNegativeButton("Agora não", null)
+                    .show();
+        } else if (error != null && keyProblem) {
             new MaterialAlertDialogBuilder(this)
                     .setTitle("Áudio das frases")
                     .setMessage(error + (made > 0 ? "\n\n" + (made == 1 ? "1 áudio foi baixado antes disso." : made + " áudios foram baixados antes disso.") : ""))
@@ -431,7 +486,8 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         } else if (missing == 0) {
             Ui.pill(this, "Todas as frases já tinham áudio", R.drawable.ic_speaker);
         } else {
-            Ui.pill(this, "Áudio pronto em " + made + (made == 1 ? " frase" : " frases") + " · segure uma frase para ouvir", R.drawable.ic_speaker);
+            String ready = "Áudio pronto em " + made + (made == 1 ? " frase" : " frases");
+            Ui.pill(this, audio.inApp() ? ready + " · segure uma frase para ouvir" : ready + " · arquivos em " + audio.folderLabel(), R.drawable.ic_speaker);
             if (Ui.animationsOn(this)) Ui.pop(btnTts);
         }
     }

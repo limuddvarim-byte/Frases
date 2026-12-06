@@ -151,6 +151,47 @@ public final class ElevenLabs {
         }
     }
 
+    /** Caracteres que o Windows e o Android não aceitam em nomes de arquivo. */
+    private static final String BAD_NAME_CHARS = "\\/:*?\"<>|";
+    static final int NAME_MAX = 80;
+
+    /**
+     * Nome do arquivo do áudio de uma frase: o próprio texto (sem os caracteres proibidos, até 80
+     * letras) e 8 letras do código da voz e do texto, por exemplo "Break a leg - 1a2b3c4d.mp3".
+     * Igual ao do computador (audioFileName em desktop/main/tts.js).
+     */
+    public static String audioFileName(String voiceId, String text) {
+        String spoken = spokenText(text);
+        StringBuilder sb = new StringBuilder(spoken.length());
+        for (int i = 0; i < spoken.length(); i++) {
+            char c = spoken.charAt(i);
+            sb.append(c < 32 || c == 127 || BAD_NAME_CHARS.indexOf(c) >= 0 ? ' ' : c);
+        }
+        String t = AiPrompts.oneLine(sb.toString());
+        if (t.length() > NAME_MAX) {
+            t = t.substring(0, NAME_MAX);
+            int sp = t.lastIndexOf(' ');
+            if (sp >= NAME_MAX / 2) t = t.substring(0, sp);
+            if (!t.isEmpty() && Character.isHighSurrogate(t.charAt(t.length() - 1))) t = t.substring(0, t.length() - 1);
+        }
+        int a = 0, b = t.length();
+        while (a < b && (t.charAt(a) == '.' || t.charAt(a) == ' ')) a++;
+        while (b > a && (t.charAt(b - 1) == '.' || t.charAt(b - 1) == ' ')) b--;
+        t = t.substring(a, b);
+        return (t.isEmpty() ? "frase" : t) + " - " + audioKey(voiceId, text).substring(0, 8) + ".mp3";
+    }
+
+    /** Um áudio feito pelo app ("... - 1a2b3c4d.mp3"); os outros arquivos da pasta nunca são mexidos. */
+    public static boolean isAudioFile(String name) {
+        int n = name == null ? 0 : name.length();
+        if (n < 15 || !name.endsWith(".mp3") || !name.startsWith(" - ", n - 15)) return false;
+        for (int i = n - 12; i < n - 4; i++) {
+            char c = name.charAt(i);
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+        }
+        return true;
+    }
+
     /**
      * A chave como foi colada, sem o que vem junto sem querer: espaços, quebras de linha,
      * caracteres invisíveis e aspas nas pontas.

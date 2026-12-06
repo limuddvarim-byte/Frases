@@ -48,12 +48,21 @@ public class AiAudioTest {
         SecretStore.testKey = new SecretKeySpec(k, "AES");
     }
 
-    /** Apaga os áudios guardados (a pasta é a mesma em todos os testes). */
+    /** Volta a guardar dentro do app e apaga os áudios guardados (a pasta é a mesma em todos os testes). */
     static void clearAudio(Context ctx) {
-        File[] files = PhraseAudio.get(ctx).file("x", "y").getParentFile().listFiles();
-        if (files == null) return;
+        PhraseAudio audio = PhraseAudio.get(ctx);
+        if (!audio.inApp()) {
+            boolean[] back = {false};
+            audio.setFolder(null, (n, e, k) -> back[0] = true);
+            waitFor(() -> back[0]);
+        }
+        Prefs.get(ctx).setAudioFolder("", "");
+        File[] files = audio.inAppDir().listFiles();
         //noinspection ResultOfMethodCallIgnored
-        for (File f : files) f.delete();
+        if (files != null) for (File f : files) f.delete();
+        boolean[] done = {false};
+        audio.refresh(() -> done[0] = true);
+        waitFor(() -> done[0]);
     }
 
     @Before
@@ -323,75 +332,237 @@ public class AiAudioTest {
         }
     }
 
+    /** Ouve o download de todas as frases: progresso e resultado. */
+    static final class Batch implements PhraseAudio.BatchListener {
+        int progress;
+        Object[] finished = new Object[6];
+
+        @Override
+        public void onProgress(int done, int total) {
+            progress = done;
+        }
+
+        @Override
+        public void onFinished(int made, int missing, boolean cancelled, String error, boolean keyProblem, boolean folderProblem) {
+            finished = new Object[]{made, missing, cancelled, error, keyProblem, folderProblem};
+        }
+
+        boolean done() {
+            return finished[0] != null;
+        }
+
+        void reset() {
+            finished = new Object[6];
+        }
+    }
+
+    private static void writeBytes(File f, byte[] b) {
+        //noinspection ResultOfMethodCallIgnored
+        f.getParentFile().mkdirs();
+        try {
+            java.nio.file.Files.write(f.toPath(), b);
+        } catch (java.io.IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private static List<String> namesIn(File dir) {
+        String[] n = dir.list();
+        List<String> out = new java.util.ArrayList<>(n == null ? java.util.Collections.emptyList() : Arrays.asList(n));
+        java.util.Collections.sort(out);
+        return out;
+    }
+
     @Test
-    public void downloadAllMakesOneFilePerPhraseAndCleansOldOnes() {
+    public void downloadAllMakesOneMp3PerPhraseNamedAfterIt() {
         PhraseAudio audio = PhraseAudio.get(ctx);
         prefs.setElevenKey(FakeEleven.KEY);
         prefs.setTtsVoice("voz-sarah", "Sarah");
         prefs.setTtsEnabled(true);
         assertTrue(audio.on());
+        assertTrue(audio.inApp());
+        assertEquals("Dentro do app", audio.folderLabel());
 
-        int[] progress = {0};
-        Object[] finished = new Object[5];
-        PhraseAudio.BatchListener l = new PhraseAudio.BatchListener() {
-            @Override
-            public void onProgress(int done, int total) {
-                progress[0] = done;
-            }
-
-            @Override
-            public void onFinished(int made, int missing, boolean cancelled, String error, boolean keyProblem) {
-                finished[0] = made;
-                finished[1] = missing;
-                finished[2] = cancelled;
-                finished[3] = error;
-                finished[4] = keyProblem;
-            }
-        };
-        audio.setBatchListener(l);
-        // Um áudio velho, de uma frase que não está mais na lista
-        File old = audio.file("voz-sarah", "Old phrase");
-        old.getParentFile().mkdirs();
-        try {
-            java.nio.file.Files.write(old.toPath(), new byte[]{1, 2, 3});
-        } catch (java.io.IOException e) {
-            throw new RuntimeException(e);
-        }
+        Batch b = new Batch();
+        audio.setBatchListener(b);
+        File dir = audio.inAppDir();
+        // Um áudio de uma frase que não está mais na lista (aprendida ou apagada)
+        File gone = new File(dir, ElevenLabs.audioFileName("voz-sarah", "Old phrase"));
+        writeBytes(gone, new byte[]{1, 2, 3});
+        // Um áudio guardado do jeito antigo (com um código no nome): vira arquivo com o texto, sem gastar créditos
+        File legacy = new File(dir, ElevenLabs.audioKey("voz-sarah", "It's not rocket science") + ".mp3");
+        writeBytes(legacy, new byte[]{4, 5, 6});
         List<String> texts = Arrays.asList("Break a leg", "It's not rocket science", "Break  a leg");
         assertFalse(audio.allCached(texts));
         audio.downloadAll(texts);
         assertTrue(audio.batchRunning());
-        waitFor(() -> finished[0] != null);
-        assertEquals(2, finished[0]);
-        assertEquals(2, finished[1]);
-        assertEquals(false, finished[2]);
-        assertNull(finished[3]);
-        assertEquals(2, progress[0]);
+        waitFor(b::done);
+        assertEquals(2, b.finished[0]);
+        assertEquals(2, b.finished[1]);
+        assertEquals(false, b.finished[2]);
+        assertNull(b.finished[3]);
+        assertEquals(2, b.progress);
         assertFalse(audio.batchRunning());
         assertTrue(audio.allCached(texts));
-        assertFalse("o áudio velho foi apagado", old.exists());
-        assertEquals(2, fake.count("/v1/text-to-speech/"));
+        assertEquals("só a frase sem áudio gastou créditos", 1, fake.count("/v1/text-to-speech/"));
+        assertEquals(Arrays.asList(
+                ElevenLabs.audioFileName("voz-sarah", "Break a leg"),
+                ElevenLabs.audioFileName("voz-sarah", "It's not rocket science"),
+                ElevenLabs.audioFileName("voz-sarah", "Old phrase")), namesIn(dir));
+        assertTrue("nada é apagado", gone.exists());
+        assertTrue(namesIn(dir).get(0).startsWith("Break a leg - "));
 
         // De novo: nada a baixar
-        finished[0] = null;
+        b.reset();
         audio.downloadAll(texts);
-        waitFor(() -> finished[0] != null);
-        assertEquals(0, finished[0]);
-        assertEquals(0, finished[1]);
-        assertEquals(2, fake.count("/v1/text-to-speech/"));
+        waitFor(b::done);
+        assertEquals(0, b.finished[0]);
+        assertEquals(0, b.finished[1]);
+        assertEquals(1, fake.count("/v1/text-to-speech/"));
+
+        // Apagado por fora (no app de arquivos): depois de reler a pasta, baixa de novo
+        assertTrue(new File(dir, ElevenLabs.audioFileName("voz-sarah", "Break a leg")).delete());
+        boolean[] read = {false};
+        audio.refresh(() -> read[0] = true);
+        waitFor(() -> read[0]);
+        assertFalse(audio.has("Break a leg"));
 
         // Créditos acabaram: para no erro, com a mensagem em português
-        finished[0] = null;
+        b.reset();
         audio.downloadAll(Arrays.asList("Break a leg", "My quota phrase", "Third phrase"));
-        waitFor(() -> finished[0] != null);
-        assertEquals(0, finished[0]);
-        assertTrue(((String) finished[3]).contains("créditos"));
-        assertEquals(false, finished[4]);
+        waitFor(b::done);
+        assertEquals(1, b.finished[0]);
+        assertTrue(((String) b.finished[3]).contains("créditos"));
+        assertEquals(false, b.finished[4]);
+        assertEquals(false, b.finished[5]);
 
         // Outra voz: outro áudio
         prefs.setTtsVoice("voz-george", "George");
         assertFalse(audio.has("Break a leg"));
         audio.setBatchListener(null);
+    }
+
+    // Os mesmos exemplos estão no teste do computador (desktop/test/tts.test.js NAME_SAMPLES)
+    @Test
+    public void audioFileNameLikeOnTheComputer() {
+        String[][] samples = {
+                {"Break a leg", "Break a leg - 1aaf21b3.mp3"},
+                {"  What's up?\n", "What's up - 048e863d.mp3"},
+                {"a/b: c*d? \"e\" <f>|g\\h", "a b c d e f g h - 99ad4634.mp3"},
+                {"...Hidden.  ", "Hidden - e74a6a7e.mp3"},
+                {"", "frase - ae52d1a5.mp3"},
+                {"This is a very long phrase that goes well beyond the eighty character limit for names", "This is a very long phrase that goes well beyond the eighty character limit for - 82134c6c.mp3"},
+        };
+        for (String[] s : samples) assertEquals(s[0], s[1], ElevenLabs.audioFileName("voz-sarah", s[0]));
+        assertFalse(ElevenLabs.audioFileName("voz-george", "Break a leg").equals(ElevenLabs.audioFileName("voz-sarah", "Break a leg")));
+        assertEquals("Break a leg - 1aaf21b3.mp3", ElevenLabs.audioFileName("voz-sarah", "Break   a\tleg"));
+        // Corta antes de um emoji partido ao meio
+        StringBuilder a79 = new StringBuilder();
+        for (int i = 0; i < 79; i++) a79.append('a');
+        assertEquals(a79.toString(), ElevenLabs.audioFileName("v", a79 + "\uD83D\uDE00b").split(" - ")[0]);
+        assertTrue(ElevenLabs.isAudioFile("Break a leg - 1aaf21b3.mp3"));
+        assertFalse(ElevenLabs.isAudioFile("my song.mp3"));
+        assertFalse(ElevenLabs.isAudioFile("Break a leg - 1AAF21B3.mp3"));
+    }
+
+    @Test
+    public void chosenFolderGetsTheAudiosAndTheOldOnesMoveThere() throws Exception {
+        java.nio.file.Path tmp = java.nio.file.Files.createTempDirectory("pastas");
+        FakeDocs.install(tmp.toFile());
+        PhraseAudio audio = PhraseAudio.get(ctx);
+        prefs.setElevenKey(FakeEleven.KEY);
+        prefs.setTtsVoice("voz-sarah", "Sarah");
+        prefs.setTtsEnabled(true);
+        Batch b = new Batch();
+        audio.setBatchListener(b);
+        // Primeiro dentro do app
+        audio.downloadAll(Arrays.asList("Break a leg"));
+        waitFor(b::done);
+        assertEquals(1, b.finished[0]);
+
+        // Escolhe uma pasta do celular: o áudio vai para lá; outros arquivos da pasta ficam como estão
+        Uri tree = FakeDocs.tree("Music/Rascunho de Frases");
+        File folder = new File(tmp.toFile(), "Music/Rascunho de Frases");
+        writeBytes(new File(folder, "my song.mp3"), new byte[]{9});
+        Integer[] moved = {null};
+        String[] err = {null};
+        audio.setFolder(tree, (n, e, k) -> {
+            moved[0] = n == null ? -1 : n;
+            err[0] = e;
+        });
+        waitFor(() -> moved[0] != null);
+        assertNull(err[0]);
+        assertEquals(1, (int) moved[0]);
+        assertFalse(audio.inApp());
+        assertEquals(tree.toString(), prefs.audioFolder());
+        assertEquals("Rascunho de Frases", audio.folderLabel());
+        assertEquals(Arrays.asList(ElevenLabs.audioFileName("voz-sarah", "Break a leg"), "my song.mp3"), namesIn(folder));
+        assertEquals(java.util.Collections.emptyList(), namesIn(audio.inAppDir()));
+        assertTrue(audio.has("Break a leg"));
+
+        // Os próximos áudios já vão para a pasta escolhida
+        b.reset();
+        audio.downloadAll(Arrays.asList("Break a leg", "It's not rocket science"));
+        waitFor(b::done);
+        assertEquals(1, b.finished[0]);
+        assertNull(b.finished[3]);
+        File made = new File(folder, ElevenLabs.audioFileName("voz-sarah", "It's not rocket science"));
+        assertEquals(2048, made.length());
+        assertEquals(3, namesIn(folder).size());
+
+        // Relida a pasta (o app voltou para a tela), continua sabendo o que já tem
+        boolean[] read = {false};
+        audio.refresh(() -> read[0] = true);
+        waitFor(() -> read[0]);
+        assertTrue(audio.folderOk());
+        assertTrue(audio.allCached(Arrays.asList("Break a leg", "It's not rocket science")));
+
+        // A pasta foi apagada no app de arquivos: avisa, sem gastar créditos
+        int spent = fake.count("/v1/text-to-speech/");
+        File aside = new File(tmp.toFile(), "guardada");
+        assertTrue(folder.renameTo(aside));
+        b.reset();
+        audio.downloadAll(Arrays.asList("Fourth phrase"));
+        waitFor(b::done);
+        assertEquals(true, b.finished[5]);
+        assertEquals(spent, fake.count("/v1/text-to-speech/"));
+        assertTrue(aside.renameTo(folder));
+
+        // A pasta parou de aceitar arquivos: avisa para escolher outra
+        FakeDocs.readOnly = true;
+        b.reset();
+        audio.downloadAll(Arrays.asList("Third phrase"));
+        waitFor(b::done);
+        assertEquals(0, b.finished[0]);
+        assertEquals(true, b.finished[5]);
+        assertTrue((String) b.finished[3], ((String) b.finished[3]).contains("Escolha a pasta de novo em Configurações → Áudio das frases"));
+        FakeDocs.readOnly = false;
+
+        // Voltar para dentro do app: os áudios voltam juntos
+        moved[0] = null;
+        audio.setFolder(null, (n, e, k) -> moved[0] = n == null ? -1 : n);
+        waitFor(() -> moved[0] != null);
+        assertEquals(2, (int) moved[0]);
+        assertTrue(audio.inApp());
+        assertEquals("", prefs.audioFolder());
+        assertEquals(Arrays.asList("my song.mp3"), namesIn(folder));
+        assertTrue(audio.allCached(Arrays.asList("Break a leg", "It's not rocket science")));
+        audio.setBatchListener(null);
+    }
+
+    @Test
+    public void folderThatOnlyReadsIsRefused() throws Exception {
+        java.nio.file.Path tmp = java.nio.file.Files.createTempDirectory("pastas");
+        FakeDocs.install(tmp.toFile());
+        Uri tree = FakeDocs.tree("Outra");
+        FakeDocs.readOnly = true;
+        PhraseAudio audio = PhraseAudio.get(ctx);
+        String[] err = {null};
+        audio.setFolder(tree, (n, e, k) -> err[0] = e == null ? "" : e);
+        waitFor(() -> err[0] != null);
+        assertEquals("Não dá para salvar arquivos nessa pasta. Escolha outra.", err[0]);
+        assertTrue(audio.inApp());
+        FakeDocs.readOnly = false;
     }
 
     @Test

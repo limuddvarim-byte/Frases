@@ -59,7 +59,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
     private ObjectAnimator spin;
     /** A rodada foi pedida aqui (botão): mostra o resultado num aviso. */
     private boolean manualSync;
-    private TextView goalValue, lockAfterValue, apiKeyValue, bioSub, versionText, updateSub, elevenKeyValue, voiceValue;
+    private TextView goalValue, lockAfterValue, apiKeyValue, bioSub, versionText, updateSub, elevenKeyValue, voiceValue, audioFolderValue;
     private MaterialSwitch switchLock, switchBio, switchAi, switchMerge, switchAnim, switchTts;
     private PhraseAudio audio;
     /** Ligando o áudio: a chave e a voz ainda estão sendo pedidas, o botão fica ligado enquanto isso. */
@@ -71,6 +71,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
     private UpdateChecker.Info pendingUpdate;
 
     private ActivityResultLauncher<Intent> setPin, verifyPin, changePin;
+    private ActivityResultLauncher<android.net.Uri> pickAudioFolder;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -102,6 +103,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         switchTts = findViewById(R.id.switchTts);
         elevenKeyValue = findViewById(R.id.elevenKeyValue);
         voiceValue = findViewById(R.id.voiceValue);
+        audioFolderValue = findViewById(R.id.audioFolderValue);
         lockOptions = findViewById(R.id.lockOptions);
         btnUpdate = findViewById(R.id.btnUpdate);
         updateProgress = findViewById(R.id.updateProgress);
@@ -204,6 +206,9 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
             if (prefs.hasElevenKey()) showVoicePicker(false);
             else showElevenKeyDialog(true);
         });
+        pickAudioFolder = registerForActivityResult(new ActivityResultContracts.OpenDocumentTree(),
+                uri -> AudioFolder.use(this, uri, this::bindTts));
+        findViewById(R.id.rowAudioFolder).setOnClickListener(v -> showAudioFolderOptions());
 
         // Câmera e aparência
         rowToggles(R.id.rowMerge, switchMerge);
@@ -240,6 +245,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
     protected void onResume() {
         super.onResume();
         sync.addListener(this);
+        audio.refresh(this::bindTts);
         bind();
         if (sync.isRunning()) onSyncStart();
     }
@@ -632,6 +638,37 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         String voice = prefs.ttsVoiceName();
         voiceValue.setText(prefs.ttsVoiceId().isEmpty() ? "Nenhuma" : voice.isEmpty() ? "Escolhida" : voice);
         voiceValue.setTextColor(Ui.color(this, prefs.ttsVoiceId().isEmpty() ? R.color.muted : R.color.ink2));
+        boolean lost = !audio.inApp() && !audio.folderOk();
+        audioFolderValue.setText(lost ? audio.folderLabel() + " · sem acesso" : audio.folderLabel());
+        audioFolderValue.setTextColor(Ui.color(this, lost ? R.color.orange : audio.inApp() ? R.color.muted : R.color.ink2));
+    }
+
+    /** Pasta dos áudios: escolher uma pasta do celular, abrir a pasta ou voltar para dentro do app. */
+    private void showAudioFolderOptions() {
+        boolean inApp = audio.inApp();
+        java.util.List<String> items = new java.util.ArrayList<>();
+        items.add(inApp ? "Escolher uma pasta do celular" : "Escolher outra pasta");
+        if (!inApp) {
+            items.add("Abrir a pasta");
+            items.add("Guardar dentro do app");
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(inApp ? "Pasta dos áudios: dentro do app" : "Pasta dos áudios: " + audio.folderLabel())
+                .setItems(items.toArray(new String[0]), (d, which) -> {
+                    if (which == 0) pickFolder();
+                    else if (which == 1) AudioFolder.open(this);
+                    else AudioFolder.useInApp(this, this::bindTts);
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void pickFolder() {
+        try {
+            pickAudioFolder.launch(AudioFolder.startAt());
+        } catch (android.content.ActivityNotFoundException e) {
+            Ui.pill(this, "Este celular não tem o seletor de pastas", R.drawable.ic_folder);
+        }
     }
 
     /** Fim do "ligar o áudio": liga se tem chave e voz; se a pessoa desistiu no meio, o botão volta. */

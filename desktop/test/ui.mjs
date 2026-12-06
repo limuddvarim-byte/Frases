@@ -10,6 +10,7 @@ import path from "node:path";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { FAKE_KEY, NO_VOICES_KEY } from "./fake-eleven.mjs";
+import { audioFileName, isAudioFile } from "../main/tts.js";
 
 const require = createRequire(import.meta.url);
 let pw;
@@ -34,12 +35,15 @@ const FAKE_AI = {
 };
 
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), "rf-ui-"));
+// Pastas dos áudios: a padrão (no lugar da pasta Música) e a "escolhida" na janela de escolher pasta
+const AUDIO_DEFAULT = path.join(userData, "Música", "Rascunho de Frases");
+const AUDIO_PICKED = path.join(userData, "Meus áudios");
 // APP_BIN: testar o app já empacotado (ex.: dist/linux-unpacked/rascunho-de-frases)
 const app = await pw._electron.launch({
   executablePath: process.env.APP_BIN || electronPath,
   args: [...(process.env.APP_BIN ? [] : [ROOT]), "--no-sandbox", `--force-device-scale-factor=${SCALE}`],
   // RF_TEST_PLATFORM: a tela se comporta como no Windows (mostra "Iniciar com o Windows"); não mexe no sistema
-  env: { ...process.env, RF_USER_DATA: userData, RF_NO_UPDATES: "1", RF_FAKE_AI: JSON.stringify(FAKE_AI), RF_TEST_PLATFORM: "win32", RF_FAKE_TTS: "1", RF_NO_EXTERNAL: "1" },
+  env: { ...process.env, RF_USER_DATA: userData, RF_NO_UPDATES: "1", RF_FAKE_AI: JSON.stringify(FAKE_AI), RF_TEST_PLATFORM: "win32", RF_FAKE_TTS: "1", RF_NO_EXTERNAL: "1", RF_AUDIO_DEFAULT: AUDIO_DEFAULT, RF_PICK_FOLDER: AUDIO_PICKED },
 });
 const page = await app.firstWindow();
 const errors = [];
@@ -322,6 +326,41 @@ try {
     await page.waitForSelector(".card.speaking");
     await shot("escutando_audio");
     await page.waitForSelector(".card.speaking", { state: "detached", timeout: 5000 });
+    // Cada frase virou um mp3 com o texto no nome, na pasta padrão
+    const plains = (await state()).phrases.filter((p) => p.status === 0).map((p) => p.plain);
+    const names = plains.map((t) => audioFileName("lib-maya-na-conta", t)).sort();
+    assert.equal(names.length, 4);
+    assert.deepEqual(fs.readdirSync(AUDIO_DEFAULT).sort(), names);
+    assert.ok(names.every(isAudioFile));
+    // Trocar a pasta nas configurações: os áudios vão junto
+    await page.click('.icon-btn[aria-label^="Configurações"]');
+    const folderRow = page.locator('.s-row:has(b:text-is("Pasta dos áudios"))');
+    await folderRow.scrollIntoViewIfNeeded();
+    assert.equal(await folderRow.locator(".t span.path").innerText(), AUDIO_DEFAULT);
+    assert.equal(await folderRow.locator('button:has-text("Usar a padrão")').isVisible(), false);
+    await folderRow.locator('button:has-text("Trocar")').click();
+    await page.waitForSelector('.pill:has-text("4 áudios foram para lá")');
+    assert.equal(await folderRow.locator(".t span.path").innerText(), AUDIO_PICKED);
+    assert.deepEqual(fs.readdirSync(AUDIO_PICKED).sort(), names);
+    assert.deepEqual(fs.readdirSync(AUDIO_DEFAULT), []);
+    assert.equal((await state()).tts.folderDefault, false);
+    await shot("pasta_dos_audios");
+    await folderRow.locator('button:has-text("Abrir a pasta")').click();
+    await page.waitForTimeout(200);
+    assert.ok((await opened()).includes(AUDIO_PICKED), "abre a pasta no Explorador");
+    // Na pasta nova, os áudios continuam valendo (nada para baixar de novo)
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".tts-btn.done");
+    await page.click(".tts-btn");
+    await page.waitForSelector('.pill:has-text("Todas as frases já tinham áudio")');
+    // Voltar para a pasta padrão
+    await page.click('.icon-btn[aria-label^="Configurações"]');
+    await folderRow.scrollIntoViewIfNeeded();
+    await folderRow.locator('button:has-text("Usar a padrão")').click();
+    await page.waitForSelector('.pill:has-text("4 áudios foram para lá")');
+    assert.deepEqual(fs.readdirSync(AUDIO_DEFAULT).sort(), names);
+    assert.equal((await state()).settings.ttsAudioDir, "");
+    await page.keyboard.press("Escape");
     // Desligado nas configurações, o alto-falante some
     await page.evaluate(() => window.rf.setSettings({ ttsEnabled: false }));
     await page.click('.icon-btn[aria-label^="Configurações"]');

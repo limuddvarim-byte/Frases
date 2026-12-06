@@ -1,6 +1,7 @@
 // Áudio das frases com o ElevenLabs: lista as vozes da conta e da biblioteca, adiciona uma voz da
-// biblioteca à conta e gera o áudio (mp3) de cada frase. Os áudios ficam guardados numa pasta do
-// computador: cada frase gasta créditos do ElevenLabs só na primeira vez (com a mesma voz e o mesmo texto).
+// biblioteca à conta e gera o áudio (mp3) de cada frase. Os áudios ficam numa pasta do computador
+// escolhida nas configurações, um arquivo por frase: cada frase gasta créditos do ElevenLabs só na
+// primeira vez (com a mesma voz e o mesmo texto).
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -12,9 +13,10 @@ export const FORMAT = "mp3_44100_128";
 const TIMEOUT_MS = 30000;
 
 export class TtsError extends Error {
-  constructor(message, { keyProblem = false, status = 0 } = {}) {
-    super(message);
+  constructor(message, { keyProblem = false, folderProblem = false, status = 0, cause } = {}) {
+    super(message, cause ? { cause } : undefined);
     this.keyProblem = keyProblem;
+    this.folderProblem = folderProblem;
     this.status = status;
   }
 }
@@ -225,25 +227,89 @@ export async function fetchPreview(url, fetchImpl = fetch) {
   return buf;
 }
 
-/** Pasta com os áudios já gerados. */
+/** Caracteres que o Windows e o Android não aceitam em nomes de arquivo. */
+const BAD_NAME_CHARS = '\\/:*?"<>|';
+const NAME_MAX = 80;
+
+/**
+ * Nome do arquivo do áudio de uma frase: o próprio texto (sem os caracteres proibidos, até 80
+ * letras) e 8 letras do código da voz e do texto, por exemplo "Break a leg - 1a2b3c4d.mp3".
+ * Igual ao do celular (ElevenLabs.audioFileName).
+ */
+export function audioFileName(voiceId, text) {
+  let t = "";
+  for (const c of spokenText(text)) {
+    const code = c.charCodeAt(0);
+    t += code < 32 || code === 127 || BAD_NAME_CHARS.includes(c) ? " " : c;
+  }
+  t = spokenText(t);
+  if (t.length > NAME_MAX) {
+    t = t.slice(0, NAME_MAX);
+    const sp = t.lastIndexOf(" ");
+    if (sp >= NAME_MAX / 2) t = t.slice(0, sp);
+    const last = t.charCodeAt(t.length - 1);
+    if (last >= 0xd800 && last <= 0xdbff) t = t.slice(0, -1);
+  }
+  t = t.replace(/^[. ]+|[. ]+$/g, "");
+  return `${t || "frase"} - ${audioKey(voiceId, text).slice(0, 8)}.mp3`;
+}
+
+/** Um áudio feito pelo app (os outros arquivos da pasta nunca são mexidos). */
+export function isAudioFile(name) {
+  return / - [0-9a-f]{8}\.mp3$/.test(String(name));
+}
+
+/** Põe o arquivo em outro lugar: troca de nome ou, entre discos diferentes, copia e apaga. */
+function moveFile(from, to) {
+  try {
+    fs.renameSync(from, to);
+  } catch (e) {
+    if (e.code !== "EXDEV") throw e;
+    fs.copyFileSync(from, to);
+    fs.rmSync(from, { force: true });
+  }
+}
+
+/**
+ * Pasta com os áudios das frases, escolhida nas configurações. Cada frase é um mp3 com o texto no
+ * nome. Os áudios antigos (guardados dentro do app, com um código no nome) vão para a pasta na
+ * primeira vez que a frase for usada.
+ */
 export class AudioCache {
-  constructor(dir) {
-    this.dir = path.join(dir, "audio");
+  constructor(dir, legacyDir = null) {
+    this.dir = dir;
+    this.legacyDir = legacyDir;
   }
 
   file(voiceId, text) {
-    return path.join(this.dir, `${audioKey(voiceId, text)}.mp3`);
+    return path.join(this.dir, audioFileName(voiceId, text));
   }
 
   has(voiceId, text) {
     try {
-      return fs.statSync(this.file(voiceId, text)).size > 0;
+      if (fs.statSync(this.file(voiceId, text)).size > 0) return true;
+    } catch {
+      // ainda não tem
+    }
+    return this.adopt(voiceId, text);
+  }
+
+  /** Traz para a pasta o áudio que ficou guardado do jeito antigo. */
+  adopt(voiceId, text) {
+    if (!this.legacyDir) return false;
+    const old = path.join(this.legacyDir, `${audioKey(voiceId, text)}.mp3`);
+    try {
+      if (!(fs.statSync(old).size > 0)) return false;
+      fs.mkdirSync(this.dir, { recursive: true });
+      moveFile(old, this.file(voiceId, text));
+      return true;
     } catch {
       return false;
     }
   }
 
   read(voiceId, text) {
+    if (!this.has(voiceId, text)) return null;
     try {
       return fs.readFileSync(this.file(voiceId, text));
     } catch {
@@ -251,25 +317,62 @@ export class AudioCache {
     }
   }
 
-  write(voiceId, text, buf) {
-    fs.mkdirSync(this.dir, { recursive: true });
-    const f = this.file(voiceId, text);
-    fs.writeFileSync(f + ".tmp", buf);
-    fs.renameSync(f + ".tmp", f);
+  folderError(cause) {
+    return new TtsError(`Não deu para salvar o áudio na pasta “${this.dir}”. Escolha outra pasta em Configurações → Áudio das frases.`, { folderProblem: true, cause });
   }
 
-  /** Apaga os áudios que não servem mais (frases que saíram da lista, voz trocada). */
-  prune(keep) {
-    const names = new Set([...keep].map((k) => `${k}.mp3`));
-    let n = 0;
+  /** Confere a pasta antes de gerar um áudio (para não gastar créditos à toa). */
+  ensureDir() {
     try {
-      for (const f of fs.readdirSync(this.dir)) {
-        if (!f.endsWith(".mp3") || names.has(f)) continue;
-        fs.rmSync(path.join(this.dir, f), { force: true });
-        n++;
+      fs.mkdirSync(this.dir, { recursive: true });
+    } catch (e) {
+      throw this.folderError(e);
+    }
+  }
+
+  write(voiceId, text, buf) {
+    const f = this.file(voiceId, text);
+    try {
+      fs.mkdirSync(this.dir, { recursive: true });
+      fs.writeFileSync(f + ".tmp", buf);
+      fs.renameSync(f + ".tmp", f);
+    } catch (e) {
+      try {
+        fs.rmSync(f + ".tmp", { force: true });
+      } catch {
+        // não chegou a ser criado
       }
+      throw this.folderError(e);
+    }
+  }
+
+  /** Os áudios feitos pelo app que estão na pasta. */
+  list() {
+    try {
+      return fs.readdirSync(this.dir).filter(isAudioFile);
     } catch {
-      // pasta ainda não existe
+      return [];
+    }
+  }
+
+  /**
+   * Leva os áudios do app para outra pasta (quando ela muda nas configurações). Arquivos que já
+   * existem lá ficam como estão. Devolve quantos foram.
+   */
+  moveTo(dir) {
+    const to = path.resolve(dir);
+    if (to === path.resolve(this.dir)) return 0;
+    fs.mkdirSync(to, { recursive: true });
+    let n = 0;
+    for (const name of this.list()) {
+      const target = path.join(to, name);
+      try {
+        if (fs.existsSync(target)) continue;
+        moveFile(path.join(this.dir, name), target);
+        n++;
+      } catch {
+        // fica na pasta antiga
+      }
     }
     return n;
   }

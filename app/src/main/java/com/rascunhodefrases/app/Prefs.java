@@ -304,6 +304,36 @@ public final class Prefs {
         return ttsEnabled() && !ttsVoiceId().isEmpty() && hasElevenKey();
     }
 
+    /** Pasta do celular escolhida para os áudios (endereço do seletor de pastas); vazio = dentro do app. */
+    public String audioFolder() {
+        return s.getString("audio_folder", "");
+    }
+
+    /** Nome da pasta para mostrar, por exemplo "Music/Rascunho de Frases". */
+    public String audioFolderLabel() {
+        return s.getString("audio_folder_label", "");
+    }
+
+    public void setAudioFolder(String uri, String label) {
+        String u = uri == null ? "" : uri;
+        s.edit().putString("audio_folder", u).putString("audio_folder_label", u.isEmpty() || label == null ? "" : label)
+                .putBoolean("audio_folder_asked", true).apply();
+    }
+
+    /** Já perguntou onde guardar os áudios (uma vez só, no primeiro download)? */
+    public boolean audioFolderAsked() {
+        return s.getBoolean("audio_folder_asked", false);
+    }
+
+    public void setAudioFolderAsked() {
+        s.edit().putBoolean("audio_folder_asked", true).apply();
+    }
+
+    /** Para os testes: perguntar de novo. */
+    void forgetAudioFolderAsked() {
+        s.edit().putBoolean("audio_folder_asked", false).apply();
+    }
+
     // Câmera
     public boolean mergeLines() {
         return s.getBoolean("merge_lines", true);

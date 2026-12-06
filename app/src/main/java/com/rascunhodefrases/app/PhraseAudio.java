@@ -3,6 +3,7 @@ package com.rascunhodefrases.app;
 import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -10,17 +11,17 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Áudio das frases (ElevenLabs): gera, guarda e toca. Cada áudio fica num arquivo do app, com o nome
- * tirado da voz e do texto, então cada frase gasta créditos do ElevenLabs só na primeira vez.
- * Respostas sempre na thread principal.
+ * Áudio das frases (ElevenLabs): gera, guarda e toca. Cada frase vira um mp3 com o texto no nome, na
+ * pasta escolhida nas configurações (ou dentro do app, até escolher), então cada frase gasta
+ * créditos do ElevenLabs só na primeira vez. Respostas sempre na thread principal.
  */
 public final class PhraseAudio {
     public interface Done<T> {
@@ -43,13 +44,26 @@ public final class PhraseAudio {
     public interface BatchListener {
         void onProgress(int done, int total);
 
-        void onFinished(int made, int missing, boolean cancelled, String error, boolean keyProblem);
+        /** {@code folderProblem}: não deu para gravar na pasta dos áudios (escolher outra). */
+        void onFinished(int made, int missing, boolean cancelled, String error, boolean keyProblem, boolean folderProblem);
+
+        /** A lista de áudios da pasta mudou (releu a pasta ou trocou de pasta). */
+        default void onFilesChanged() {
+        }
     }
 
     private static PhraseAudio instance;
 
+    private final Context app;
     private final Prefs prefs;
-    private final File dir, cacheDir;
+    /** Dentro do app: a pasta até escolher outra, e onde ficavam os áudios antigos (com um código no nome). */
+    private final File inAppDir, cacheDir;
+    private volatile AudioStore store;
+    /** Os áudios que estão na pasta (lidos fora da thread principal, para o alto-falante saber se falta algum). */
+    private volatile Set<String> names = ConcurrentHashMap.newKeySet();
+    /** Gravados desde que a pasta começou a ser relida (para não sumirem da lista). */
+    private final Set<String> recent = ConcurrentHashMap.newKeySet();
+    private volatile boolean folderOk = true;
     /** Um para tocar e escolher voz, outro para baixar todas: ouvir não espera o download. */
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final ExecutorService batchWorker = Executors.newSingleThreadExecutor();
@@ -72,9 +86,28 @@ public final class PhraseAudio {
     }
 
     private PhraseAudio(Context c) {
+        app = c;
         prefs = Prefs.get(c);
-        dir = new File(c.getFilesDir(), "audio");
+        inAppDir = new File(c.getFilesDir(), "audio");
         cacheDir = c.getCacheDir();
+        store = storeFor(prefs.audioFolder());
+        refresh();
+    }
+
+    private AudioStore storeFor(String folder) {
+        if (folder != null && !folder.isEmpty()) {
+            try {
+                return new AudioStore.Tree(app, Uri.parse(folder));
+            } catch (IllegalArgumentException e) {
+                // endereço que não é de pasta: fica dentro do app
+            }
+        }
+        return new AudioStore.Files(inAppDir);
+    }
+
+    /** A pasta de dentro do app (para os testes). */
+    File inAppDir() {
+        return inAppDir;
     }
 
     /** Ligado nas configurações, com chave e voz. */
@@ -82,13 +115,115 @@ public final class PhraseAudio {
         return prefs.ttsOn();
     }
 
-    File file(String voiceId, String text) {
-        return new File(dir, ElevenLabs.audioKey(voiceId, text) + ".mp3");
+    /** Nome do arquivo do áudio da frase, com a voz de agora. */
+    public String fileName(String text) {
+        return ElevenLabs.audioFileName(prefs.ttsVoiceId(), text);
     }
 
     public boolean has(String text) {
-        String voice = prefs.ttsVoiceId();
-        return !voice.isEmpty() && file(voice, text).length() > 0;
+        return !prefs.ttsVoiceId().isEmpty() && names.contains(fileName(text));
+    }
+
+    /** Os áudios estão dentro do app (nenhuma pasta escolhida)? */
+    public boolean inApp() {
+        return store instanceof AudioStore.Files;
+    }
+
+    /** A pasta escolhida respondeu da última vez que foi lida? (pode ter sido apagada ou perdido o acesso) */
+    public boolean folderOk() {
+        return folderOk;
+    }
+
+    /** Nome da pasta para mostrar nas configurações. */
+    public String folderLabel() {
+        if (inApp()) return "Dentro do app";
+        String l = prefs.audioFolderLabel();
+        return l.isEmpty() ? "Pasta escolhida" : l;
+    }
+
+    /** Endereço da pasta escolhida (para abrir no app de arquivos), ou null dentro do app. */
+    public Uri folderUri() {
+        AudioStore s = store;
+        return s instanceof AudioStore.Tree ? ((AudioStore.Tree) s).tree : null;
+    }
+
+    private String folderError() {
+        return inApp() ? "Não deu para guardar o áudio neste celular. Veja se tem espaço livre."
+                : "Não deu para salvar o áudio na pasta “" + folderLabel() + "”. Escolha a pasta de novo em Configurações → Áudio das frases.";
+    }
+
+    /** Relê a pasta (dá para apagar ou copiar áudios por fora, no app de arquivos). */
+    public void refresh() {
+        refresh(null);
+    }
+
+    /** Relê a pasta; {@code after} roda na thread principal quando terminar. */
+    public void refresh(Runnable after) {
+        AudioStore s = store;
+        worker.execute(() -> {
+            recent.clear();
+            Set<String> found = ConcurrentHashMap.newKeySet();
+            boolean ok = true;
+            try {
+                found.addAll(s.list());
+            } catch (IOException | RuntimeException e) {
+                ok = false;
+            }
+            final boolean fOk = ok;
+            main.post(() -> {
+                if (store == s) {
+                    found.addAll(recent);
+                    names = found;
+                    folderOk = fOk;
+                    if (batchListener != null) batchListener.onFilesChanged();
+                }
+                if (after != null) after.run();
+            });
+        });
+    }
+
+    private void saved(String name) {
+        recent.add(name);
+        names.add(name);
+    }
+
+    /**
+     * Traz para a pasta o áudio guardado do jeito antigo (dentro do app, com um código no nome),
+     * sem gastar créditos de novo.
+     */
+    private boolean adoptOld(AudioStore s, String voice, String text, String name) throws IOException {
+        File old = new File(inAppDir, ElevenLabs.audioKey(voice, text) + ".mp3");
+        if (old.length() == 0) return false;
+        if (s instanceof AudioStore.Files && ((AudioStore.Files) s).dir.equals(inAppDir)) {
+            if (!old.renameTo(new File(inAppDir, name))) throw new IOException("não deu para renomear");
+        } else {
+            byte[] bytes;
+            try (java.io.InputStream in = new java.io.FileInputStream(old)) {
+                bytes = AudioStore.readAll(in);
+            }
+            s.write(name, bytes);
+            //noinspection ResultOfMethodCallIgnored
+            old.delete();
+        }
+        return true;
+    }
+
+    /** Garante o áudio da frase na pasta: já existe, vem do jeito antigo ou é gerado agora. */
+    private void ensure(AudioStore s, String key, String voice, String text, String name, Runnable beforeSpeak)
+            throws ElevenLabs.TtsException, IOException {
+        if (s.has(name) || adoptOld(s, voice, text, name)) {
+            saved(name);
+            return;
+        }
+        if (!s.ready()) throw new IOException("pasta indisponível");
+        if (beforeSpeak != null) beforeSpeak.run();
+        byte[] audio = ElevenLabs.speak(http, key, voice, text);
+        try {
+            s.write(name, audio);
+        } catch (RuntimeException e) {
+            throw new IOException(e);
+        }
+        saved(name);
     }
 
     /** Todas as frases já têm áudio (com a voz de agora)? */
@@ -155,24 +290,27 @@ public final class PhraseAudio {
         stop();
         String voice = prefs.ttsVoiceId();
         String key = prefs.elevenKey();
-        File f = file(voice, text);
+        String name = ElevenLabs.audioFileName(voice, text);
+        AudioStore s = store;
         int token = ++playToken;
-        if (f.length() > 0) {
-            playFile(f, tag, l, token);
+        if (names.contains(name) && s.has(name)) {
+            playStored(s, name, tag, l, token);
             return;
         }
-        l.onLoading();
         worker.execute(() -> {
             try {
-                byte[] audio = ElevenLabs.speak(http, key, voice, text);
-                write(f, audio);
+                ensure(s, key, voice, text, name, () -> main.post(() -> {
+                    if (token == playToken) l.onLoading();
+                }));
                 main.post(() -> {
-                    if (token == playToken) playFile(f, tag, l, token);
+                    if (token == playToken) playStored(s, name, tag, l, token);
+                    if (batchListener != null) batchListener.onFilesChanged();
                 });
             } catch (ElevenLabs.TtsException e) {
                 main.post(() -> l.onError(e.getMessage()));
             } catch (IOException e) {
-                main.post(() -> l.onError("Não deu para guardar o áudio neste celular."));
+                String msg = folderError();
+                main.post(() -> l.onError(msg));
             }
         });
     }
@@ -188,7 +326,7 @@ public final class PhraseAudio {
                 File f = new File(cacheDir, "previa-voz.mp3");
                 write(f, audio);
                 main.post(() -> {
-                    if (token == playToken) playFile(f, "preview:" + v.id, l, token);
+                    if (token == playToken) playWith(mp -> mp.setDataSource(f.getAbsolutePath()), "preview:" + v.id, l, token, null);
                 });
             } catch (ElevenLabs.TtsException e) {
                 main.post(() -> l.onError(e.getMessage()));
@@ -198,7 +336,16 @@ public final class PhraseAudio {
         });
     }
 
-    private void playFile(File f, Object tag, PlayListener l, int token) {
+    private interface Source {
+        void set(MediaPlayer mp) throws IOException;
+    }
+
+    private void playStored(AudioStore s, String name, Object tag, PlayListener l, int token) {
+        // Não tocou: o arquivo pode ter sido apagado por fora; relê a pasta para gerar de novo
+        playWith(mp -> s.setDataSource(app, mp, name), tag, l, token, this::refresh);
+    }
+
+    private void playWith(Source src, Object tag, PlayListener l, int token, Runnable onFail) {
         MediaPlayer mp = new MediaPlayer();
         player = mp;
         playing = l;
@@ -208,7 +355,7 @@ public final class PhraseAudio {
                     .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build());
-            mp.setDataSource(f.getAbsolutePath());
+            src.set(mp);
             mp.setOnPreparedListener(p -> {
                 if (player != p || token != playToken) return;
                 p.start();
@@ -220,6 +367,7 @@ public final class PhraseAudio {
             mp.setOnErrorListener((p, what, extra) -> {
                 if (player == p) {
                     release();
+                    if (onFail != null) onFail.run();
                     l.onError("Não deu para tocar o áudio.");
                 }
                 return true;
@@ -227,6 +375,7 @@ public final class PhraseAudio {
             mp.prepareAsync();
         } catch (IOException | RuntimeException e) {
             release();
+            if (onFail != null) onFail.run();
             l.onError("Não deu para tocar o áudio.");
         }
     }
@@ -282,19 +431,22 @@ public final class PhraseAudio {
         cancel = true;
     }
 
-    /** Gera o áudio de cada frase que ainda não tem, uma de cada vez, e apaga os que não servem mais. */
+    /**
+     * Gera o áudio de cada frase que ainda não tem, uma de cada vez. Nada é apagado: a pasta é sua
+     * (os áudios de frases aprendidas ou apagadas continuam lá).
+     */
     public void downloadAll(List<String> rawTexts) {
         if (batchRunning) return;
         String voice = prefs.ttsVoiceId();
         String key = prefs.elevenKey();
+        AudioStore s = store;
         Set<String> uniq = new LinkedHashSet<>();
         for (String t : rawTexts) {
-            String s = ElevenLabs.spokenText(t);
-            if (!s.isEmpty()) uniq.add(s);
+            String sp = ElevenLabs.spokenText(t);
+            if (!sp.isEmpty()) uniq.add(sp);
         }
-        List<String> texts = new ArrayList<>(uniq);
         List<String> missing = new ArrayList<>();
-        for (String t : texts) if (file(voice, t).length() == 0) missing.add(t);
+        for (String t : uniq) if (!names.contains(ElevenLabs.audioFileName(voice, t))) missing.add(t);
         batchRunning = true;
         cancel = false;
         batchDone = 0;
@@ -303,17 +455,18 @@ public final class PhraseAudio {
         batchWorker.execute(() -> {
             int made = 0;
             String error = null;
-            boolean keyProblem = false;
+            boolean keyProblem = false, folderProblem = false;
             for (String t : missing) {
                 if (cancel) break;
                 try {
-                    write(file(voice, t), ElevenLabs.speak(http, key, voice, t));
+                    ensure(s, key, voice, t, ElevenLabs.audioFileName(voice, t), null);
                 } catch (ElevenLabs.TtsException e) {
                     error = e.getMessage();
                     keyProblem = e.keyProblem;
                     break;
                 } catch (IOException e) {
-                    error = "Não deu para guardar o áudio neste celular.";
+                    error = folderError();
+                    folderProblem = true;
                     break;
                 }
                 made++;
@@ -323,29 +476,81 @@ public final class PhraseAudio {
                     if (batchListener != null) batchListener.onProgress(done, missing.size());
                 });
             }
-            if (!cancel && error == null) {
-                Set<String> keep = new HashSet<>();
-                for (String t : texts) keep.add(ElevenLabs.audioKey(voice, t) + ".mp3");
-                prune(keep);
-            }
             final int fMade = made;
             final String fError = error;
-            final boolean fKey = keyProblem;
+            final boolean fKey = keyProblem, fFolder = folderProblem;
             final boolean cancelled = cancel;
             main.post(() -> {
                 batchRunning = false;
-                if (batchListener != null) batchListener.onFinished(fMade, missing.size(), cancelled, fError, fKey);
+                if (batchListener != null) batchListener.onFinished(fMade, missing.size(), cancelled, fError, fKey, fFolder);
             });
         });
     }
 
-    private void prune(Set<String> keep) {
-        File[] files = dir.listFiles();
-        if (files == null) return;
-        for (File f : files) {
-            if (f.getName().endsWith(".mp3") && !keep.contains(f.getName())) //noinspection ResultOfMethodCallIgnored
-                f.delete();
+    // ---------- Pasta dos áudios ----------
+
+    /**
+     * Troca a pasta dos áudios ({@code folder} null = dentro do app) e leva para ela os áudios que já
+     * existem. Os que já estavam na pasta nova ficam como estão. Responde quantos foram.
+     */
+    public void setFolder(Uri folder, Done<Integer> cb) {
+        if (batchRunning) {
+            cb.done(null, "Espere terminar de baixar os áudios para trocar a pasta.", false);
+            return;
         }
+        AudioStore from = store;
+        AudioStore to;
+        try {
+            to = folder == null ? new AudioStore.Files(inAppDir) : new AudioStore.Tree(app, folder);
+        } catch (IllegalArgumentException e) {
+            cb.done(null, "Essa pasta não pode ser usada. Escolha outra.", false);
+            return;
+        }
+        worker.execute(() -> {
+            Set<String> there = ConcurrentHashMap.newKeySet();
+            try {
+                there.addAll(to.list());
+                // Confere se dá para gravar mesmo (algumas pastas só deixam ler)
+                if (to instanceof AudioStore.Tree) {
+                    String probe = ".rascunho-teste.tmp";
+                    to.write(probe, new byte[]{0});
+                    to.delete(probe);
+                }
+            } catch (IOException | RuntimeException e) {
+                main.post(() -> cb.done(null, "Não dá para salvar arquivos nessa pasta. Escolha outra.", false));
+                return;
+            }
+            int moved = 0;
+            if (!from.same(to)) {
+                Set<String> here;
+                try {
+                    here = from.list();
+                } catch (IOException | RuntimeException e) {
+                    here = new LinkedHashSet<>();
+                }
+                for (String n : here) {
+                    if (there.contains(n)) continue;
+                    try {
+                        to.write(n, from.read(n));
+                        from.delete(n);
+                        there.add(n);
+                        moved++;
+                    } catch (IOException | RuntimeException e) {
+                        // fica na pasta antiga
+                    }
+                }
+            }
+            String label = to instanceof AudioStore.Tree ? ((AudioStore.Tree) to).label() : "";
+            final int fMoved = moved;
+            main.post(() -> {
+                prefs.setAudioFolder(folder == null ? "" : folder.toString(), label);
+                store = to;
+                names = there;
+                folderOk = true;
+                if (batchListener != null) batchListener.onFilesChanged();
+                cb.done(fMoved, null, false);
+            });
+        });
     }
 
     private static void write(File f, byte[] bytes) throws IOException {

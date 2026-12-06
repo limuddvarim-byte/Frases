@@ -37,6 +37,9 @@ contextBridge.exposeInMainWorld("rf", {
   ttsAudio: call("tts:audio"),
   ttsAll: call("tts:all"),
   ttsCancel: call("tts:cancel"),
+  ttsChooseFolder: call("tts:chooseFolder"),
+  ttsDefaultFolder: call("tts:defaultFolder"),
+  ttsOpenFolder: call("tts:openFolder"),
   on(channel, fn) {
     const allowed = ["data", "sync", "send-text", "lock", "update", "tts"];
     if (!allowed.includes(channel)) return () => {};

@@ -39,6 +39,7 @@ let lastSyncTry = 0;
 let syncStatus = { state: "idle", message: "" };
 // Áudio das frases (ElevenLabs)
 let audioCache = null;
+let legacyAudioDir = null;
 let ttsFetch = fetch;
 let ttsBatch = null;
 
@@ -69,10 +70,57 @@ function publicState() {
     // RF_TEST_PLATFORM: só para os testes da tela mostrarem as opções do Windows
     platform: process.env.RF_TEST_PLATFORM || process.platform,
     hasApiKey: secure.hasApiKey(),
-    tts: { hasKey: secure.hasElevenKey() },
+    tts: { hasKey: secure.hasElevenKey(), ...audioFolderState() },
     lock: { enabled: secure.lockEnabled(), hasPin: secure.hasPin() },
     locked,
   };
+}
+
+// ---------- Pasta dos áudios das frases ----------
+
+/** A pasta padrão: "Rascunho de Frases" dentro da pasta Música. */
+function defaultAudioDir() {
+  // Só nos testes automáticos: uma pasta temporária no lugar da pasta Música
+  if (process.env.RF_AUDIO_DEFAULT) return path.resolve(process.env.RF_AUDIO_DEFAULT);
+  for (const where of ["music", "documents", "home"]) {
+    try {
+      return path.join(app.getPath(where), "Rascunho de Frases");
+    } catch {
+      // essa pasta não existe neste sistema
+    }
+  }
+  return path.join(app.getPath("userData"), "Áudios");
+}
+
+function audioDir() {
+  return store.settings.ttsAudioDir || defaultAudioDir();
+}
+
+function audioFolderState() {
+  return { folder: audioDir(), folderDefault: !store.settings.ttsAudioDir };
+}
+
+/** Troca a pasta dos áudios ("" = a padrão) e leva para ela os áudios que já existem. */
+function setAudioFolder(dir) {
+  if (ttsBatch) return { error: "Espere terminar de baixar os áudios para trocar a pasta." };
+  const target = dir || defaultAudioDir();
+  try {
+    fs.mkdirSync(target, { recursive: true });
+    const probe = path.join(target, `.rascunho-${process.pid}.tmp`);
+    fs.writeFileSync(probe, "");
+    fs.rmSync(probe, { force: true });
+  } catch {
+    return { error: "Não dá para salvar arquivos nessa pasta. Escolha outra." };
+  }
+  let moved = 0;
+  try {
+    moved = audioCache.moveTo(target);
+  } catch {
+    // os que não foram ficam na pasta antiga
+  }
+  store.setAudioDir(dir);
+  audioCache = new tts.AudioCache(audioDir(), legacyAudioDir);
+  return { ok: true, moved, ...audioFolderState() };
 }
 
 // ---------- Sincronização ----------
@@ -369,7 +417,7 @@ function handlers() {
   // ---------- Áudio das frases (ElevenLabs) ----------
 
   const settingsOut = () => ({ ...store.settings, window: undefined });
-  const fail = (e) => ({ error: e?.message || "Não deu para falar com o ElevenLabs agora.", keyProblem: !!e?.keyProblem });
+  const fail = (e) => ({ error: e?.message || "Não deu para falar com o ElevenLabs agora.", keyProblem: !!e?.keyProblem, folderProblem: !!e?.folderProblem });
 
   ipcMain.handle("tts:setKey", async (_e, rawKey) => {
     const key = tts.cleanKey(rawKey);
@@ -430,6 +478,7 @@ function handlers() {
     if (!voice) throw new tts.TtsError("Escolha uma voz nas configurações.");
     const cached = audioCache.read(voice, text);
     if (cached) return { bytes: cached, cached: true };
+    audioCache.ensureDir();
     const bytes = await tts.speak(secure.elevenKey(), voice, text, ttsFetch);
     audioCache.write(voice, text, bytes);
     return { bytes, cached: false };
@@ -457,7 +506,6 @@ function handlers() {
         made++;
         send("tts", { done: made, total: missing.length });
       }
-      if (!batch.cancel) audioCache.prune(texts.map((t) => tts.audioKey(voice, t)));
       return { made, total: texts.length, missing: missing.length, cancelled: batch.cancel };
     } catch (e) {
       return { made, total: texts.length, missing: missing.length, ...fail(e) };
@@ -469,6 +517,37 @@ function handlers() {
   ipcMain.handle("tts:cancel", () => {
     if (ttsBatch) ttsBatch.cancel = true;
     return true;
+  });
+  ipcMain.handle("tts:chooseFolder", async () => {
+    // RF_PICK_FOLDER: só nos testes automáticos, no lugar da janela de escolher pasta
+    let dir = process.env.RF_PICK_FOLDER;
+    if (!dir) {
+      const r = await dialog.showOpenDialog(win, {
+        title: "Pasta dos áudios das frases",
+        defaultPath: audioDir(),
+        buttonLabel: "Usar esta pasta",
+        properties: ["openDirectory", "createDirectory", "promptToCreate"],
+      });
+      if (r.canceled || !r.filePaths?.length) return { cancelled: true };
+      dir = r.filePaths[0];
+    }
+    dir = path.resolve(dir);
+    return setAudioFolder(dir === defaultAudioDir() ? "" : dir);
+  });
+  ipcMain.handle("tts:defaultFolder", () => setAudioFolder(""));
+  ipcMain.handle("tts:openFolder", async () => {
+    const dir = audioDir();
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+    } catch {
+      return { error: "Essa pasta não está disponível. Escolha outra." };
+    }
+    if (process.env.RF_NO_EXTERNAL) {
+      (globalThis.__rfOpened ||= []).push(dir);
+      return { ok: true };
+    }
+    const err = await shell.openPath(dir);
+    return err ? { error: "Não deu para abrir a pasta." } : { ok: true };
   });
 
   ipcMain.handle("pin:set", (_e, pin) => {
@@ -576,7 +655,9 @@ app.whenReady().then(async () => {
   store = new Store(dir);
   secure = new Secure(dir, safeStorage);
   locked = secure.lockEnabled();
-  audioCache = new tts.AudioCache(dir);
+  // Antes os áudios ficavam aqui, com um código no nome: vão para a pasta escolhida aos poucos
+  legacyAudioDir = path.join(dir, "audio");
+  audioCache = new tts.AudioCache(audioDir(), legacyAudioDir);
   // Só nos testes automáticos: um ElevenLabs de mentira, sem internet
   if (process.env.RF_FAKE_TTS) {
     try {

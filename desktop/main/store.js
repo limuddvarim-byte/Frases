@@ -27,6 +27,8 @@ const DEFAULT_SETTINGS = {
   ttsEnabled: false,
   ttsVoiceId: "",
   ttsVoiceName: "",
+  // Pasta onde ficam os áudios ("" = a padrão, na pasta Música)
+  ttsAudioDir: "",
   shortcut: "CommandOrControl+Alt+F",
   lockAfterMs: 0,
   lastUpdateCheck: 0,
@@ -143,7 +145,7 @@ export class Store {
       if (!(k in DEFAULT_SETTINGS) || INTERNAL.has(k)) continue;
       if (k === "dailyGoal") this.setSynced("goal", v);
       else if (k === "copyMode") s.copyMode = v === "rich" ? "rich" : "chat";
-      else if (k === "ttsVoiceId" || k === "ttsVoiceName") continue; // só por setVoice
+      else if (k === "ttsVoiceId" || k === "ttsVoiceName" || k === "ttsAudioDir") continue; // só por setVoice e setAudioDir
       else if (k === "ttsEnabled") s.ttsEnabled = !!v && !!s.ttsVoiceId;
       else s[k] = v;
     }
@@ -159,6 +161,13 @@ export class Store {
     if (!s.ttsVoiceId) s.ttsEnabled = false;
     this.changed("settings");
     return s;
+  }
+
+  /** Pasta dos áudios das frases ("" volta para a padrão). */
+  setAudioDir(dir) {
+    this.data.settings.ttsAudioDir = String(dir || "");
+    this.changed("settings");
+    return this.data.settings;
   }
 
   /** Muda uma configuração sincronizada e marca para enviar. */

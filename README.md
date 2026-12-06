@@ -42,7 +42,7 @@ A chave de assinatura está no repositório, mas criptografada (`signing/release
   - **Informações**: a data e a hora em que a frase foi adicionada.
 
   Com o app da IA instalado no celular, a frase vai direto para ele. Sem o app, abre o site (ChatGPT e Claude já abrem com o pedido escrito). O pedido também fica copiado: se o app ou o site não preencher sozinho (o Gemini não preenche), é só colar e enviar.
-- **Áudio das frases** (ElevenLabs): ligado em **Configurações → Áudio das frases**, aparece um alto-falante ao lado da contagem de frases. Tocar nele baixa o áudio de todas as frases da lista (tocar de novo enquanto baixa para). Para ouvir uma frase, segure-a e escolha **Escutar áudio**. A voz é escolhida nas configurações. Desligado, o alto-falante some.
+- **Áudio das frases** (ElevenLabs): ligado em **Configurações → Áudio das frases**, aparece um alto-falante ao lado da contagem de frases. Tocar nele baixa o áudio de todas as frases da lista (tocar de novo enquanto baixa para). Para ouvir uma frase, segure-a e escolha **Escutar áudio**. A voz é escolhida nas configurações. Cada frase vira um arquivo mp3 com o texto no nome, na pasta escolhida em **Configurações → Áudio das frases → Pasta dos áudios**. Desligado, o alto-falante some.
 - **Bloqueio** com PIN de 4 dígitos e, se quiser, biometria (Configurações → Segurança → Bloquear o app).
 - **Enviar frase p/ app**: em qualquer app, selecione um texto e escolha **Enviar frase p/ app** no menu de copiar e colar do Android (às vezes fica dentro dos três pontinhos ⋮). O app abre com a frase no editor, numa linha só. Funciona bem com a tela dividida: a frase cai direto no app ao lado.
 - **Tela dividida** com outros apps: ícone ao lado de Configurações na tela inicial. Em **Configurações → Tela dividida → App padrão (opcional)** dá para escolher um app que abre direto ao lado (ou segure o ícone da tela inicial); sem app padrão, o app pergunta qual abrir. Também funciona pelos apps recentes do Android (a partir do Android 12L o app abre o outro sozinho; antes disso, use os apps recentes).
@@ -110,7 +110,16 @@ O áudio usa as vozes do [ElevenLabs](https://elevenlabs.io), na sua conta.
    - **Biblioteca**: as vozes da comunidade em inglês, com busca (por exemplo, `calm`, `british`, `teacher`). Toque no ▶ para ouvir a prévia. Ao escolher, a voz entra na sua conta do ElevenLabs.
 3. Para trocar a voz depois: **Configurações → Áudio das frases → Voz**.
 
-Cada áudio fica guardado no aparelho, então cada frase gasta créditos do ElevenLabs só na primeira vez (o ElevenLabs cobra por caractere). Trocar de voz gera áudios novos. Quando você baixa o áudio de todas, os áudios de frases que saíram da lista são apagados. Os áudios não entram no backup do Android.
+### Pasta dos áudios
+
+Cada frase vira um arquivo mp3 com o próprio texto no nome, por exemplo `Break a leg - 1a2b3c4d.mp3` (as 8 letras no fim mudam com a voz e o texto). Dá para abrir, copiar e usar os áudios em outros apps (Anki, players de música, etc.).
+
+- **Computador:** a pasta padrão é **Música → Rascunho de Frases**. Em **Configurações → Áudio das frases → Pasta dos áudios**: **Abrir a pasta**, **Trocar…** (escolher outra) e **Usar a padrão**.
+- **Celular:** na primeira vez que você toca no alto-falante, o app pergunta onde guardar: **Escolher pasta** abre o seletor de pastas do Android (começa na pasta Music; dá para criar uma pasta nova, como `Rascunho de Frases`) e **Dentro do app** guarda sem aparecer no app de arquivos. Para mudar depois: **Configurações → Áudio das frases → Pasta dos áudios** (escolher outra pasta, abrir a pasta ou guardar dentro do app).
+
+Ao trocar de pasta, os áudios que já existem vão junto. O app só mexe nos arquivos que ele criou: outros arquivos da pasta ficam como estão, e nenhum áudio é apagado (nem os de frases aprendidas ou apagadas). Se você apagar um áudio, o app gera de novo quando precisar. Os áudios das versões anteriores (guardados dentro do app) vão para a pasta aos poucos, sem gastar créditos de novo.
+
+Cada frase gasta créditos do ElevenLabs só na primeira vez (o ElevenLabs cobra por caractere). Trocar de voz gera áudios novos (com outro final no nome). Os áudios dentro do app não entram no backup do Android. Se a pasta escolhida sumir ou ficar sem acesso, o app avisa antes de gastar créditos e pede para escolher a pasta de novo.
 
 > **Plano grátis do ElevenLabs:** as vozes da **Biblioteca** não funcionam pela API no plano grátis; use as vozes de **Suas vozes** ou um plano pago. Quando os créditos acabam, o app avisa e para de baixar.
 

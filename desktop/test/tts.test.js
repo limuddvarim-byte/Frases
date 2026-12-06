@@ -146,17 +146,73 @@ test("ElevenLabs: erros comuns em português", () => {
   assert.match(tts.errorFrom(500, "<html>").message, /problemas agora/);
 });
 
-test("áudios guardados: um arquivo por voz e texto; limpa os que não servem mais", () => {
-  const dir = tmp();
+// Os mesmos exemplos estão no teste do celular (AiAudioTest.audioFileNameLikeOnTheComputer)
+export const NAME_SAMPLES = [
+  ["Break a leg", "Break a leg - 1aaf21b3.mp3"],
+  ["  What's up?\n", "What's up - 048e863d.mp3"],
+  ['a/b: c*d? "e" <f>|g\\h', "a b c d e f g h - 99ad4634.mp3"],
+  ["...Hidden.  ", "Hidden - e74a6a7e.mp3"],
+  ["", "frase - ae52d1a5.mp3"],
+  ["This is a very long phrase that goes well beyond the eighty character limit for names", "This is a very long phrase that goes well beyond the eighty character limit for - 82134c6c.mp3"],
+];
+
+test("nome do arquivo do áudio: o texto da frase, sem os caracteres proibidos (igual ao do celular)", () => {
+  for (const [text, name] of NAME_SAMPLES) assert.equal(tts.audioFileName("voz-sarah", text), name, JSON.stringify(text));
+  assert.notEqual(tts.audioFileName("voz-george", "Break a leg"), tts.audioFileName("voz-sarah", "Break a leg"), "outra voz, outro arquivo");
+  assert.equal(tts.audioFileName("voz-sarah", "Break   a\tleg"), "Break a leg - 1aaf21b3.mp3", "espaços extras não mudam o áudio");
+  // Corta antes de um emoji partido ao meio
+  const cut = tts.audioFileName("v", "a".repeat(79) + "😀b");
+  assert.equal(cut.split(" - ")[0], "a".repeat(79));
+  assert.ok(tts.isAudioFile("Break a leg - 1aaf21b3.mp3"));
+  assert.ok(!tts.isAudioFile("minha música.mp3"));
+});
+
+test("áudios na pasta escolhida: um mp3 por frase, com o texto no nome; nada é apagado", () => {
+  const dir = path.join(tmp(), "Rascunho de Frases");
   const cache = new tts.AudioCache(dir);
   assert.equal(cache.has("v1", "Hello"), false);
   cache.write("v1", "Hello  world", Buffer.from("abc"));
+  assert.ok(fs.existsSync(path.join(dir, tts.audioFileName("v1", "Hello world"))));
+  assert.match(fs.readdirSync(dir).join(","), /^Hello world - [0-9a-f]{8}\.mp3$/);
   assert.equal(cache.has("v1", "Hello world"), true, "espaços extras não mudam o áudio");
   assert.equal(cache.has("v2", "Hello world"), false, "outra voz, outro áudio");
-  cache.write("v1", "Bye", Buffer.from("xyz"));
-  assert.equal(cache.prune([tts.audioKey("v1", "Hello world")]), 1);
-  assert.equal(cache.has("v1", "Bye"), false);
   assert.equal(cache.read("v1", "Hello world").toString(), "abc");
+  assert.equal(cache.prune, undefined, "a pasta é sua: o app não apaga áudios");
+});
+
+test("áudios guardados do jeito antigo vão para a pasta escolhida", () => {
+  const base = tmp();
+  const legacy = path.join(base, "audio");
+  fs.mkdirSync(legacy);
+  fs.writeFileSync(path.join(legacy, `${tts.audioKey("v1", "Old one")}.mp3`), "old");
+  const cache = new tts.AudioCache(path.join(base, "Música"), legacy);
+  assert.equal(cache.has("v1", "Old one"), true);
+  assert.equal(fs.readFileSync(path.join(base, "Música", tts.audioFileName("v1", "Old one")), "utf8"), "old");
+  assert.deepEqual(fs.readdirSync(legacy), []);
+});
+
+test("trocar a pasta leva os áudios do app e deixa os outros arquivos", () => {
+  const base = tmp();
+  const a = new tts.AudioCache(path.join(base, "a"));
+  a.write("v1", "One", Buffer.from("1"));
+  a.write("v1", "Two", Buffer.from("2"));
+  fs.writeFileSync(path.join(base, "a", "minha música.mp3"), "x");
+  fs.mkdirSync(path.join(base, "b"));
+  fs.writeFileSync(path.join(base, "b", tts.audioFileName("v1", "Two")), "já estava");
+  assert.equal(a.moveTo(path.join(base, "b")), 1);
+  const b = new tts.AudioCache(path.join(base, "b"));
+  assert.equal(b.read("v1", "One").toString(), "1");
+  assert.equal(b.read("v1", "Two").toString(), "já estava", "o que já estava lá fica como está");
+  assert.deepEqual(fs.readdirSync(path.join(base, "a")).sort(), [tts.audioFileName("v1", "Two"), "minha música.mp3"].sort());
+  assert.equal(b.moveTo(path.join(base, "b")), 0);
+});
+
+test("pasta que não dá para gravar: mensagem que manda escolher outra", () => {
+  const base = tmp();
+  fs.writeFileSync(path.join(base, "arquivo"), "não é pasta");
+  const cache = new tts.AudioCache(path.join(base, "arquivo", "dentro"));
+  assert.throws(() => cache.write("v1", "Hi", Buffer.from("x")), (e) => e.folderProblem && /Escolha outra pasta em Configurações → Áudio das frases/.test(e.message));
+  assert.throws(() => cache.ensureDir(), (e) => e.folderProblem);
 });
 
 test("prévia da voz: só endereços conhecidos", async () => {
@@ -190,4 +246,8 @@ test("áudio só liga com uma voz escolhida; a voz não muda por setSettings", (
   assert.equal(store.settings.ttsVoiceName, "Sarah");
   store.setVoice("", "");
   assert.equal(store.settings.ttsEnabled, false);
+  store.setSettings({ ttsAudioDir: "/tmp/outra" });
+  assert.equal(store.settings.ttsAudioDir, "", "a pasta só muda pelo botão Trocar");
+  store.setAudioDir("/tmp/minha");
+  assert.equal(store.settings.ttsAudioDir, "/tmp/minha");
 });

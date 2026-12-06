@@ -1042,7 +1042,11 @@ async function playPhrase(p, card) {
   const r = await rf.ttsAudio(p.plain);
   clearTimeout(slow);
   card?.classList.remove("loading-audio");
-  if (r?.error) return pill(r.error, "speaker");
+  if (r?.error) {
+    pill(r.error, "speaker");
+    if (r.folderProblem) openSettings("tts");
+    return;
+  }
   await playBytes(r.bytes, { card });
   if (!r.cached) scheduleTtsCheck();
 }
@@ -1092,7 +1096,7 @@ async function onTtsAll() {
   if (r?.busy) return;
   if (r?.error) {
     pill(r.made ? `${r.error} (${r.made} ${r.made === 1 ? "áudio baixado" : "áudios baixados"} antes)` : r.error, "speaker");
-    if (r.keyProblem) openSettings("tts");
+    if (r.keyProblem || r.folderProblem) openSettings("tts");
   } else if (r.cancelled) pill(`Parado: ${r.made} ${r.made === 1 ? "áudio baixado" : "áudios baixados"}`, "speaker");
   else if (!r.missing) pill("Todas as frases já tinham áudio", "speaker");
   else pill(`Áudio pronto em ${r.made} ${r.made === 1 ? "frase" : "frases"} · botão direito numa frase → Escutar áudio`, "speaker");
@@ -1749,10 +1753,43 @@ function openSettings(focusKey = null, openKey = false) {
       renderTtsRows();
     },
   });
+  // Pasta dos áudios: cada frase vira um mp3 com o texto no nome
+  const changeFolder = async (fn) => {
+    const r = await fn();
+    if (!r || r.cancelled) return;
+    if (r.error) return pill(r.error, "folder");
+    S.tts = { ...S.tts, folder: r.folder, folderDefault: r.folderDefault };
+    renderTtsRows();
+    pill(r.moved ? `Pasta trocada · ${r.moved} ${r.moved === 1 ? "áudio foi" : "áudios foram"} para lá` : "Pasta dos áudios trocada", "folder");
+  };
+  const folderDefaultBtn = h("button", { class: "btn secondary small", type: "button", text: "Usar a padrão", title: "Voltar para a pasta Música › Rascunho de Frases", onclick: () => changeFolder(rf.ttsDefaultFolder) });
+  const folderRow = row("folder", "gray", "Pasta dos áudios", "", null);
+  folderRow.classList.add("folder-row");
+  folderRow.sub.classList.add("path");
+  folderRow.querySelector(".t").append(
+    h(
+      "div",
+      { class: "row-btns" },
+      h("button", {
+        class: "btn secondary small",
+        type: "button",
+        text: "Abrir a pasta",
+        onclick: async () => {
+          const r = await rf.ttsOpenFolder();
+          if (r?.error) pill(r.error, "folder");
+        },
+      }),
+      h("button", { class: "btn secondary small", type: "button", text: "Trocar…", onclick: () => changeFolder(rf.ttsChooseFolder) }),
+      folderDefaultBtn,
+    ),
+  );
   const renderTtsRows = () => {
     ttsSw.input.checked = ttsOn();
     elKeyRow.sub.textContent = S.tts.hasKey ? "Configurada" : "Não configurada";
     voiceRow.sub.textContent = S.settings.ttsVoiceName || (S.settings.ttsVoiceId ? "Escolhida" : "Escolher uma voz");
+    folderRow.sub.textContent = S.tts.folder || "";
+    folderRow.sub.title = S.tts.folder || "";
+    folderDefaultBtn.hidden = !!S.tts.folderDefault;
     renderTts(true);
   };
   renderTtsRows();
@@ -1765,10 +1802,11 @@ function openSettings(focusKey = null, openKey = false) {
       row("speaker", "", "Ouvir as frases", "A pronúncia de cada frase, com uma voz do ElevenLabs", ttsSw),
       elKeyRow,
       voiceRow,
+      folderRow,
     ),
     h("p", {
       class: "s-note",
-      text: "Ligado, aparece um alto-falante ao lado da contagem de frases: ele baixa o áudio de todas de uma vez. Para ouvir uma frase, clique nela com o botão direito (ou segure o clique) e escolha “Escutar áudio”. Cada frase gasta créditos do ElevenLabs só na primeira vez: o áudio fica guardado neste computador.",
+      text: "Ligado, aparece um alto-falante ao lado da contagem de frases: ele baixa o áudio de todas de uma vez. Para ouvir uma frase, clique nela com o botão direito (ou segure o clique) e escolha “Escutar áudio”. Cada frase vira um arquivo mp3 com o texto no nome, na pasta dos áudios (dá para usar em outros programas). Cada frase gasta créditos do ElevenLabs só na primeira vez.",
     }),
   );
 

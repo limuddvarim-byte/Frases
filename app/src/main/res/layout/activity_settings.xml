@@ -712,6 +712,40 @@
                     app:tint="@color/faint" />
             </LinearLayout>
 
+            <View style="@style/Rascunho.SettingsDivider" />
+
+            <LinearLayout
+                android:id="@+id/rowAudioFolder"
+                style="@style/Rascunho.SettingsRow">
+
+                <TextView
+                    style="@style/Text.RowTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Pasta dos áudios" />
+
+                <TextView
+                    android:id="@+id/audioFolderValue"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:layout_weight="1"
+                    android:ellipsize="start"
+                    android:gravity="end"
+                    android:maxLines="1"
+                    android:text="Dentro do app"
+                    android:textColor="@color/muted"
+                    android:textSize="14sp" />
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginStart="4dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_chevron_right"
+                    app:tint="@color/faint" />
+            </LinearLayout>
+
             <TextView
                 android:id="@+id/ttsNote"
                 android:layout_width="match_parent"
@@ -720,7 +754,7 @@
                 android:paddingStart="16dp"
                 android:paddingEnd="16dp"
                 android:paddingBottom="14dp"
-                android:text="Ligado, aparece um alto-falante ao lado da contagem de frases: toque nele para baixar o áudio de todas. Para ouvir uma frase, segure-a e escolha Escutar áudio. Cada frase gasta créditos do ElevenLabs só na primeira vez."
+                android:text="Ligado, aparece um alto-falante ao lado da contagem de frases: toque nele para baixar o áudio de todas. Para ouvir uma frase, segure-a e escolha Escutar áudio. Cada frase vira um arquivo mp3 com o texto no nome, na pasta dos áudios: escolha uma pasta do celular para ver os arquivos e usar em outros apps. Cada frase gasta créditos do ElevenLabs só na primeira vez."
                 android:textColor="@color/muted"
                 android:textSize="12sp" />
 

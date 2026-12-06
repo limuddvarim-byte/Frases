@@ -109,6 +109,12 @@ public class ScreenshotTest {
         Prefs.get(ctx).setElevenKey(FakeEleven.KEY);
         Prefs.get(ctx).setTtsVoice("voz-sarah", "Sarah");
         Prefs.get(ctx).setTtsEnabled(true);
+        AiAudioTest.clearAudio(ctx);
+        Prefs.get(ctx).forgetAudioFolderAsked();
+        // Pastas do celular de mentira, para escolher a pasta dos áudios
+        File docs = java.nio.file.Files.createTempDirectory("pastas").toFile();
+        FakeDocs.install(docs);
+        android.net.Uri musicFolder = FakeDocs.tree("Music/Rascunho de Frases");
 
         try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
             sc.onActivity(a -> {
@@ -165,9 +171,16 @@ public class ScreenshotTest {
                     save(ShadowDialog.getLatestDialog().getWindow().getDecorView(), "5_informacoes");
                     ShadowDialog.getLatestDialog().dismiss();
                     idle();
-                    // Alto-falante: baixa o áudio de todas as frases
+                    // Alto-falante: na primeira vez pergunta onde guardar, depois baixa o áudio de todas as frases
                     a.findViewById(R.id.btnTts).performClick();
-                    AiAudioTest.waitFor(() -> !PhraseAudio.get(a).batchRunning());
+                    idle();
+                    Dialog where = ShadowDialog.getLatestDialog();
+                    save(where.getWindow().getDecorView(), "1c_onde_guardar");
+                    ((androidx.appcompat.app.AlertDialog) where).getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
+                    idle();
+                    Intent pickFolder = Shadows.shadowOf(a).getNextStartedActivityForResult().intent;
+                    Shadows.shadowOf(a).receiveResult(pickFolder, android.app.Activity.RESULT_OK, new Intent().setData(musicFolder));
+                    AiAudioTest.waitFor(() -> !PhraseAudio.get(a).inApp() && !PhraseAudio.get(a).batchRunning() && fake.count("/v1/text-to-speech/") > 0);
                     Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(400));
                     save(a.getWindow().getDecorView(), "1b_audio_pronto");
                 } catch (Exception e) {
@@ -232,6 +245,11 @@ public class ScreenshotTest {
                     idle();
                     save(sheet.getWindow().getDecorView(), "6h_biblioteca");
                     sheet.dismiss();
+                    idle();
+                    a.findViewById(R.id.rowAudioFolder).performClick();
+                    idle();
+                    save(ShadowDialog.getLatestDialog().getWindow().getDecorView(), "6i_pasta_dos_audios");
+                    ShadowDialog.getLatestDialog().dismiss();
                 } catch (Exception e) {
                     throw new RuntimeException(e);
                 }

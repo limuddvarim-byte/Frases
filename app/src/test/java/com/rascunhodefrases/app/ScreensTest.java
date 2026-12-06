@@ -1,9 +1,11 @@
 package com.rascunhodefrases.app;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import android.app.Activity;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
@@ -740,6 +742,7 @@ public class ScreensTest {
         PhraseAudio.get(ctx).http = fake;
         AiAudioTest.clearAudio(ctx);
         Prefs prefs = Prefs.get(ctx);
+        prefs.forgetAudioFolderAsked();
         org.robolectric.shadows.ShadowMediaPlayer.setMediaInfoProvider(ds -> new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(1500, 0));
         PhraseDb db = PhraseDb.get(ctx);
         for (Phrase p : db.active()) db.setStatus(p.id, Phrase.LEARNED, System.currentTimeMillis());
@@ -767,6 +770,14 @@ public class ScreensTest {
 
                     fake.delayMs = 150;
                     btn.performClick();
+                    idle();
+                    // Na primeira vez pergunta onde guardar: aqui, dentro do app
+                    AlertDialog where = (AlertDialog) ShadowDialog.getLatestDialog();
+                    assertTrue(where.isShowing());
+                    assertEquals("Onde guardar os áudios?", dialogTitle(where));
+                    assertFalse(PhraseAudio.get(a).batchRunning());
+                    where.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
+                    Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(10));
                     assertTrue(PhraseAudio.get(a).batchRunning());
                     assertEquals(View.VISIBLE, a.findViewById(R.id.ttsProgress).getVisibility());
                     AiAudioTest.waitFor(() -> !PhraseAudio.get(a).batchRunning());
@@ -804,6 +815,80 @@ public class ScreensTest {
         } finally {
             prefs.setElevenKey(null);
             prefs.setTtsVoice("", "");
+        }
+    }
+
+    private static String dialogTitle(AlertDialog d) {
+        TextView t = d.findViewById(androidx.appcompat.R.id.alertTitle);
+        return t == null ? "" : t.getText().toString();
+    }
+
+    /** Primeiro download: escolhe uma pasta do celular e os áudios vão para lá, com o texto no nome. */
+    @Test
+    public void firstDownloadAsksWhereAndUsesTheChosenFolder() throws Exception {
+        AiAudioTest.useTestKey();
+        FakeEleven fake = new FakeEleven();
+        PhraseAudio.get(ctx).http = fake;
+        AiAudioTest.clearAudio(ctx);
+        java.io.File tmp = java.nio.file.Files.createTempDirectory("pastas").toFile();
+        FakeDocs.install(tmp);
+        android.net.Uri tree = FakeDocs.tree("Music/Rascunho de Frases");
+        java.io.File folder = new java.io.File(tmp, "Music/Rascunho de Frases");
+        Prefs prefs = Prefs.get(ctx);
+        prefs.forgetAudioFolderAsked();
+        PhraseDb db = PhraseDb.get(ctx);
+        for (Phrase p : db.active()) db.setStatus(p.id, Phrase.LEARNED, System.currentTimeMillis());
+        db.insert(SpanCodec.encode("Break a leg"), "Break a leg", System.currentTimeMillis());
+        prefs.setElevenKey(FakeEleven.KEY);
+        prefs.setTtsVoice("voz-sarah", "Sarah");
+        prefs.setTtsEnabled(true);
+        try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+            sc.onActivity(a -> {
+                layoutList(a.findViewById(R.id.list));
+                a.findViewById(R.id.btnTts).performClick();
+                idle();
+                AlertDialog where = (AlertDialog) ShadowDialog.getLatestDialog();
+                assertEquals("Onde guardar os áudios?", dialogTitle(where));
+                where.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+                idle();
+                // Abre o seletor de pastas do Android, começando na pasta Música
+                Intent pick = Shadows.shadowOf(a).getNextStartedActivityForResult().intent;
+                assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE, pick.getAction());
+                assertEquals(AudioFolder.startAt(), pick.getParcelableExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI));
+                Shadows.shadowOf(a).receiveResult(pick, Activity.RESULT_OK, new Intent().setData(tree));
+                AiAudioTest.waitFor(() -> !PhraseAudio.get(a).inApp() && !PhraseAudio.get(a).batchRunning() && fake.count("/v1/text-to-speech/") == 1);
+                assertEquals(tree.toString(), prefs.audioFolder());
+                assertTrue(prefs.audioFolderAsked());
+                assertTrue(new java.io.File(folder, ElevenLabs.audioFileName("voz-sarah", "Break a leg")).length() > 0);
+                assertTrue(((android.widget.ImageButton) a.findViewById(R.id.btnTts)).getContentDescription().toString().startsWith("Todas as frases já têm áudio"));
+                // Da segunda vez não pergunta mais
+                a.findViewById(R.id.btnTts).performClick();
+                idle();
+                AiAudioTest.waitFor(() -> !PhraseAudio.get(a).batchRunning());
+                assertTrue("nenhuma pergunta nova", ShadowDialog.getLatestDialog() == where && !where.isShowing());
+            });
+            // Configurações: mostra a pasta e as opções
+            try (ActivityScenario<SettingsActivity> st = ActivityScenario.launch(SettingsActivity.class)) {
+                st.onActivity(s -> {
+                    idle();
+                    assertEquals("Rascunho de Frases", ((TextView) s.findViewById(R.id.audioFolderValue)).getText().toString());
+                    s.findViewById(R.id.rowAudioFolder).performClick();
+                    idle();
+                    AlertDialog d = (AlertDialog) ShadowDialog.getLatestDialog();
+                    assertEquals(3, d.getListView().getAdapter().getCount());
+                    assertEquals("Escolher outra pasta", d.getListView().getAdapter().getItem(0));
+                    assertEquals("Guardar dentro do app", d.getListView().getAdapter().getItem(2));
+                    Shadows.shadowOf(d.getListView()).performItemClick(2);
+                    AiAudioTest.waitFor(() -> PhraseAudio.get(s).inApp());
+                    idle();
+                    assertEquals("Dentro do app", ((TextView) s.findViewById(R.id.audioFolderValue)).getText().toString());
+                    assertTrue(PhraseAudio.get(s).has("Break a leg"));
+                });
+            }
+        } finally {
+            prefs.setElevenKey(null);
+            prefs.setTtsVoice("", "");
+            AiAudioTest.clearAudio(ctx);
         }
     }
 
