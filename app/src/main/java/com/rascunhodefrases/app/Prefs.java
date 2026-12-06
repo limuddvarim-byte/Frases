@@ -165,8 +165,10 @@ public final class Prefs {
     // O código fica no arquivo "secure", que não vai para backups. O andamento (seq) também:
     // assim um backup restaurado em outro celular sempre começa a sincronização do zero.
 
+    /** Endereço do servidor: o padrão do app, a não ser que a pessoa tenha colocado outro. */
     public String syncUrl() {
-        return s.getString("sync_url", "");
+        String url = s.getString("sync_url", "");
+        return url.isEmpty() ? SyncClient.DEFAULT_URL : url;
     }
 
     public String syncCode() {
@@ -177,12 +179,17 @@ public final class Prefs {
         return !syncUrl().isEmpty() && !syncCode().isEmpty();
     }
 
-    /** Guarda o servidor e o código. Devolve true se mudou (aí tudo precisa ir de novo). */
+    /**
+     * Guarda o servidor e o código. Endereço vazio = servidor padrão; código vazio = desligada.
+     * Devolve true se mudou (aí tudo precisa ir de novo).
+     */
     public boolean setSyncConfig(String url, String code) {
-        url = url == null ? "" : url;
+        url = url == null || url.isEmpty() ? SyncClient.DEFAULT_URL : url;
         code = code == null ? "" : code;
         boolean changed = !url.equals(syncUrl()) || !code.equals(syncCode());
-        s.edit().putString("sync_url", url).apply();
+        // O padrão não fica gravado: se um dia ele mudar numa versão nova, o app acompanha
+        if (url.equals(SyncClient.DEFAULT_URL)) s.edit().remove("sync_url").apply();
+        else s.edit().putString("sync_url", url).apply();
         SharedPreferences.Editor e = secure.edit().putString("sync_code", code);
         if (changed) e.putLong("sync_last_seq", 0).putLong("sync_last_at", 0).remove("sync_error");
         e.apply();

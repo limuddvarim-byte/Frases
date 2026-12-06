@@ -16,7 +16,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:lineSpacingMultiplier="1.2"
-        android:text="Coloque o endereço do seu servidor no Cloudflare e um código. No app do computador, use os mesmos dois: as frases, a meta e os contadores ficam iguais nos dois."
+        android:text="O servidor do app já vem preenchido. Gere um código aqui (ou cole o do computador) e use o mesmo código no app do computador: as frases, a meta e os contadores ficam iguais nos dois."
         android:textColor="@color/ink2"
         android:textSize="14sp" />
 
@@ -32,8 +32,13 @@
         app:boxCornerRadiusTopEnd="12dp"
         app:boxCornerRadiusTopStart="12dp"
         app:boxStrokeColor="@color/blue"
-        app:hintTextColor="@color/blue"
-        app:placeholderText="rascunho-sync.seu-nome.workers.dev">
+        app:endIconContentDescription="Usar o servidor padrão"
+        app:endIconDrawable="@drawable/ic_undo"
+        app:endIconMode="custom"
+        app:endIconTint="@color/blue"
+        app:helperText="Já vem com o servidor do app. Só troque se tiver outro; vazio volta ao padrão."
+        app:helperTextEnabled="true"
+        app:hintTextColor="@color/blue">
 
         <com.google.android.material.textfield.TextInputEditText
             android:id="@+id/syncUrlInput"

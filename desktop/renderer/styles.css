@@ -728,3 +728,8 @@ a { color: var(--blue); }
 /* As caixas do leitor mantêm a mesma espessura com qualquer zoom */
 .box { border-width: calc(2px * var(--inv, 1)); border-radius: calc(6px * var(--inv, 1)); }
 .stage:not(.empty) .drop-zone { display: none; }
+
+/* Link dentro de um texto (ex.: "Usar o padrão") */
+.link-btn{background:none;border:0;padding:0;font:inherit;color:var(--blue);font-weight:600;cursor:pointer;border-radius:4px}
+.link-btn:hover{text-decoration:underline}
+.link-btn:focus-visible{outline:2px solid var(--blue);outline-offset:2px}

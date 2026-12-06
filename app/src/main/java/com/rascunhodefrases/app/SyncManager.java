@@ -75,9 +75,10 @@ public final class SyncManager {
         request(0);
     }
 
+    /** Desliga apagando só o código; o endereço do servidor continua. */
     public void disable() {
         main.removeCallbacks(kick);
-        prefs.setSyncConfig("", "");
+        prefs.setSyncConfig(prefs.syncUrl(), "");
     }
 
     private void start() {

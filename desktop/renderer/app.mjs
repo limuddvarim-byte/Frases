@@ -1375,8 +1375,19 @@ function openSettings(focusKey = null, openKey = false) {
     h("p", { class: "s-note", text: "Zerar não apaga frases: os contadores só passam a contar de novo a partir de agora. Com a sincronização ligada, o celular também zera." }),
   );
 
-  // Sincronização
-  const urlIn = h("input", { class: "input", type: "url", placeholder: "https://rascunho-sync.seu-nome.workers.dev", spellcheck: "false", value: S.sync.url || "" });
+  // Sincronização (o endereço do servidor do app já vem preenchido)
+  const defaultUrl = S.sync.defaultUrl;
+  const urlIn = h("input", { class: "input", type: "url", placeholder: defaultUrl, spellcheck: "false", value: S.sync.url || defaultUrl });
+  const useDefault = h("button", { class: "link-btn", type: "button", text: "Usar o padrão" });
+  const urlNote = h("p", { class: "s-note", style: "margin:2px 0 0" }, "Já vem com o servidor do app. Só troque se tiver outro; vazio volta ao padrão. ", useDefault);
+  const syncDefaultBtn = () => (useDefault.hidden = urlIn.value.trim().replace(/\/+$/, "") === defaultUrl || !urlIn.value.trim());
+  useDefault.onclick = () => {
+    urlIn.value = defaultUrl;
+    syncDefaultBtn();
+    replay(urlIn, "pop-anim");
+  };
+  urlIn.addEventListener("input", syncDefaultBtn);
+  syncDefaultBtn();
   const codeIn = h("input", { class: "input mono", placeholder: "XXXX-XXXX-XXXX-XXXX-XXXX", spellcheck: "false", autocomplete: "off", value: S.sync.code || "" });
   const genBtn = h("button", { class: "btn secondary small", type: "button", text: "Gerar" });
   const copyCode = iconBtn("copy", "Copiar código", async () => {
@@ -1425,7 +1436,6 @@ function openSettings(focusKey = null, openKey = false) {
       ],
     });
     if (!v) return;
-    urlIn.value = "";
     codeIn.value = "";
     await rf.configureSync("", "");
     await reloadSyncState();
@@ -1436,7 +1446,7 @@ function openSettings(focusKey = null, openKey = false) {
     const st = S.sync.status?.state || "idle";
     nowBtn.hidden = !on;
     offBtn.hidden = !on;
-    let cls = "", iconName = "cloud_off", text = "Desligada. Preencha o endereço e o código e toque em “Salvar e sincronizar”.";
+    let cls = "", iconName = "cloud_off", text = "Desligada. Gere um código (ou cole o do celular) e toque em “Salvar e sincronizar”.";
     if (on) {
       if (st === "syncing") [cls, iconName, text] = ["busy", "refresh", "Sincronizando…"];
       else if (st === "error" || S.sync.lastError) [cls, iconName, text] = ["err", "cloud_off", S.sync.lastError || S.sync.status?.message || "Erro ao sincronizar"];
@@ -1452,8 +1462,8 @@ function openSettings(focusKey = null, openKey = false) {
     h(
       "div",
       { class: "s-card" },
-      row("cloud_sync", "", "Celular e computador juntos", "Frases, contadores e meta ficam iguais nos dois, pelo seu servidor no Cloudflare. Sem servidor, tudo continua funcionando só aqui.", null),
-      h("div", { class: "field" }, h("label", { text: "Endereço do servidor" }), urlIn),
+      row("cloud_sync", "", "Celular e computador juntos", "Frases, contadores e meta ficam iguais nos dois, pelo servidor no Cloudflare. Desligada, tudo continua funcionando só aqui.", null),
+      h("div", { class: "field" }, h("label", { text: "Endereço do servidor" }), urlIn, urlNote),
       h(
         "div",
         { class: "field" },
@@ -1461,7 +1471,7 @@ function openSettings(focusKey = null, openKey = false) {
         h("div", { class: "inline" }, codeIn, genBtn, copyCode),
         h("p", { class: "s-note", style: "margin:2px 0 0", text: "Use o mesmo código no celular. Quem tem o código vê as suas frases: guarde como uma senha." }),
       ),
-      h("div", { class: "sync-btns" }, saveSync, nowBtn, offBtn, h("span", { style: "flex:1" }), h("button", { class: "btn ghost small", type: "button", text: "Como criar o servidor", onclick: () => rf.openExternal("https://github.com/limuddvarim-byte/Frases#readme") })),
+      h("div", { class: "sync-btns" }, saveSync, nowBtn, offBtn, h("span", { style: "flex:1" }), h("button", { class: "btn ghost small", type: "button", text: "Ajuda", onclick: () => rf.openExternal("https://github.com/limuddvarim-byte/Frases#sincronizar-celular-e-computador-cloudflare") })),
       status,
     ),
   );

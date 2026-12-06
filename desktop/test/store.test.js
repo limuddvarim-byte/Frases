@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Store, LEARNED } from "../main/store.js";
-import { syncOnce, newCode, formatCode, codeOk, normalizeUrl } from "../main/sync.js";
+import { syncOnce, newCode, formatCode, codeOk, normalizeUrl, DEFAULT_SYNC_URL } from "../main/sync.js";
 import { Secure } from "../main/secure.js";
 
 function tmp() {
@@ -152,6 +152,24 @@ test("erros do servidor viram mensagens claras", async () => {
   await assert.rejects(syncOnce(a, async () => new Response("<html>", { status: 200 })), { message: /não parece ser o servidor/ });
   await assert.rejects(syncOnce(a, async () => { throw new TypeError("offline"); }), { message: /Sem conexão/ });
   assert.ok(a.dirtyRecords().length > 0, "nada se perde: fica para a próxima");
+});
+
+test("o servidor do app já vem como padrão e dá para trocar", () => {
+  assert.equal(DEFAULT_SYNC_URL, "https://rascunho-sync.limuddvarim.workers.dev");
+  const dir = tmp();
+  const s = new Store(dir);
+  assert.equal(s.sync.url, DEFAULT_SYNC_URL);
+  assert.equal(s.sync.code, "", "desligada até ter um código");
+  s.setSyncConfig("", "ABCD-EFGH-JKMN-PQRS");
+  assert.equal(s.sync.url, DEFAULT_SYNC_URL, "vazio = padrão");
+  s.setSyncConfig("https://outro.workers.dev", "ABCD-EFGH-JKMN-PQRS");
+  s.flush();
+  assert.equal(new Store(dir).sync.url, "https://outro.workers.dev");
+  // Arquivo de uma versão anterior, com o endereço vazio
+  const data = JSON.parse(fs.readFileSync(path.join(dir, "frases.json"), "utf8"));
+  data.sync.url = "";
+  fs.writeFileSync(path.join(dir, "frases.json"), JSON.stringify(data));
+  assert.equal(new Store(dir).sync.url, DEFAULT_SYNC_URL);
 });
 
 test("código e endereço", () => {

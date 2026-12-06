@@ -178,7 +178,6 @@ public class ScreenshotTest {
                     a.findViewById(R.id.rowSync).performClick();
                     idle();
                     Dialog d = ShadowDialog.getLatestDialog();
-                    ((android.widget.TextView) d.findViewById(R.id.syncUrlInput)).setText("rascunho-sync.seu-nome.workers.dev");
                     d.findViewById(R.id.btnNewCode).performClick();
                     idle();
                     save(d.getWindow().getDecorView(), "6d_sincronizacao");

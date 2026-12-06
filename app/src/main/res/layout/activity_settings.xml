@@ -392,7 +392,7 @@
                 android:paddingStart="16dp"
                 android:paddingEnd="16dp"
                 android:paddingBottom="14dp"
-                android:text="Use o mesmo endereço e o mesmo código no app do computador. Com o app aberto, as frases vão e voltam sozinhas a cada minuto."
+                android:text="Use o mesmo código no app do computador. Com o app aberto, as frases vão e voltam sozinhas a cada minuto."
                 android:textColor="@color/muted"
                 android:textSize="12sp" />
 

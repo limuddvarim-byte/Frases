@@ -62,27 +62,25 @@ Para atualizar, é só instalar a versão nova por cima: as frases continuam. O 
 
 ## Sincronizar celular e computador (Cloudflare)
 
-As frases, a meta diária e o "zerar contagem" ficam iguais no celular e no computador. A chave da IA, o PIN e as outras configurações continuam separadas em cada aparelho. O servidor é seu, na sua conta do Cloudflare (o plano gratuito sobra para isso).
+As frases, a meta diária e o "zerar contagem" ficam iguais no celular e no computador. A chave da IA, o PIN e as outras configurações continuam separadas em cada aparelho.
 
-**1. Publicar o servidor (uma vez só)**
+O servidor do app, `https://rascunho-sync.limuddvarim.workers.dev`, **já vem preenchido** nos dois apps. Para ligar, só falta um código:
 
-1. Crie uma conta grátis em [dash.cloudflare.com](https://dash.cloudflare.com). Se for a primeira vez com Workers, abra **Workers & Pages** e escolha o seu subdomínio `….workers.dev`.
-2. Crie um token: clique no seu perfil (canto superior direito) → **My Profile → API Tokens → Create Token** → no modelo **Edit Cloudflare Workers**, clique em **Use template** → **Continue to summary → Create Token**. Copie o token.
-3. Copie o **Account ID**: na página inicial do painel, clique nos três pontinhos ao lado do nome da conta → **Copy account ID** (ele também aparece em **Workers & Pages**, na lateral direita).
-4. Aqui no GitHub: **Settings → Secrets and variables → Actions → New repository secret**. Crie dois segredos:
-   - `CLOUDFLARE_API_TOKEN` com o token;
-   - `CLOUDFLARE_ACCOUNT_ID` com o Account ID.
-5. Vá em **Actions → Publicar sincronização no Cloudflare → Run workflow**. Quando terminar, abra a execução: o resumo mostra o endereço do servidor, algo como `https://rascunho-sync.seu-nome.workers.dev`.
-
-**2. Ligar nos apps**
-
-1. No celular: **Configurações → Sincronização → Sincronizar com o computador**. Cole o endereço, toque em **Gerar código novo** e em **Salvar e sincronizar**.
+1. No celular: **Configurações → Sincronização → Sincronizar com o computador**, toque em **Gerar código novo** e em **Salvar e sincronizar**.
 2. Ainda no celular, toque em **Copiar código** e passe o código para o computador (digite ou mande para você mesmo de um jeito seguro).
-3. No computador: **Configurações → Sincronização**, cole o mesmo endereço e o mesmo código e clique em **Salvar e sincronizar**.
+3. No computador: **Configurações → Sincronização**, cole o código no campo **Código de sincronização** e clique em **Salvar e sincronizar**.
 
-Pronto: com o app aberto, os dois sincronizam logo depois de cada mudança e a cada minuto. Se o mesmo item mudar nos dois aparelhos, fica a mudança mais nova. Sem internet, nada se perde: vai na próxima vez.
+Também dá para fazer ao contrário: gerar o código no computador e colar no celular.
 
-> O código é a chave das suas frases: quem tiver o endereço e o código consegue ler e mudar as frases. Não mande para ninguém. Para trocar, gere um código novo num aparelho e coloque o mesmo no outro (as frases vão de novo para o espaço novo).
+Com o app aberto, os dois sincronizam logo depois de cada mudança e a cada minuto. Se o mesmo item mudar nos dois aparelhos, fica a mudança mais nova. Sem internet, nada se perde: vai na próxima vez.
+
+> O código é a chave das suas frases: quem tiver o código consegue ler e mudar as frases. Não mande para ninguém. Para trocar, gere um código novo num aparelho e coloque o mesmo no outro (as frases vão de novo para o espaço novo).
+
+### O servidor
+
+O código do servidor fica na pasta `cloudflare/` e roda na conta do Cloudflare do dono do repositório. O GitHub Actions (**Publicar sincronização no Cloudflare**) publica de novo sozinho sempre que algo muda nessa pasta, usando os segredos `CLOUDFLARE_API_TOKEN` e `CLOUDFLARE_ACCOUNT_ID` (**Settings → Secrets and variables → Actions**).
+
+**Usar outro servidor (opcional):** publique o mesmo código em outra conta do Cloudflare (token com o modelo **Edit Cloudflare Workers** e o Account ID nos dois segredos acima; depois **Actions → Publicar sincronização no Cloudflare → Run workflow**) e cole o endereço novo em **Endereço do servidor** nos dois apps. Para voltar ao servidor do app, apague o campo (vazio volta ao padrão) ou use **Usar o padrão**.
 
 ## Chave da IA
 

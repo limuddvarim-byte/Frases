@@ -203,6 +203,14 @@ try {
     assert.match(await text('.s-row:has-text("Hoje")'), /0 frases · 0 aprendidas/);
     assert.match(await text('.s-row:has-text("Todos os tempos")'), /5 frases · 1 aprendida/);
     await page.locator('.s-section h3:text-is("Sincronização")').scrollIntoViewIfNeeded();
+    // O servidor do app já vem preenchido; "Usar o padrão" só aparece depois de trocar
+    const url = page.locator('.s-section input[type="url"]');
+    assert.equal(await url.inputValue(), "https://rascunho-sync.limuddvarim.workers.dev");
+    assert.equal(await page.locator('.link-btn:has-text("Usar o padrão")').isVisible(), false);
+    await url.fill("https://outro.workers.dev");
+    assert.equal(await page.locator('.link-btn:has-text("Usar o padrão")').isVisible(), true);
+    await page.click('.link-btn:has-text("Usar o padrão")');
+    assert.equal(await url.inputValue(), "https://rascunho-sync.limuddvarim.workers.dev");
     await shot("configuracoes_sincronizacao");
     await page.keyboard.press("Escape");
     await page.waitForTimeout(500);

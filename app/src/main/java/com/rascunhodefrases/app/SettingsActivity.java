@@ -412,7 +412,35 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         TextInputEditText codeInput = v.findViewById(R.id.syncCodeInput);
         // Só o código fica em letra de máquina; o rótulo do campo continua na letra do app
         codeLayout.setTypeface(androidx.core.content.res.ResourcesCompat.getFont(this, R.font.inter));
+        String defaultHost = SyncClient.DEFAULT_URL.replaceFirst("^https://", "");
         urlInput.setText(prefs.syncUrl().replaceFirst("^https://", ""));
+        urlLayout.setPlaceholderText(defaultHost);
+        // "Usar o padrão" aparece só quando o endereço foi trocado
+        Runnable updateUrlHelp = () -> {
+            String now = urlInput.getText() == null ? "" : urlInput.getText().toString().trim();
+            boolean custom = !now.isEmpty() && !SyncClient.DEFAULT_URL.equals(SyncClient.normalizeUrl(now));
+            urlLayout.setEndIconVisible(custom);
+        };
+        urlLayout.setEndIconOnClickListener(b -> {
+            urlInput.setText(defaultHost);
+            urlInput.setSelection(urlInput.length());
+            Ui.pop(urlLayout);
+        });
+        urlInput.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int st, int c, int a) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int st, int b, int c) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                updateUrlHelp.run();
+            }
+        });
+        updateUrlHelp.run();
         codeInput.setText(prefs.syncCode());
         clearErrorOnType(urlInput, urlLayout);
         clearErrorOnType(codeInput, codeLayout);
@@ -444,7 +472,9 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         });
         AlertDialog d = b.create();
         d.setOnShowListener(x -> d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(btn -> {
-            String url = SyncClient.normalizeUrl(urlInput.getText() == null ? "" : urlInput.getText().toString());
+            String rawUrl = urlInput.getText() == null ? "" : urlInput.getText().toString().trim();
+            // Vazio = servidor padrão do app
+            String url = rawUrl.isEmpty() ? SyncClient.DEFAULT_URL : SyncClient.normalizeUrl(rawUrl);
             String code = codeInput.getText() == null ? "" : codeInput.getText().toString();
             if (url.isEmpty()) {
                 urlLayout.setError("Coloque o endereço do servidor (termina em .workers.dev)");

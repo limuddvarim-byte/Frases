@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { DEFAULT_SYNC_URL } from "./sync.js";
 
 export const ACTIVE = 0, LEARNED = 1, DELETED = 2;
 
@@ -35,7 +36,7 @@ const SYNCED = {
 };
 const INTERNAL = new Set(Object.keys(SYNCED).flatMap((id) => [`${id}Modified`, `${id}Dirty`, id === "goal" ? null : SYNCED[id].key]).filter(Boolean));
 
-const DEFAULT_SYNC = { url: "", code: "", lastSeq: 0, lastSyncAt: 0, lastError: "" };
+const DEFAULT_SYNC = { url: DEFAULT_SYNC_URL, code: "", lastSeq: 0, lastSyncAt: 0, lastError: "" };
 
 export class Store {
   constructor(dir, { now = () => Date.now() } = {}) {
@@ -175,10 +176,14 @@ export class Store {
   // ---------- Sincronização ----------
 
   get sync() {
+    // Endereço vazio (de uma versão anterior do app) vale como o servidor padrão
+    if (!this.data.sync.url) this.data.sync.url = DEFAULT_SYNC_URL;
     return this.data.sync;
   }
 
+  /** Endereço vazio = servidor padrão. Código vazio = sincronização desligada. */
   setSyncConfig(url, code) {
+    url = url || DEFAULT_SYNC_URL;
     const s = this.data.sync;
     const changed = s.url !== url || s.code !== code;
     s.url = url;

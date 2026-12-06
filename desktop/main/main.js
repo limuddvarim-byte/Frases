@@ -5,7 +5,7 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Store, ACTIVE, LEARNED, DELETED } from "./store.js";
 import { Secure } from "./secure.js";
-import { syncOnce, newCode, normalizeUrl, codeOk, formatCode, SyncError } from "./sync.js";
+import { syncOnce, newCode, normalizeUrl, codeOk, formatCode, SyncError, DEFAULT_SYNC_URL } from "./sync.js";
 import * as ai from "./ai.js";
 import * as ocr from "./ocr.js";
 import * as updates from "./updates.js";
@@ -57,7 +57,7 @@ function publicState() {
   return {
     phrases: store.phrases.map(({ dirty, ...p }) => p),
     settings: { ...s, window: undefined },
-    sync: { url: store.sync.url, code: store.sync.code, lastSyncAt: store.sync.lastSyncAt, lastError: store.sync.lastError, status: syncStatus },
+    sync: { url: store.sync.url, defaultUrl: DEFAULT_SYNC_URL, code: store.sync.code, lastSyncAt: store.sync.lastSyncAt, lastError: store.sync.lastError, status: syncStatus },
     draft: store.draft,
     version: app.getVersion(),
     platform: process.platform,
@@ -399,10 +399,12 @@ function handlers() {
 
   ipcMain.handle("sync:newCode", () => newCode());
   ipcMain.handle("sync:config", async (_e, rawUrl, rawCode) => {
-    const url = normalizeUrl(rawUrl);
+    // Endereço em branco = servidor padrão do app
+    const url = String(rawUrl || "").trim() ? normalizeUrl(rawUrl) : DEFAULT_SYNC_URL;
     const code = rawCode ? formatCode(rawCode) : "";
-    if (!url && !code) {
-      store.setSyncConfig("", "");
+    if (!String(rawUrl || "").trim() && !code) {
+      // Desligar: guarda o endereço que já estava e apaga só o código
+      store.setSyncConfig(store.sync.url, "");
       setSyncStatus("idle");
       return { ok: true, off: true };
     }

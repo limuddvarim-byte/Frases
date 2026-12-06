@@ -22,6 +22,8 @@ import java.util.Locale;
  * aparelhos. Em cada registro fica a versão mais nova ("modified" maior).
  */
 public final class SyncClient {
+    /** Servidor do app no Cloudflare. Vem preenchido; dá para trocar nas configurações. */
+    public static final String DEFAULT_URL = "https://rascunho-sync.limuddvarim.workers.dev";
     /** Sem 0/O, 1/I/L, para não confundir ao digitar. */
     private static final String ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
     private static final int BATCH = 200;

@@ -267,6 +267,25 @@ public class SyncTest {
     }
 
     @Test
+    public void appServerIsTheDefaultAndCanBeChanged() {
+        assertEquals("https://rascunho-sync.limuddvarim.workers.dev", SyncClient.DEFAULT_URL);
+        Prefs p = Prefs.forTest(ctx, "default");
+        assertEquals(SyncClient.DEFAULT_URL, p.syncUrl());
+        assertFalse("desligada até ter um código", p.syncOn());
+        p.setSyncConfig("", "AAAA-BBBB-CCCC-DDDD");
+        assertEquals("vazio = padrão", SyncClient.DEFAULT_URL, p.syncUrl());
+        assertTrue(p.syncOn());
+        p.setSyncConfig("https://outro.workers.dev", "AAAA-BBBB-CCCC-DDDD");
+        assertEquals("https://outro.workers.dev", p.syncUrl());
+        // Desligar apaga só o código: o endereço escolhido continua
+        p.setSyncConfig(p.syncUrl(), "");
+        assertFalse(p.syncOn());
+        assertEquals("https://outro.workers.dev", p.syncUrl());
+        p.setSyncConfig(SyncClient.DEFAULT_URL, "");
+        assertEquals(SyncClient.DEFAULT_URL, p.syncUrl());
+    }
+
+    @Test
     public void changingServerOrCodeSendsEverythingAgain() {
         Prefs p = Prefs.forTest(ctx, "g");
         assertTrue(p.setSyncConfig("https://x.workers.dev", "AAAA-BBBB-CCCC-DDDD"));

@@ -2,6 +2,9 @@
 // O mesmo protocolo do app Android: envia o que mudou aqui e recebe o que mudou nos outros aparelhos.
 import crypto from "node:crypto";
 
+/** Servidor do app no Cloudflare. Vem preenchido nos dois apps; dá para trocar nas configurações. */
+export const DEFAULT_SYNC_URL = "https://rascunho-sync.limuddvarim.workers.dev";
+
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // sem 0/O, 1/I/L, para não confundir ao digitar
 const BATCH = 200;
 

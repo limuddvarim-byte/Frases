@@ -769,11 +769,19 @@ public class ScreensTest {
                 assertEquals(allBefore, all.getText().toString());
                 assertEquals(Phrase.LEARNED, db.find(id).status);
 
-                // Ligar a sincronização: endereço sem https, código gerado na hora
+                // Ligar a sincronização: o servidor do app já vem preenchido, só falta o código
                 a.findViewById(R.id.rowSync).performClick();
                 idle();
                 AlertDialog dlg = (AlertDialog) ShadowDialog.getLatestDialog();
-                ((TextView) dlg.findViewById(R.id.syncUrlInput)).setText("Rascunho-Sync.teste.workers.dev/");
+                TextView urlField = dlg.findViewById(R.id.syncUrlInput);
+                com.google.android.material.textfield.TextInputLayout urlLayout = dlg.findViewById(R.id.syncUrlLayout);
+                assertEquals("rascunho-sync.limuddvarim.workers.dev", urlField.getText().toString());
+                assertTrue("sem botão de voltar ao padrão quando já é o padrão", !urlLayout.isEndIconVisible());
+                // Trocar e voltar ao padrão pelo botão do campo
+                urlField.setText("Outro-Servidor.workers.dev/");
+                assertTrue(urlLayout.isEndIconVisible());
+                urlLayout.findViewById(com.google.android.material.R.id.text_input_end_icon).performClick();
+                assertEquals("rascunho-sync.limuddvarim.workers.dev", urlField.getText().toString());
                 dlg.findViewById(R.id.btnNewCode).performClick();
                 String code = ((TextView) dlg.findViewById(R.id.syncCodeInput)).getText().toString();
                 assertTrue(SyncClient.codeOk(code));
@@ -789,10 +797,10 @@ public class ScreensTest {
                 }
                 idle();
                 assertTrue(prefs.syncOn());
-                assertEquals("https://rascunho-sync.teste.workers.dev", prefs.syncUrl());
+                assertEquals(SyncClient.DEFAULT_URL, prefs.syncUrl());
                 assertEquals(1, sent.size());
                 try {
-                    assertEquals("https://rascunho-sync.teste.workers.dev/v1/sync", sent.get(0).getString("url"));
+                    assertEquals("https://rascunho-sync.limuddvarim.workers.dev/v1/sync", sent.get(0).getString("url"));
                     assertEquals(code, sent.get(0).getString("code"));
                     String changes = sent.get(0).getJSONArray("changes").toString();
                     assertTrue("a frase daqui foi junto", changes.contains("hello there"));
