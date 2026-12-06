@@ -37,7 +37,8 @@ const userData = fs.mkdtempSync(path.join(os.tmpdir(), "rf-ui-"));
 const app = await pw._electron.launch({
   executablePath: process.env.APP_BIN || electronPath,
   args: [...(process.env.APP_BIN ? [] : [ROOT]), "--no-sandbox", `--force-device-scale-factor=${SCALE}`],
-  env: { ...process.env, RF_USER_DATA: userData, RF_NO_UPDATES: "1", RF_FAKE_AI: JSON.stringify(FAKE_AI) },
+  // RF_TEST_PLATFORM: a tela se comporta como no Windows (mostra "Iniciar com o Windows"); não mexe no sistema
+  env: { ...process.env, RF_USER_DATA: userData, RF_NO_UPDATES: "1", RF_FAKE_AI: JSON.stringify(FAKE_AI), RF_TEST_PLATFORM: "win32" },
 });
 const page = await app.firstWindow();
 const errors = [];
@@ -140,14 +141,21 @@ try {
     await shot("frase_copiada");
   });
 
-  await step("botão direito: copiar com formatação (Word, Docs)", async () => {
+  await step("botão direito: um só Copiar; com formatação (Word, Docs) pelas configurações", async () => {
     await page.click(".card .text", { button: "right" });
     await page.waitForSelector(".menu");
     await shot("menu_da_frase");
-    await page.click('.menu button:has-text("Copiar com formatação")');
+    assert.deepEqual(await page.locator(".menu button").allInnerTexts(), ["Copiar", "Informações", "Frase aprendida", "Apagar…"]);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".menu", { state: "detached" });
+    await page.evaluate(() => window.rf.setSettings({ copyMode: "rich" }));
+    await page.waitForTimeout(200);
+    await page.click(".card .text");
     await page.waitForSelector('.pill:has-text("com a formatação")');
     assert.equal(await clipboardText(), "I really mean it now");
     assert.match(await clipboardHtml(), /<strong>really<\/strong>/);
+    await page.evaluate(() => window.rf.setSettings({ copyMode: "chat" }));
+    await page.waitForTimeout(200);
   });
 
   await step("mais frases, e uma marcada como aprendida", async () => {
@@ -202,6 +210,14 @@ try {
     await page.waitForTimeout(400);
     assert.match(await text('.s-row:has-text("Hoje")'), /0 frases · 0 aprendidas/);
     assert.match(await text('.s-row:has-text("Todos os tempos")'), /5 frases · 1 aprendida/);
+    // Iniciar com o Windows: liga e fica guardado (o teste não mexe no sistema de verdade)
+    const startRow = page.locator('.s-row:has-text("Iniciar com o Windows")');
+    assert.match(await startRow.innerText(), /Abre minimizado quando você liga o computador, com o atalho Ctrl\+Alt\+F/);
+    await startRow.scrollIntoViewIfNeeded();
+    await shot("configuracoes_iniciar_com_windows");
+    await startRow.locator(".switch").click();
+    await page.waitForSelector('.pill:has-text("Vai abrir junto com o Windows")');
+    assert.equal((await page.evaluate(() => window.rf.state())).settings.startAtLogin, true);
     await page.locator('.s-section h3:text-is("Sincronização")').scrollIntoViewIfNeeded();
     // O servidor do app já vem preenchido; "Usar o padrão" só aparece depois de trocar
     const url = page.locator('.s-section input[type="url"]');

@@ -898,13 +898,9 @@ function makeCard(p) {
 }
 
 function phraseMenu(p, card, x, y) {
-  const chat = S.settings.copyMode !== "rich";
+  // Um "Copiar" só: o jeito de copiar (ChatGPT ou com formatação) fica em Configurações → Copiar frases
   openMenu(x, y, [
     { label: "Copiar", icon: "copy", action: () => copyPhrase(p, card) },
-    chat
-      ? { label: "Copiar com formatação (Word, Docs, e-mail)", icon: "palette", action: () => copyPhrase(p, card, "rich") }
-      : { label: "Copiar para o ChatGPT (**negrito**)", icon: "sparkle", action: () => copyPhrase(p, card, "chat") },
-    { label: "Copiar só o texto", icon: "paste", action: () => copyPhrase(p, card, "plain") },
     { label: "Informações", icon: "info", action: () => showInfo(p) },
     "sep",
     { label: "Frase aprendida", icon: "check", action: () => setStatus(p, LEARNED) },
@@ -951,12 +947,11 @@ function exitCard(el, reason) {
  * Copia a frase. "chat" (padrão): negrito como **palavra**, que o ChatGPT entende ao colar;
  * "rich": com a formatação para Word, Google Docs e e-mail; "plain": só o texto.
  */
-async function copyPhrase(p, card, mode = null) {
+async function copyPhrase(p, card) {
   const rt = RichText.decode(p.content);
-  mode = mode || (S.settings.copyMode === "rich" ? "rich" : "chat");
+  const mode = S.settings.copyMode === "rich" ? "rich" : "chat";
   let data;
-  if (mode === "plain") data = { text: rt.text };
-  else if (mode === "chat" && rt.hasEmphasis()) data = { text: rt.toMarkdown() };
+  if (mode === "chat" && rt.hasEmphasis()) data = { text: rt.toMarkdown() };
   else data = { text: rt.text, html: rt.toClipboardHTML() };
   await rf.copy(data);
   if (card && anim()) {
@@ -966,7 +961,6 @@ async function copyPhrase(p, card, mode = null) {
     setTimeout(() => card.classList.remove("flash"), 1200);
   }
   const msg = {
-    plain: "Frase copiada (só o texto)",
     chat: rt.hasEmphasis() ? "Frase copiada · negrito como **palavra** para o ChatGPT" : "Frase copiada",
     rich: "Frase copiada com a formatação",
   };
@@ -1567,7 +1561,7 @@ function openSettings(focusKey = null, openKey = false) {
     h("div", { class: "s-card" }, h("div", { class: "field" }, h("label", { text: "Ao clicar numa frase, copiar" }), copySeg)),
     h("p", {
       class: "s-note",
-      text: "Para ChatGPT e chats: o negrito vai como **palavra**, que o ChatGPT entende e mantém ao colar. Com formatação: para Word, Google Docs e e-mail. O botão direito na frase tem as duas opções.",
+      text: "Para ChatGPT e chats: o negrito vai como **palavra**, que o ChatGPT entende e mantém ao colar. Com formatação: para Word, Google Docs e e-mail. Vale para o clique na frase e para o "Copiar" do botão direito.",
     }),
   );
 
@@ -1614,6 +1608,25 @@ function openSettings(focusKey = null, openKey = false) {
     h(
       "div",
       { class: "s-card" },
+      S.platform === "win32" || S.platform === "darwin"
+        ? row(
+            "power",
+            "",
+            S.platform === "win32" ? "Iniciar com o Windows" : "Abrir ao ligar o Mac",
+            S.platform === "win32"
+              ? `Abre minimizado quando você liga o computador, com o atalho ${accLabel(S.settings.shortcut) || "de enviar frase"} já pronto`
+              : "Abre sozinho quando você entra no Mac",
+            toggle(
+              S.settings.startAtLogin,
+              async (v) => {
+                await setSettings({ startAtLogin: v });
+                const sys = S.platform === "win32" ? "o Windows" : "o Mac";
+                pill(v ? `Vai abrir junto com ${sys}` : `Não abre mais junto com ${sys}`, "power");
+              },
+              S.platform === "win32" ? "Iniciar com o Windows" : "Abrir ao ligar o Mac",
+            ),
+          )
+        : null,
       row("pin", "", "Ficar por cima das outras janelas", "Para escrever enquanto assiste a um vídeo", toggle(S.settings.alwaysOnTop, (v) => setSettings({ alwaysOnTop: v }), "Ficar por cima")),
       row("split", "", "Lado a lado", "Coloca a janela na metade direita da tela (ou volta ao tamanho anterior)", ic("chevron_right", 20), { onclick: () => onSplit() }),
     ),

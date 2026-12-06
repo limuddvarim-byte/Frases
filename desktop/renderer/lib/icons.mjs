@@ -1,5 +1,9 @@
 // Ícones convertidos dos desenhos do app Android (res/drawable), para os dois ficarem iguais.
 export const ICONS = {
+"power": {
+"vb": "0 0 24 24",
+"body": "<path d=\"M12,3v9\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M17.7,6.8a8,8 0 1,1 -11.4,0\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"
+},
 "back": {
 "vb": "0 0 24 24",
 "body": "<path d=\"M15,18l-6,-6l6,-6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"

@@ -54,11 +54,12 @@ Para atualizar, é só instalar a versão nova por cima: as frases continuam. O 
 
 **Diferenças do celular:**
 
-- **Copiar para o ChatGPT**: ao clicar numa frase com palavras em **negrito**, o app copia assim: `I **really** mean it`. O ChatGPT (e outros chats) mostra essas palavras em negrito. Para colar no Word, Google Docs ou e-mail com a formatação completa (cores, sublinhado), escolha **Configurações → Copiar frases → Com formatação**. O menu do botão direito numa frase tem as duas opções e "Copiar só o texto".
+- **Copiar para o ChatGPT**: ao clicar numa frase com palavras em **negrito**, o app copia assim: `I **really** mean it`. O ChatGPT (e outros chats) mostra essas palavras em negrito. Para colar no Word, Google Docs ou e-mail com a formatação completa (cores, sublinhado), escolha **Configurações → Copiar frases → Com formatação**. O "Copiar" do botão direito segue a mesma escolha.
 - **Enviar frase p/ app**: copie um texto em qualquer programa e aperte **Ctrl+Alt+F** (no Mac, **Cmd+Option+F**): o app aparece com a frase no editor. O atalho muda em Configurações.
 - **Leitor de texto (OCR)**: cole uma imagem (**Ctrl+V**), arraste um arquivo de imagem para a janela ou abra pelo botão da câmera. Também tem zoom e a lista em letra grande.
 - **Atalhos**: **Ctrl+Enter** salva, **Ctrl+B / I / U** formatam, **Ctrl+Z / Ctrl+Y** desfazem e refazem.
 - **Janela**: o botão de tela dividida põe o app na metade direita da tela; o alfinete deixa o app sempre por cima das outras janelas.
+- **Iniciar com o Windows**: em **Configurações → Janela**. O app abre minimizado quando você liga o computador, e o atalho **Ctrl+Alt+F** já fica funcionando. No Mac a opção se chama **Abrir ao ligar o Mac**.
 
 ## Sincronizar celular e computador (Cloudflare)
 

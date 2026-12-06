@@ -22,6 +22,7 @@ const DEFAULT_SETTINGS = {
   mergeLines: true,
   animations: true,
   alwaysOnTop: false,
+  startAtLogin: false,
   shortcut: "CommandOrControl+Alt+F",
   lockAfterMs: 0,
   lastUpdateCheck: 0,

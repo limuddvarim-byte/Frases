@@ -9,6 +9,7 @@ import { syncOnce, newCode, normalizeUrl, codeOk, formatCode, SyncError, DEFAULT
 import * as ai from "./ai.js";
 import * as ocr from "./ocr.js";
 import * as updates from "./updates.js";
+import { applyStartAtLogin, openedAtLogin } from "./startup.js";
 import { cleanSent } from "../renderer/lib/textjoin.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -60,7 +61,8 @@ function publicState() {
     sync: { url: store.sync.url, defaultUrl: DEFAULT_SYNC_URL, code: store.sync.code, lastSyncAt: store.sync.lastSyncAt, lastError: store.sync.lastError, status: syncStatus },
     draft: store.draft,
     version: app.getVersion(),
-    platform: process.platform,
+    // RF_TEST_PLATFORM: só para os testes da tela mostrarem as opções do Windows
+    platform: process.env.RF_TEST_PLATFORM || process.platform,
     hasApiKey: secure.hasApiKey(),
     lock: { enabled: secure.lockEnabled(), hasPin: secure.hasPin() },
     locked,
@@ -195,7 +197,17 @@ function createWindow() {
   if (saved?.maximized) win.maximize();
 
   win.once("ready-to-show", () => {
-    if (!process.env.RF_HIDDEN) win.show();
+    if (process.env.RF_HIDDEN) return;
+    if (openedAtLogin()) {
+      // Aberto pelo Windows ao ligar o computador: fica minimizado na barra de tarefas
+      win.minimize();
+      if (!win.isVisible()) {
+        win.showInactive();
+        win.minimize();
+      }
+    } else {
+      win.show();
+    }
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
     openExternal(url);
@@ -308,6 +320,7 @@ function handlers() {
     store.setSettings(patch);
     const s = store.settings;
     if (s.alwaysOnTop !== before.alwaysOnTop && win) win.setAlwaysOnTop(!!s.alwaysOnTop);
+    if (s.startAtLogin !== before.startAtLogin) applyStartAtLogin(app, s.startAtLogin);
     let shortcutOk = true;
     if (s.shortcut !== before.shortcut) shortcutOk = registerShortcut();
     if (s.dailyGoal !== before.dailyGoal) scheduleSync();
@@ -464,6 +477,8 @@ app.whenReady().then(() => {
   });
   createWindow();
   registerShortcut();
+  // Reaplica a cada abertura: depois de uma atualização, o Windows continua achando o app
+  if (store.settings.startAtLogin) applyStartAtLogin(app, true);
 
   powerMonitor.on("lock-screen", () => {
     hiddenAt = hiddenAt || Date.now();
