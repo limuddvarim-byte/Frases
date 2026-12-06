@@ -1,0 +1,25 @@
+{
+  "name": "rascunho-de-frases",
+  "productName": "Rascunho de Frases",
+  "version": "1.0.0",
+  "description": "Rascunho de Frases para computador: frases em inglês do dia, editor formatado, leitor de texto de imagens e correção com IA.",
+  "author": "Rascunho de Frases",
+  "private": true,
+  "type": "module",
+  "main": "main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "test:ui": "node test/ui.mjs",
+    "dist": "electron-builder --publish never"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.17.0",
+    "@tesseract.js-data/eng": "1.0.0",
+    "tesseract.js": "7.0.0"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
+  }
+}

@@ -1,0 +1,491 @@
+// Rascunho de Frases para computador: janela, dados, sincronização, IA, leitor de imagens e atalhos.
+import { app, BrowserWindow, Menu, ipcMain, protocol, dialog, clipboard, shell, globalShortcut, safeStorage, powerMonitor, nativeImage, screen } from "electron";
+import path from "node:path";
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+import { Store, ACTIVE, LEARNED, DELETED } from "./store.js";
+import { Secure } from "./secure.js";
+import { syncOnce, newCode, normalizeUrl, codeOk, formatCode, SyncError } from "./sync.js";
+import * as ai from "./ai.js";
+import * as ocr from "./ocr.js";
+import * as updates from "./updates.js";
+import { cleanSent } from "../renderer/lib/textjoin.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.join(HERE, "..");
+const RENDERER = path.join(ROOT, "renderer");
+const ICON = path.join(ROOT, "build", "icon.png");
+
+if (process.env.RF_USER_DATA) app.setPath("userData", process.env.RF_USER_DATA);
+app.setAppUserModelId("com.rascunhodefrases.desktop");
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } },
+]);
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+}
+
+let win = null;
+let store, secure;
+let locked = false;
+let hiddenAt = 0;
+let syncing = null;
+let syncTimer = null;
+let lastSyncTry = 0;
+let syncStatus = { state: "idle", message: "" };
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ttf": "font/ttf",
+  ".woff2": "font/woff2",
+  ".json": "application/json",
+};
+
+function send(channel, payload) {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+}
+
+function publicState() {
+  const s = store.settings;
+  return {
+    phrases: store.phrases.map(({ dirty, ...p }) => p),
+    settings: { ...s, window: undefined },
+    sync: { url: store.sync.url, code: store.sync.code, lastSyncAt: store.sync.lastSyncAt, lastError: store.sync.lastError, status: syncStatus },
+    draft: store.draft,
+    version: app.getVersion(),
+    platform: process.platform,
+    hasApiKey: secure.hasApiKey(),
+    lock: { enabled: secure.lockEnabled(), hasPin: secure.hasPin() },
+    locked,
+  };
+}
+
+// ---------- Sincronização ----------
+
+function setSyncStatus(state, message = "") {
+  syncStatus = { state, message, at: Date.now() };
+  send("sync", { status: syncStatus, lastSyncAt: store.sync.lastSyncAt, lastError: store.sync.lastError });
+}
+
+async function runSync(reason = "") {
+  if (!store.sync.url || !store.sync.code) return { skipped: true };
+  if (syncing) return syncing;
+  lastSyncTry = Date.now();
+  setSyncStatus("syncing");
+  syncing = (async () => {
+    try {
+      const r = await syncOnce(store, fetch);
+      setSyncStatus("ok", r.received ? `${r.received} ${r.received === 1 ? "mudança recebida" : "mudanças recebidas"}` : "");
+      return r;
+    } catch (e) {
+      const message = e instanceof SyncError ? e.message : "Não deu para sincronizar agora.";
+      store.setSyncState({ lastError: message });
+      setSyncStatus("error", message);
+      return { error: message, auth: !!e.auth };
+    } finally {
+      syncing = null;
+      // Mudanças feitas enquanto sincronizava vão na próxima
+      if (store.dirtyRecords().length && !store.sync.lastError) scheduleSync(1500);
+    }
+  })();
+  void reason;
+  return syncing;
+}
+
+function scheduleSync(ms = 2000) {
+  clearTimeout(syncTimer);
+  if (!store.sync.url || !store.sync.code) return;
+  syncTimer = setTimeout(() => runSync("agendada"), ms);
+}
+
+// ---------- Bloqueio ----------
+
+function lockNow() {
+  if (!secure.lockEnabled() || locked) return;
+  locked = true;
+  send("lock", true);
+}
+
+function maybeLockAfterAway() {
+  if (!hiddenAt || !secure.lockEnabled()) return;
+  const away = Date.now() - hiddenAt;
+  hiddenAt = 0;
+  if (away >= (store.settings.lockAfterMs || 0)) lockNow();
+}
+
+// ---------- Atalho "Enviar frase p/ app" ----------
+
+let registeredShortcut = null;
+
+function registerShortcut() {
+  if (registeredShortcut) {
+    globalShortcut.unregister(registeredShortcut);
+    registeredShortcut = null;
+  }
+  const acc = store.settings.shortcut;
+  if (!acc) return true;
+  try {
+    const ok = globalShortcut.register(acc, sendClipboardToEditor);
+    if (ok) registeredShortcut = acc;
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function sendClipboardToEditor() {
+  // No Linux, o texto só selecionado (sem copiar) já vale; nos outros, o que foi copiado
+  let text = "";
+  if (process.platform === "linux") text = clipboard.readText("selection");
+  if (!text.trim()) text = clipboard.readText();
+  text = cleanSent(text);
+  showWindow();
+  send("send-text", text);
+}
+
+function showWindow() {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+// ---------- Janela ----------
+
+function boundsOk(b) {
+  if (!b || !b.width || !b.height) return false;
+  return screen.getAllDisplays().some((d) => {
+    const a = d.workArea;
+    return b.x < a.x + a.width - 80 && b.x + b.width > a.x + 80 && b.y >= a.y - 20 && b.y < a.y + a.height - 80;
+  });
+}
+
+function createWindow() {
+  const saved = store.settings.window;
+  const opts = {
+    width: 1160,
+    height: 820,
+    minWidth: 380,
+    minHeight: 560,
+    title: "Rascunho de Frases",
+    backgroundColor: "#FFFFFF",
+    show: false,
+    autoHideMenuBar: true,
+    alwaysOnTop: !!store.settings.alwaysOnTop,
+    webPreferences: {
+      preload: path.join(ROOT, "preload.cjs"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      spellcheck: true,
+    },
+  };
+  if (fs.existsSync(ICON)) opts.icon = nativeImage.createFromPath(ICON);
+  if (boundsOk(saved)) Object.assign(opts, { x: saved.x, y: saved.y, width: saved.width, height: saved.height });
+  win = new BrowserWindow(opts);
+  win.setMenu(null);
+  win.webContents.session.setSpellCheckerLanguages(["en-US"]);
+  if (saved?.maximized) win.maximize();
+
+  win.once("ready-to-show", () => {
+    if (!process.env.RF_HIDDEN) win.show();
+  });
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    openExternal(url);
+    return { action: "deny" };
+  });
+  win.webContents.on("will-navigate", (e, url) => {
+    if (!url.startsWith("app://")) e.preventDefault();
+  });
+  win.webContents.on("context-menu", (_e, params) => contextMenu(params));
+
+  let boundsTimer = null;
+  const saveBounds = () => {
+    clearTimeout(boundsTimer);
+    boundsTimer = setTimeout(() => {
+      if (!win || win.isDestroyed() || win.isMinimized()) return;
+      const b = win.getNormalBounds();
+      store.data.settings.window = { ...b, maximized: win.isMaximized() };
+      store.scheduleSave();
+    }, 400);
+  };
+  win.on("resize", saveBounds);
+  win.on("move", saveBounds);
+  win.on("minimize", () => (hiddenAt = Date.now()));
+  win.on("hide", () => (hiddenAt = Date.now()));
+  win.on("restore", maybeLockAfterAway);
+  win.on("show", maybeLockAfterAway);
+  win.on("focus", () => {
+    maybeLockAfterAway();
+    if (Date.now() - lastSyncTry > 20000) runSync("foco");
+  });
+  win.on("closed", () => (win = null));
+
+  win.loadURL("app://local/index.html");
+}
+
+// "Lado a lado": metade direita da tela, para usar junto com outro programa (como a tela dividida do celular)
+let snapPrev = null;
+
+function snapWindow() {
+  if (!win) return false;
+  if (snapPrev) {
+    win.setBounds(snapPrev);
+    snapPrev = null;
+    return false;
+  }
+  const area = screen.getDisplayMatching(win.getBounds()).workArea;
+  if (win.isMaximized()) win.unmaximize();
+  if (win.isFullScreen()) win.setFullScreen(false);
+  snapPrev = win.getBounds();
+  const width = Math.max(420, Math.round(area.width / 2));
+  win.setBounds({ x: area.x + area.width - width, y: area.y, width, height: area.height });
+  return true;
+}
+
+// Menu do botão direito nas caixas de texto (com sugestões de ortografia em inglês)
+function contextMenu(params) {
+  const items = [];
+  if (params.misspelledWord && params.dictionarySuggestions?.length) {
+    for (const s of params.dictionarySuggestions.slice(0, 5)) items.push({ label: s, click: () => win?.webContents.replaceMisspelling(s) });
+    items.push({ type: "separator" });
+  }
+  if (params.isEditable) {
+    const f = params.editFlags || {};
+    items.push(
+      { label: "Recortar", role: "cut", enabled: !!f.canCut },
+      { label: "Copiar", role: "copy", enabled: !!f.canCopy },
+      { label: "Colar", role: "paste", enabled: !!f.canPaste },
+      { type: "separator" },
+      { label: "Selecionar tudo", role: "selectAll" },
+    );
+  } else if (params.selectionText?.trim()) {
+    items.push({ label: "Copiar", role: "copy" });
+  }
+  if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+}
+
+function openExternal(url) {
+  try {
+    const u = new URL(url);
+    const ok = ["github.com", "console.anthropic.com", "dash.cloudflare.com", "objects.githubusercontent.com"];
+    if (u.protocol === "https:" && ok.some((h) => u.hostname === h || u.hostname.endsWith("." + h))) shell.openExternal(u.toString());
+  } catch {
+    // endereço inválido
+  }
+}
+
+// ---------- IPC ----------
+
+function handlers() {
+  ipcMain.handle("state", () => publicState());
+
+  ipcMain.handle("phrase:add", (_e, content, plain) => {
+    const p = store.add(String(content), String(plain));
+    scheduleSync();
+    const { dirty, ...rest } = p;
+    return rest;
+  });
+
+  ipcMain.handle("phrase:status", (_e, id, status) => {
+    if (![ACTIVE, LEARNED, DELETED].includes(status)) return null;
+    const p = store.setStatus(String(id), status);
+    scheduleSync();
+    if (!p) return null;
+    const { dirty, ...rest } = p;
+    return rest;
+  });
+
+  ipcMain.handle("settings:set", (_e, patch) => {
+    const before = { ...store.settings };
+    store.setSettings(patch);
+    const s = store.settings;
+    if (s.alwaysOnTop !== before.alwaysOnTop && win) win.setAlwaysOnTop(!!s.alwaysOnTop);
+    let shortcutOk = true;
+    if (s.shortcut !== before.shortcut) shortcutOk = registerShortcut();
+    if (s.dailyGoal !== before.dailyGoal) scheduleSync();
+    return { settings: { ...s, window: undefined }, shortcutOk };
+  });
+
+  ipcMain.handle("draft:set", (_e, json) => store.setDraft(json ? String(json) : null));
+
+  ipcMain.handle("ai:hasKey", () => secure.hasApiKey());
+  ipcMain.handle("ai:setKey", (_e, key) => {
+    secure.setApiKey(key);
+    return secure.hasApiKey();
+  });
+  ipcMain.handle("ai:review", async (_e, phrase) => {
+    const key = secure.apiKey();
+    if (!key) return { error: "Coloque a chave da API nas configurações para usar a correção com IA.", keyProblem: true };
+    try {
+      // Só nos testes automáticos: resposta pronta, sem chamar a internet
+      if (process.env.RF_FAKE_AI) return JSON.parse(process.env.RF_FAKE_AI);
+      return await ai.review(key, String(phrase));
+    } catch (e) {
+      return { error: e.message || "Não deu para revisar agora.", keyProblem: !!e.keyProblem };
+    }
+  });
+
+  ipcMain.handle("pin:set", (_e, pin) => {
+    if (!/^\d{4}$/.test(String(pin))) return false;
+    secure.setPin(String(pin));
+    secure.setLockEnabled(true);
+    return true;
+  });
+  ipcMain.handle("pin:check", (_e, pin) => {
+    const r = secure.checkPin(String(pin));
+    if (r.ok) locked = false;
+    return r;
+  });
+  ipcMain.handle("pin:disable", () => {
+    secure.clearPin();
+    locked = false;
+    return true;
+  });
+
+  ipcMain.handle("ocr:read", async (_e, bytes) => {
+    try {
+      return { lines: await ocr.readLines(Buffer.from(bytes)) };
+    } catch {
+      return { error: "Não deu para ler o texto desta imagem." };
+    }
+  });
+  ipcMain.handle("ocr:open", async () => {
+    const r = await dialog.showOpenDialog(win, {
+      title: "Escolher imagem com texto",
+      properties: ["openFile"],
+      filters: [{ name: "Imagens", extensions: ["png", "jpg", "jpeg", "webp", "bmp", "gif"] }],
+    });
+    if (r.canceled || !r.filePaths[0]) return null;
+    const file = r.filePaths[0];
+    const stat = fs.statSync(file);
+    if (stat.size > 40 * 1024 * 1024) return { error: "Imagem grande demais (máximo 40 MB)." };
+    return { bytes: fs.readFileSync(file), name: path.basename(file) };
+  });
+  ipcMain.handle("clipboard:image", () => {
+    const img = clipboard.readImage();
+    if (img.isEmpty()) return null;
+    return { bytes: img.toPNG(), name: "imagem colada" };
+  });
+  ipcMain.handle("clipboard:write", (_e, data) => {
+    // Copia com a formatação (para colar em editores) e como texto simples
+    if (data && typeof data === "object") {
+      const out = { text: String(data.text ?? "") };
+      if (data.html) out.html = String(data.html);
+      clipboard.write(out);
+    } else clipboard.writeText(String(data ?? ""));
+    return true;
+  });
+
+  ipcMain.handle("sync:newCode", () => newCode());
+  ipcMain.handle("sync:config", async (_e, rawUrl, rawCode) => {
+    const url = normalizeUrl(rawUrl);
+    const code = rawCode ? formatCode(rawCode) : "";
+    if (!url && !code) {
+      store.setSyncConfig("", "");
+      setSyncStatus("idle");
+      return { ok: true, off: true };
+    }
+    if (!url) return { ok: false, error: "Endereço do servidor inválido." };
+    if (!codeOk(code)) return { ok: false, error: "O código precisa ter pelo menos 16 letras ou números." };
+    store.setSyncConfig(url, code);
+    const r = await runSync("configuração");
+    return r.error ? { ok: false, error: r.error, saved: true } : { ok: true, ...r };
+  });
+  ipcMain.handle("sync:now", () => runSync("manual"));
+
+  ipcMain.handle("update:check", async () => {
+    try {
+      const r = await updates.check(app.getVersion());
+      store.data.settings.lastUpdateCheck = Date.now();
+      store.scheduleSave();
+      return r;
+    } catch {
+      return { error: "Não deu para procurar atualizações agora." };
+    }
+  });
+  ipcMain.handle("open:external", (_e, url) => openExternal(String(url)));
+  ipcMain.handle("window:focus", () => showWindow());
+  ipcMain.handle("window:snap", () => snapWindow());
+  ipcMain.handle("lock:now", () => {
+    lockNow();
+    return locked;
+  });
+}
+
+// ---------- Início ----------
+
+app.on("second-instance", () => showWindow());
+
+app.whenReady().then(() => {
+  const dir = app.getPath("userData");
+  store = new Store(dir);
+  secure = new Secure(dir, safeStorage);
+  locked = secure.lockEnabled();
+
+  protocol.handle("app", async (req) => {
+    const url = new URL(req.url);
+    const rel = decodeURIComponent(url.pathname).replace(/^\/+/, "") || "index.html";
+    const file = path.normalize(path.join(RENDERER, rel));
+    if (!file.startsWith(RENDERER + path.sep)) return new Response("não encontrado", { status: 404 });
+    try {
+      const body = await fs.promises.readFile(file);
+      return new Response(body, { headers: { "content-type": MIME[path.extname(file)] || "application/octet-stream" } });
+    } catch {
+      return new Response("não encontrado", { status: 404 });
+    }
+  });
+
+  handlers();
+  store.onChange((what) => {
+    if (what === "phrases" || what === "settings") send("data", { phrases: store.phrases.map(({ dirty, ...p }) => p), settings: { ...store.settings, window: undefined } });
+  });
+  createWindow();
+  registerShortcut();
+
+  powerMonitor.on("lock-screen", () => {
+    hiddenAt = hiddenAt || Date.now();
+    if ((store.settings.lockAfterMs || 0) === 0) lockNow();
+  });
+  powerMonitor.on("suspend", () => (hiddenAt = hiddenAt || Date.now()));
+  powerMonitor.on("resume", () => runSync("retorno"));
+
+  setTimeout(() => runSync("início"), 1500);
+  setInterval(() => {
+    if (win && !win.isMinimized()) runSync("periódica");
+  }, 60_000);
+  setTimeout(() => ocr.warmUp(), 4000);
+
+  // Procura versão nova uma vez por dia
+  setTimeout(async () => {
+    if (process.env.RF_NO_UPDATES) return;
+    if (Date.now() - (store.settings.lastUpdateCheck || 0) < 20 * 3600_000) return;
+    try {
+      const r = await updates.check(app.getVersion());
+      store.data.settings.lastUpdateCheck = Date.now();
+      store.scheduleSave();
+      if (r.available) send("update", r);
+    } catch {
+      // sem internet: tenta amanhã
+    }
+  }, 8000);
+});
+
+app.on("window-all-closed", () => app.quit());
+
+app.on("will-quit", () => {
+  globalShortcut.unregisterAll();
+  try {
+    store?.flush();
+  } catch {
+    // nada a fazer
+  }
+  ocr.shutdown();
+});

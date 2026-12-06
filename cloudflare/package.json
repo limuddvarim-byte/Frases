@@ -1,0 +1,16 @@
+{
+  "name": "rascunho-sync",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Servidor de sincronização do Rascunho de Frases (Cloudflare Worker + Durable Object)",
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "miniflare": "4.20260730.0",
+    "wrangler": "4.171.0"
+  }
+}

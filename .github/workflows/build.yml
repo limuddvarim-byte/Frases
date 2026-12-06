@@ -5,6 +5,10 @@ on:
     branches: ["**"]
     paths-ignore:
       - "**.md"
+      - "desktop/**"
+      - "cloudflare/**"
+      - ".github/workflows/desktop.yml"
+      - ".github/workflows/cloudflare.yml"
   workflow_dispatch:
 
 permissions:

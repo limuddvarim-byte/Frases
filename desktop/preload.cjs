@@ -1,0 +1,37 @@
+// Ponte segura entre a janela e o resto do app: a janela só consegue chamar estas funções.
+const { contextBridge, ipcRenderer } = require("electron");
+
+const call = (ch) => (...args) => ipcRenderer.invoke(ch, ...args);
+
+contextBridge.exposeInMainWorld("rf", {
+  state: call("state"),
+  addPhrase: call("phrase:add"),
+  setStatus: call("phrase:status"),
+  setSettings: call("settings:set"),
+  setDraft: call("draft:set"),
+  hasApiKey: call("ai:hasKey"),
+  setApiKey: call("ai:setKey"),
+  review: call("ai:review"),
+  setPin: call("pin:set"),
+  checkPin: call("pin:check"),
+  disablePin: call("pin:disable"),
+  ocrRead: call("ocr:read"),
+  ocrOpen: call("ocr:open"),
+  clipboardImage: call("clipboard:image"),
+  copy: call("clipboard:write"),
+  newSyncCode: call("sync:newCode"),
+  configureSync: call("sync:config"),
+  syncNow: call("sync:now"),
+  checkUpdate: call("update:check"),
+  openExternal: call("open:external"),
+  focusWindow: call("window:focus"),
+  snapWindow: call("window:snap"),
+  lockNow: call("lock:now"),
+  on(channel, fn) {
+    const allowed = ["data", "sync", "send-text", "lock", "update"];
+    if (!allowed.includes(channel)) return () => {};
+    const h = (_e, payload) => fn(payload);
+    ipcRenderer.on(channel, h);
+    return () => ipcRenderer.removeListener(channel, h);
+  },
+});

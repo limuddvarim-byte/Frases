@@ -1,0 +1,18 @@
+# Servidor de sincronização do Rascunho de Frases.
+# Publicado pelo GitHub Actions (workflow "Publicar sincronização no Cloudflare"), ou com `npx wrangler deploy`.
+name = "rascunho-sync"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "SPACES"
+class_name = "SyncSpace"
+
+# Durable Object com banco SQLite: funciona no plano gratuito do Cloudflare
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SyncSpace"]
+
+[observability]
+enabled = true

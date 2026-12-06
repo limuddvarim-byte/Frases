@@ -1,0 +1,2364 @@
+// Tela do Rascunho de Frases no computador: contadores, editor, lista, revisão com IA,
+// leitor de texto de imagens, configurações (com a sincronização) e bloqueio por PIN.
+import {
+  RichText, TEXT_COLORS, TEXT_COLOR_NAMES, HIGHLIGHTS, HIGHLIGHT_NAMES, CUSTOM, SIZES, SIZE_NAMES,
+  css, toHex, fromHex, escapeHtml, styleCss,
+} from "./lib/richtext.mjs";
+import * as wd from "./lib/worddiff.mjs";
+import { counters, activeList, todayLabel, weekdayOf, LEARNED, DELETED } from "./lib/stats.mjs";
+import { join } from "./lib/textjoin.mjs";
+import { icon } from "./lib/icons.mjs";
+import { Editor } from "./editor.mjs";
+
+const rf = window.rf;
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+const S = {
+  phrases: [],
+  settings: {},
+  sync: {},
+  draft: null,
+  version: "",
+  platform: "",
+  hasApiKey: false,
+  lock: { enabled: false, hasPin: false },
+  locked: false,
+  update: null,
+};
+
+// ---------- Utilidades ----------
+
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "html") el.innerHTML = v;
+    else if (k === "text") el.textContent = v;
+    else if (k === "style") el.style.cssText = v;
+    else if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? "" : String(v));
+  }
+  for (const c of kids.flat(Infinity)) {
+    if (c == null || c === false) continue;
+    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+
+function ic(name, size = 22, extra = "") {
+  const t = document.createElement("template");
+  t.innerHTML = icon(name, size, extra);
+  return t.content.firstElementChild;
+}
+
+function iconBtn(name, title, onclick, extra = "") {
+  return h("button", { class: `icon-btn ${extra}`, type: "button", title, "aria-label": title, onclick }, ic(name, 22));
+}
+
+const anim = () => S.settings.animations !== false && !reduceMotion.matches;
+const MOD = () => (S.platform === "darwin" ? "⌘" : "Ctrl");
+
+function applyAnimClass() {
+  document.body.classList.toggle("no-anim", !anim());
+}
+
+/** Tira um elemento com a animação de saída (classe "out"). */
+function removeAnimated(el, after) {
+  if (!el || el._removing) return;
+  el._removing = true;
+  const done = () => {
+    if (!el.isConnected) return;
+    el.remove();
+    after?.();
+  };
+  if (!anim()) return done();
+  el.classList.add("out");
+  el.addEventListener("animationend", (e) => e.target === el && done());
+  setTimeout(done, 450);
+}
+
+function replay(el, cls) {
+  if (!el || !anim()) return;
+  el.classList.remove(cls);
+  void el.offsetWidth;
+  el.classList.add(cls);
+  el.addEventListener("animationend", () => el.classList.remove(cls), { once: true });
+}
+
+function two(n) {
+  return String(n).padStart(2, "0");
+}
+
+function clock(t) {
+  const d = new Date(t);
+  return `${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+function accLabel(acc) {
+  if (!acc) return "Desligado";
+  const mac = S.platform === "darwin";
+  return acc
+    .split("+")
+    .map((k) => (k === "CommandOrControl" ? (mac ? "⌘" : "Ctrl") : k === "Alt" && mac ? "⌥" : k))
+    .join(mac ? " " : "+");
+}
+
+function richHtml(content) {
+  return RichText.decode(content).toHTML();
+}
+
+/** HTML do texto formatado com alguns trechos marcados (para a revisão com IA). */
+function htmlWithMarks(rt, ranges, cls) {
+  const cuts = new Set([0, rt.length]);
+  for (const r of rt.runs()) {
+    cuts.add(r.start);
+    cuts.add(r.end);
+  }
+  for (const [a, b] of ranges) {
+    cuts.add(a);
+    cuts.add(b);
+  }
+  const pts = [...cuts].sort((x, y) => x - y);
+  let html = "";
+  for (let k = 0; k < pts.length - 1; k++) {
+    const a = pts[k], b = pts[k + 1];
+    if (b <= a) continue;
+    const st = styleCss(rt.styleAt(a));
+    const marked = ranges.some(([x, y]) => a >= x && b <= y && y > x);
+    html += `<span${marked ? ` class="${cls}"` : ""}${st ? ` style="${st}"` : ""}>${escapeHtml(rt.text.slice(a, b))}</span>`;
+  }
+  return html;
+}
+
+function fold(s) {
+  return String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+
+// ---------- Pílulas (avisos rápidos) ----------
+
+const pillsEl = document.getElementById("pills");
+
+function pill(text, iconName = null) {
+  const el = h("div", { class: "pill", role: "status" }, iconName ? ic(iconName, 18) : null, h("span", { text }));
+  pillsEl.append(el);
+  while (pillsEl.children.length > 3) pillsEl.firstElementChild.remove();
+  setTimeout(() => removeAnimated(el), 2300);
+}
+
+// ---------- Camadas (diálogos, menus) e tecla Esc ----------
+
+const layersEl = document.getElementById("layers");
+const stack = [];
+
+function pushLayer(layer) {
+  stack.push(layer);
+  return layer;
+}
+
+function dropLayer(layer) {
+  const i = stack.indexOf(layer);
+  if (i >= 0) stack.splice(i, 1);
+}
+
+function topLayer() {
+  return stack[stack.length - 1] || null;
+}
+
+function dialog({ label, cls = "", dismissable = true, onClose = null } = {}) {
+  const box = h("div", { class: `dialog ${cls}`, role: "dialog", "aria-modal": "true", "aria-label": label || "" });
+  const scrim = h("div", { class: "scrim" }, box);
+  const prevFocus = document.activeElement;
+  let closed = false;
+  const layer = {
+    kind: "dialog",
+    close() {
+      if (closed) return;
+      closed = true;
+      dropLayer(layer);
+      removeAnimated(scrim);
+      onClose?.();
+      if (prevFocus && prevFocus.isConnected && !stack.length) prevFocus.focus?.({ preventScroll: true });
+    },
+    get closed() {
+      return closed;
+    },
+    dismissable,
+  };
+  scrim.addEventListener("mousedown", (e) => {
+    if (e.target === scrim && layer.dismissable) layer.close();
+  });
+  layersEl.append(scrim);
+  pushLayer(layer);
+  return { box, scrim, layer, close: () => layer.close() };
+}
+
+/** Pergunta simples com botões; devolve o valor do botão escolhido (ou null). */
+function ask({ title, text, buttons }) {
+  return new Promise((resolve) => {
+    let value = null;
+    const d = dialog({ label: title, onClose: () => resolve(value) });
+    const row = h("div", { class: "actions-row" });
+    for (const b of buttons) {
+      row.append(
+        h("button", {
+          class: `btn ${b.cls || "secondary"}`,
+          type: "button",
+          text: b.label,
+          onclick: () => {
+            value = b.value;
+            d.close();
+          },
+        }),
+      );
+    }
+    d.box.append(h("h3", { text: title }), text ? h("p", { text }) : null, row);
+    row.lastElementChild?.focus();
+  });
+}
+
+// Popover (paletas de cor e tamanho)
+let popLayer = null;
+
+function closePop() {
+  popLayer?.close();
+}
+
+function popover(anchor, content) {
+  closePop();
+  const el = h("div", { class: "pop" }, content);
+  document.body.append(el);
+  const r = anchor.getBoundingClientRect();
+  const w = el.offsetWidth, ht = el.offsetHeight;
+  let x = Math.min(Math.max(8, r.left), innerWidth - w - 8);
+  let y = r.bottom + 8;
+  if (y + ht > innerHeight - 8 && r.top - ht - 8 > 8) {
+    y = r.top - ht - 8;
+    el.style.transformOrigin = "bottom left";
+  }
+  el.style.left = `${x}px`;
+  el.style.top = `${Math.max(8, y)}px`;
+  // Clicar na paleta não tira a seleção do editor
+  el.addEventListener("mousedown", (e) => {
+    if (!e.target.closest("input")) e.preventDefault();
+  });
+  const layer = pushLayer({
+    kind: "pop",
+    el,
+    anchor,
+    close() {
+      dropLayer(layer);
+      if (popLayer === layer) popLayer = null;
+      removeAnimated(el);
+    },
+  });
+  popLayer = layer;
+  return el;
+}
+
+// Menu de contexto das frases
+let menuLayer = null;
+
+function openMenu(x, y, items) {
+  closeMenu();
+  const el = h("div", { class: "menu", role: "menu" });
+  for (const it of items) {
+    if (it === "sep") {
+      el.append(h("hr"));
+      continue;
+    }
+    el.append(
+      h(
+        "button",
+        {
+          type: "button",
+          role: "menuitem",
+          class: it.danger ? "danger" : "",
+          onclick: () => {
+            closeMenu();
+            it.action();
+          },
+        },
+        ic(it.icon, 18),
+        h("span", { text: it.label }),
+      ),
+    );
+  }
+  document.body.append(el);
+  const w = el.offsetWidth, ht = el.offsetHeight;
+  el.style.left = `${Math.min(x, innerWidth - w - 8)}px`;
+  el.style.top = `${Math.min(y, innerHeight - ht - 8)}px`;
+  const layer = pushLayer({
+    kind: "menu",
+    el,
+    close() {
+      dropLayer(layer);
+      if (menuLayer === layer) menuLayer = null;
+      removeAnimated(el);
+    },
+  });
+  menuLayer = layer;
+  el.querySelector("button")?.focus({ preventScroll: true });
+  el.addEventListener("keydown", (e) => {
+    const btns = [...el.querySelectorAll("button")];
+    const i = btns.indexOf(document.activeElement);
+    if (e.key === "ArrowDown") btns[(i + 1) % btns.length].focus();
+    else if (e.key === "ArrowUp") btns[(i - 1 + btns.length) % btns.length].focus();
+    else return;
+    e.preventDefault();
+  });
+}
+
+function closeMenu() {
+  menuLayer?.close();
+}
+
+document.addEventListener("mousedown", (e) => {
+  if (popLayer && !popLayer.el.contains(e.target) && !popLayer.anchor.contains(e.target)) closePop();
+  if (menuLayer && !menuLayer.el.contains(e.target)) closeMenu();
+});
+window.addEventListener("blur", () => closeMenu());
+window.addEventListener("resize", () => {
+  closeMenu();
+  closePop();
+});
+
+// ---------- Interruptor ----------
+
+function toggle(checked, onchange, label) {
+  const input = h("input", { type: "checkbox", role: "switch", "aria-label": label || "" });
+  input.checked = !!checked;
+  input.addEventListener("change", () => onchange(input.checked));
+  const el = h("label", { class: "switch" }, input, h("span", { class: "track" }), h("span", { class: "thumb" }));
+  el.input = input;
+  return el;
+}
+
+function checkMark(on) {
+  return h("span", { class: `check ${on ? "on" : ""}` }, ic("check", 14));
+}
+
+// ---------- Contagem animada ----------
+
+function countTo(el, to, suffix = "") {
+  const from = el._value ?? 0;
+  el._value = to;
+  cancelAnimationFrame(el._raf);
+  if (!anim() || from === to) {
+    el.textContent = `${to}${suffix}`;
+    return;
+  }
+  const t0 = performance.now(), dur = 650;
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / dur);
+    const e = 1 - Math.pow(1 - k, 3);
+    el.textContent = `${Math.round(from + (to - from) * e)}${suffix}`;
+    if (k < 1) el._raf = requestAnimationFrame(step);
+  };
+  el._raf = requestAnimationFrame(step);
+}
+
+// =====================================================================
+// Tela principal
+// =====================================================================
+
+const appEl = document.getElementById("app");
+const ui = {};
+let editor;
+let editorOpen = false;
+let shownHit = null;
+let query = "";
+const cards = new Map();
+const exitReason = new Map();
+
+function buildMain() {
+  // Topo
+  ui.date = h("div", { class: "date" });
+  ui.syncBtn = iconBtn("cloud_off", "Sincronização", onSyncButton);
+  ui.syncBtn.append(h("span", { class: "dot" }));
+  ui.splitBtn = iconBtn("split", "Lado a lado: metade da tela, para usar junto com outro programa", onSplit);
+  ui.pinBtn = iconBtn("pin", "Ficar por cima das outras janelas", onPinToggle);
+  ui.ocrBtn = iconBtn("camera", `Ler texto de uma imagem (${MOD()}+O)`, () => openOcr());
+  ui.settingsBtn = iconBtn("settings", `Configurações (${MOD()}+,)`, () => openSettings());
+  const top = h(
+    "header",
+    { class: "top" },
+    h(
+      "div",
+      { class: "brand" },
+      h("div", { class: "mark" }, ic("app_mark", 34)),
+      h("div", { class: "brand-text" }, ui.date, h("h1", { class: "title", text: "Rascunho de Frases" })),
+    ),
+    h("div", { class: "actions" }, ui.syncBtn, ui.ocrBtn, ui.splitBtn, ui.pinBtn, ui.settingsBtn),
+  );
+
+  // Contadores
+  ui.nTotal = h("span", { class: "val", text: "0" });
+  ui.nLearned = h("span", { class: "val", text: "0" });
+  ui.nRate = h("span", { class: "val", text: "0%" });
+  ui.goalText = h("span", { class: "goal-text" });
+  ui.chip = h("span", { class: "chip" });
+  ui.fill = h("div", { class: "fill" });
+  ui.rate = h("div", { class: "rate" });
+  const stats = h(
+    "section",
+    { class: "stats enter", style: "--i:0", "aria-label": "Contadores de hoje" },
+    h(
+      "div",
+      { class: "nums" },
+      h("div", { class: "num" }, h("span", { class: "lbl", text: "Total hoje" }), ui.nTotal),
+      h("div", { class: "num learned" }, h("span", { class: "lbl", text: "Aprendidas" }), ui.nLearned),
+      h("div", { class: "num" }, h("span", { class: "lbl", text: "Taxa" }), ui.nRate),
+    ),
+    h("div", { class: "goal" }, ui.goalText, ui.chip),
+    h("div", { class: "bar", role: "progressbar", "aria-label": "Meta do dia" }, ui.fill),
+    ui.rate,
+  );
+
+  ui.updateSlot = h("div");
+  const left = h("div", { class: "col col-left" }, ui.updateSlot, stats, buildEditor());
+
+  // Lista
+  ui.listCount = h("span", { class: "list-count" });
+  ui.search = h("input", {
+    class: "search",
+    type: "search",
+    placeholder: "Buscar frase",
+    "aria-label": "Buscar frase",
+    spellcheck: "false",
+  });
+  ui.search.addEventListener("input", () => {
+    query = ui.search.value.trim();
+    renderList(false);
+  });
+  ui.search.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && ui.search.value) {
+      e.stopPropagation();
+      ui.search.value = "";
+      query = "";
+      renderList(false);
+    }
+  });
+  ui.list = h("div", { class: "list", role: "list" });
+  ui.empty = h("div", { class: "empty" });
+  const right = h(
+    "section",
+    { class: "col col-right", "aria-label": "Frases" },
+    h(
+      "div",
+      { class: "list-head" },
+      h("h2", { text: "Frases" }),
+      ui.listCount,
+      h("span", { class: "spacer" }),
+      h("div", { class: "search-wrap" }, ic("search", 16), ui.search),
+    ),
+    ui.list,
+    ui.empty,
+  );
+  ui.right = right;
+
+  appEl.replaceChildren(top, h("main", { class: "main" }, left, right));
+}
+
+// ---------- Contadores ----------
+
+function refreshCounters() {
+  const c = counters(S.phrases, S.settings.dailyGoal || 10);
+  countTo(ui.nTotal, c.total);
+  countTo(ui.nLearned, c.learned);
+  countTo(ui.nRate, c.rate, "%");
+  ui.goalText.innerHTML = `Meta: <b>${c.learned} de ${c.goal}</b> aprendidas`;
+  if (ui.chip.textContent !== c.chip) {
+    ui.chip.textContent = c.chip;
+    ui.chip.classList.toggle("hit", c.hit);
+    if (shownHit !== null) replay(ui.chip, "pop-anim");
+  }
+  if (shownHit === false && c.hit) pill("Meta do dia batida!", "target");
+  shownHit = c.hit;
+  ui.fill.style.width = `${c.progress}%`;
+  ui.fill.classList.toggle("hit", c.hit);
+  ui.fill.parentElement.setAttribute("aria-valuenow", String(c.progress));
+  ui.rate.textContent = c.line;
+  ui.date.textContent = todayLabel();
+}
+
+// ---------- Editor ----------
+
+function buildEditor() {
+  ui.editorLabel = h("span", { class: "editor-label", text: "Escrever nova frase…" });
+  ui.undo = iconBtn("undo", `Desfazer (${MOD()}+Z)`, (e) => {
+    e.stopPropagation();
+    editor.undo();
+  });
+  ui.redo = iconBtn("redo", `Refazer (${MOD()}+Y)`, (e) => {
+    e.stopPropagation();
+    editor.redo();
+  });
+  ui.discard = iconBtn("close", "Descartar rascunho", (e) => {
+    e.stopPropagation();
+    onDiscard();
+  });
+  for (const b of [ui.undo, ui.redo, ui.discard]) b.addEventListener("mousedown", (e) => e.preventDefault());
+  const head = h(
+    "div",
+    { class: "editor-head", role: "button", tabindex: "0", "aria-expanded": "false" },
+    h("span", { class: "plus" }, ic("plus", 18)),
+    ui.editorLabel,
+    h("div", { class: "editor-tools" }, ui.undo, ui.redo, ui.discard),
+    h("span", { class: "icon-btn chev", "aria-hidden": "true" }, ic("chevron_down", 22)),
+  );
+  head.addEventListener("click", () => setOpen(!editorOpen, !editorOpen));
+  head.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      setOpen(!editorOpen, !editorOpen);
+    }
+  });
+  ui.editorHead = head;
+
+  // Barra de formatação
+  const fmt = (title, content, onClick, extra = "") => {
+    const b = h("button", { class: `fmt ${extra}`, type: "button", title, "aria-label": title }, content);
+    b.addEventListener("mousedown", (e) => e.preventDefault());
+    b.addEventListener("click", onClick);
+    return b;
+  };
+  ui.fB = fmt(`Negrito (${MOD()}+B)`, h("span", { class: "letter", style: "font-weight:700", text: "B" }), () => editor.toggle("b"));
+  ui.fI = fmt(`Itálico (${MOD()}+I)`, h("span", { class: "letter", style: "font-style:italic;font-family:Georgia,serif", text: "I" }), () => editor.toggle("i"));
+  ui.fU = fmt(`Sublinhado (${MOD()}+U)`, h("span", { class: "letter", style: "text-decoration:underline", text: "U" }), () => editor.toggle("u"));
+  ui.fX = fmt("Riscado", h("span", { class: "letter", style: "text-decoration:line-through", text: "S" }), () => editor.toggle("x"));
+  ui.fSize = fmt("Tamanho da letra", [ic("text_size", 20), ic("chevron_down", 14)], () => sizePop(ui.fSize));
+  ui.colorLine = h("span", { class: "swatch-line" });
+  ui.fColor = fmt("Cor do texto", [ic("palette", 20), ui.colorLine], () => colorPop(ui.fColor, "fg"));
+  ui.hlLine = h("span", { class: "swatch-line none" });
+  ui.fHl = fmt("Marca-texto (fundo)", [ic("highlighter", 20), ui.hlLine], () => colorPop(ui.fHl, "bg"));
+  ui.fClear = fmt("Limpar formatação", ic("clear_format", 20), () => editor.clearFormat());
+  const bar = h(
+    "div",
+    { class: "fmt-bar", role: "toolbar", "aria-label": "Formatação" },
+    ui.fB, ui.fI, ui.fU, ui.fX,
+    h("span", { class: "fmt-sep" }),
+    ui.fSize, ui.fColor, ui.fHl,
+    h("span", { class: "fmt-sep" }),
+    ui.fClear,
+  );
+
+  ui.textbox = h("div", { class: "textbox", "data-placeholder": "Digite ou cole a frase em inglês…", "aria-label": "Frase" });
+  ui.hint = h("span", { class: "hint" });
+  ui.count = h("span", { text: "" });
+  ui.aiSwitch = toggle(S.settings.aiEnabled, async (v) => {
+    await setSettings({ aiEnabled: v });
+    pill(v ? "A IA vai revisar antes de salvar" : "Salvando sem revisão da IA");
+  }, "Revisar com IA antes de salvar");
+  ui.aiSwitch.input.id = "aiSwitch";
+  ui.saveBtn = h(
+    "button",
+    { class: "btn primary", type: "button", onclick: () => onSave(), title: `Salvar (${MOD()}+Enter)` },
+    ic("check", 20),
+    "Salvar frase",
+    h("span", { class: "kbd", text: `${MOD()}+Enter` }),
+  );
+  ui.saveBtn.addEventListener("mousedown", (e) => e.preventDefault());
+
+  const body = h(
+    "div",
+    { class: "editor-body" },
+    bar,
+    h("div", { class: "textbox-wrap" }, ui.textbox),
+    h("div", { class: "editor-meta" }, ui.hint, ui.count),
+    h(
+      "div",
+      { class: "ai-row" },
+      ic("sparkle", 18),
+      h("label", { class: "txt", for: "aiSwitch", text: "Revisar com IA antes de salvar" }),
+      ui.aiSwitch,
+    ),
+    h("div", { class: "save-row" }, ui.saveBtn),
+  );
+  ui.editorCard = h(
+    "section",
+    { class: "editor-card enter", style: "--i:1", "aria-label": "Editor" },
+    head,
+    h("div", { class: "editor-panel" }, h("div", { class: "editor-inner" }, body)),
+  );
+
+  // Arrastar texto ou imagem para o editor
+  ui.editorCard.addEventListener("dragover", (e) => {
+    if ([...(e.dataTransfer?.types || [])].some((t) => t === "Files" || t === "text/plain")) ui.editorCard.classList.add("drop");
+  });
+  ui.editorCard.addEventListener("dragleave", (e) => {
+    if (!ui.editorCard.contains(e.relatedTarget)) ui.editorCard.classList.remove("drop");
+  });
+  ui.editorCard.addEventListener("drop", () => ui.editorCard.classList.remove("drop"));
+
+  editor = new Editor(ui.textbox, {
+    onChange: () => {
+      updateEditorMeta();
+      scheduleDraft();
+    },
+    onState: (st) => updateToolbar(st),
+    onSubmit: () => onSave(),
+    onHint: (t) => showHint(t),
+  });
+  return ui.editorCard;
+}
+
+function setOpen(open, focus = false) {
+  editorOpen = open;
+  ui.editorCard.classList.toggle("open", open);
+  ui.editorHead.setAttribute("aria-expanded", String(open));
+  updateEditorMeta();
+  if (open && focus) setTimeout(() => editor.focus(true), anim() ? 60 : 0);
+  if (!open && ui.editorCard.contains(document.activeElement)) ui.editorHead.focus({ preventScroll: true });
+}
+
+function updateEditorMeta() {
+  const n = editor.rt.text.trim().length;
+  ui.count.textContent = n ? `${n} ${n === 1 ? "caractere" : "caracteres"}` : "";
+  ui.editorLabel.textContent = editorOpen ? "Nova frase" : n ? "Continuar rascunho…" : "Escrever nova frase…";
+  ui.undo.disabled = !editor.canUndo();
+  ui.redo.disabled = !editor.canRedo();
+}
+
+let hintTimer = null;
+function showHint(text) {
+  ui.hint.textContent = text;
+  ui.hint.classList.add("show");
+  clearTimeout(hintTimer);
+  hintTimer = setTimeout(() => ui.hint.classList.remove("show"), 2600);
+}
+
+function updateToolbar(st) {
+  ui.fB.classList.toggle("on", !!st.b);
+  ui.fI.classList.toggle("on", !!st.i);
+  ui.fU.classList.toggle("on", !!st.u);
+  ui.fX.classList.toggle("on", !!st.x);
+  ui.fSize.classList.toggle("on", st.sz !== undefined && Math.abs(st.sz - 1) > 0.001);
+  ui.colorLine.style.background = st.fg === undefined ? "linear-gradient(90deg,#2557d6,#c2410c,#0f766e)" : st.fg ? css(st.fg) : "";
+  ui.hlLine.classList.toggle("none", !st.bg && st.bg !== undefined);
+  ui.hlLine.style.background = st.bg === undefined ? "linear-gradient(90deg,#ffe58f,#bbf7d0,#bfdbfe)" : st.bg ? css(st.bg) : "";
+  for (const [b, on] of [[ui.fB, st.b], [ui.fI, st.i], [ui.fU, st.u], [ui.fX, st.x]]) b.setAttribute("aria-pressed", String(!!on));
+  updateEditorMeta();
+}
+
+function colorPop(anchor, attr) {
+  if (popLayer?.anchor === anchor) return closePop();
+  const cur = editor.current()[attr];
+  const list = attr === "fg" ? TEXT_COLORS : HIGHLIGHTS;
+  const names = attr === "fg" ? TEXT_COLOR_NAMES : HIGHLIGHT_NAMES;
+  const pick = (v) => {
+    closePop();
+    if (attr === "fg") editor.setColor(v);
+    else editor.setHighlight(v);
+  };
+  const sw = (v, name) =>
+    h(
+      "button",
+      {
+        class: `sw ${v === 0 && attr === "bg" ? "none" : ""} ${cur === v ? "sel" : ""}`,
+        type: "button",
+        title: name,
+        "aria-label": name,
+        style: v ? `background:${css(v)}` : attr === "fg" ? "background:#16181d" : "",
+        onclick: () => pick(v),
+      },
+    );
+  const more = h("div", { class: "more" }, h("div", {}, h("div", { class: "swatches wide" }, CUSTOM.map((v) => {
+    const b = sw(v, toHex(v));
+    return b;
+  }))));
+  const picker = h("input", { type: "color", value: cur ? toHex(cur) : attr === "fg" ? "#2557D6" : "#FFE58F", title: "Escolher qualquer cor" });
+  picker.addEventListener("change", () => pick(fromHex(picker.value)));
+  const moreBtn = h("button", { class: "btn ghost small", type: "button", text: "Mais cores" });
+  moreBtn.addEventListener("click", () => {
+    more.classList.toggle("open");
+    moreBtn.textContent = more.classList.contains("open") ? "Menos cores" : "Mais cores";
+  });
+  popover(
+    anchor,
+    h(
+      "div",
+      {},
+      h("h4", { text: attr === "fg" ? "Cor do texto" : "Marca-texto" }),
+      h("div", { class: "swatches" }, list.map((v, i) => sw(v, names[i]))),
+      more,
+      h("div", { class: "row" }, moreBtn, h("span", { style: "flex:1" }), h("span", { class: "list-count", text: "Outra:" }), picker),
+    ),
+  );
+}
+
+function sizePop(anchor) {
+  if (popLayer?.anchor === anchor) return closePop();
+  const cur = editor.current().sz;
+  popover(
+    anchor,
+    h(
+      "div",
+      { class: "size-list" },
+      h("h4", { text: "Tamanho da letra" }),
+      SIZES.map((sz, i) =>
+        h(
+          "button",
+          {
+            type: "button",
+            class: `size-opt ${cur !== undefined && Math.abs(cur - sz) < 0.001 ? "sel" : ""}`,
+            onclick: () => {
+              closePop();
+              editor.setSize(sz);
+            },
+          },
+          h("span", { text: SIZE_NAMES[i] }),
+          h("span", { style: `font-size:${16 * sz}px;font-weight:600`, text: "Aa" }),
+        ),
+      ),
+    ),
+  );
+}
+
+let draftTimer = null;
+function scheduleDraft() {
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => {
+    rf.setDraft(editor.isEmpty() ? null : editor.rt.encode());
+  }, 500);
+}
+
+function onDiscard() {
+  if (editor.isEmpty()) {
+    setOpen(false);
+    return;
+  }
+  editor.setContent(new RichText(""), { undoable: true });
+  rf.setDraft(null);
+  pill("Rascunho descartado (use ↶ para voltar)");
+  editor.focus(true);
+}
+
+function putTextInEditor(text) {
+  text = String(text || "").trim();
+  if (!text) {
+    pill(`Nada copiado: copie um texto (${MOD()}+C) e aperte o atalho de novo`);
+    return;
+  }
+  if (editor.isEmpty()) editor.setContent(new RichText(text), { undoable: true });
+  else editor.append(text);
+  setOpen(true, true);
+  pill("Texto colocado no editor");
+}
+
+// ---------- Salvar ----------
+
+async function onSave() {
+  const content = editor.content();
+  if (!content.text.trim()) {
+    setOpen(true, true);
+    replay(ui.textbox, "shake");
+    pill("Escreva uma frase primeiro");
+    return;
+  }
+  if (!S.settings.aiEnabled) return savePhrase(content.encode(), false);
+  if (!S.hasApiKey) {
+    const v = await ask({
+      title: "Revisão com IA sem chave",
+      text: "Para a IA sugerir correções, coloque a sua chave da API nas configurações. Quer salvar a frase sem revisar agora?",
+      buttons: [
+        { label: "Cancelar", value: null, cls: "ghost" },
+        { label: "Configurar", value: "cfg", cls: "secondary" },
+        { label: "Salvar sem revisar", value: "save", cls: "primary" },
+      ],
+    });
+    if (v === "save") savePhrase(content.encode(), false);
+    else if (v === "cfg") openSettings("ai", true);
+    return;
+  }
+  openReview(content);
+}
+
+async function savePhrase(json, fixed) {
+  const plain = RichText.decode(json).text;
+  const p = await rf.addPhrase(json, plain);
+  if (!p) return pill("Não deu para salvar a frase");
+  if (!S.phrases.some((x) => x.id === p.id)) S.phrases.push(p);
+  editor.setContent(new RichText(""));
+  clearTimeout(draftTimer);
+  rf.setDraft(null);
+  updateEditorMeta();
+  if (query) {
+    ui.search.value = "";
+    query = "";
+  }
+  refreshAll(true);
+  ui.right.scrollTo({ top: 0, behavior: anim() ? "smooth" : "auto" });
+  pill(fixed ? "Frase corrigida e salva" : "Frase salva", "check");
+  if (editorOpen) editor.focus(true);
+}
+
+// ---------- Lista ----------
+
+function visibleList() {
+  const all = activeList(S.phrases);
+  if (!query) return { list: all, total: all.length };
+  const q = fold(query);
+  return { list: all.filter((p) => fold(p.plain).includes(q)), total: all.length };
+}
+
+function renderList(animate) {
+  const { list, total } = visibleList();
+  const doAnim = animate && anim();
+  const keep = new Set(list.map((p) => p.id));
+  for (const [id, el] of cards) {
+    if (keep.has(id)) continue;
+    cards.delete(id);
+    exitCard(el, doAnim ? exitReason.get(id) || "fade" : null);
+    exitReason.delete(id);
+  }
+  let ref = ui.list.firstElementChild;
+  let i = 0;
+  for (const p of list) {
+    let el = cards.get(p.id);
+    const isNew = !el;
+    if (isNew) {
+      el = makeCard(p);
+      cards.set(p.id, el);
+    } else if (el._content !== p.content) {
+      el._content = p.content;
+      el.querySelector(".text").innerHTML = richHtml(p.content);
+    }
+    el._p = p;
+    while (ref && ref.classList.contains("exiting")) ref = ref.nextElementSibling;
+    if (el !== ref) ui.list.insertBefore(el, ref);
+    else ref = ref.nextElementSibling;
+    if (isNew) {
+      if (animate === "boot" && anim()) {
+        el.classList.add("enter");
+        el.style.setProperty("--i", String(Math.min(i, 12) + 2));
+        el.addEventListener("animationend", () => el.classList.remove("enter"), { once: true });
+      } else if (doAnim) enterCard(el);
+    }
+    i++;
+  }
+  ui.listCount.textContent = query ? `${list.length} de ${total}` : total === 1 ? "1 frase" : `${total} frases`;
+  if (list.length === 0) {
+    ui.empty.replaceChildren(
+      ic(query ? "search" : "pencil", 40),
+      ...(query
+        ? ["Nenhuma frase com esse texto."]
+        : ["Nenhuma frase na lista.", h("br"), "Escreva no editor, cole um texto ou leia o texto de uma imagem."]),
+    );
+    ui.empty.hidden = false;
+  } else ui.empty.hidden = true;
+}
+
+function makeCard(p) {
+  const text = h("div", { class: "text", html: richHtml(p.content) });
+  const del = h("button", { class: "del", type: "button", text: "Apagar", title: "Marcar como aprendida ou apagar (Delete)" });
+  const card = h(
+    "article",
+    { class: "card", tabindex: "0", role: "listitem", title: "Clique para copiar · botão direito para mais opções" },
+    text,
+    h("span", { class: "copied" }, ic("check", 15), "Copiada"),
+    del,
+  );
+  card._content = p.content;
+  card._p = p;
+  card.addEventListener("click", (e) => {
+    if (e.target.closest(".del")) return;
+    if (getSelection()?.toString()) return;
+    copyPhrase(card._p, card);
+  });
+  del.addEventListener("click", (e) => {
+    e.stopPropagation();
+    openDeleteSheet(card._p);
+  });
+  card.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    phraseMenu(card._p, card, e.clientX, e.clientY);
+  });
+  card.addEventListener("keydown", (e) => {
+    if (e.target !== card) return;
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      copyPhrase(card._p, card);
+    } else if (e.key === "Delete" || e.key === "Backspace") {
+      e.preventDefault();
+      openDeleteSheet(card._p);
+    } else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+      e.preventDefault();
+      const r = card.getBoundingClientRect();
+      phraseMenu(card._p, card, r.left + 24, r.top + 24);
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const sib = e.key === "ArrowDown" ? card.nextElementSibling : card.previousElementSibling;
+      sib?.focus();
+    }
+  });
+  return card;
+}
+
+function phraseMenu(p, card, x, y) {
+  openMenu(x, y, [
+    { label: "Copiar", icon: "copy", action: () => copyPhrase(p, card) },
+    { label: "Copiar como texto simples", icon: "paste", action: () => copyPhrase(p, card, true) },
+    { label: "Informações", icon: "info", action: () => showInfo(p) },
+    "sep",
+    { label: "Frase aprendida", icon: "check", action: () => setStatus(p, LEARNED) },
+    { label: "Apagar…", icon: "trash", danger: true, action: () => openDeleteSheet(p) },
+  ]);
+}
+
+function enterCard(el) {
+  const ht = el.offsetHeight;
+  el.animate(
+    [
+      { opacity: 0, transform: "translateY(-10px) scale(0.98)", height: "0px", minHeight: "0px", paddingTop: "0px", paddingBottom: "0px", marginBottom: "-10px" },
+      { opacity: 1, transform: "none", height: `${ht}px`, minHeight: `${ht}px`, marginBottom: "0px" },
+    ],
+    { duration: 420, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
+  );
+  el.animate([{ backgroundColor: "#e8eefc" }, { backgroundColor: "#ffffff" }], { duration: 1200, easing: "ease-out" });
+}
+
+function exitCard(el, reason) {
+  el.classList.add("exiting");
+  el.removeAttribute("tabindex");
+  if (!reason) {
+    el.remove();
+    return;
+  }
+  const ht = el.offsetHeight;
+  el.style.pointerEvents = "none";
+  const tint = reason === "learned" ? "#e6f4f1" : reason === "deleted" ? "#fff1e8" : "#ffffff";
+  const border = reason === "learned" ? "#0f766e" : reason === "deleted" ? "#c2410c" : "#e3e5ea";
+  const a = el.animate(
+    [
+      { opacity: 1, transform: "none", height: `${ht}px`, minHeight: `${ht}px`, marginBottom: "0px", backgroundColor: "#ffffff", borderColor: "#e3e5ea" },
+      { opacity: 1, transform: "scale(1.01)", height: `${ht}px`, minHeight: `${ht}px`, marginBottom: "0px", backgroundColor: tint, borderColor: border, offset: 0.3 },
+      { opacity: 0, transform: `translateX(${reason === "learned" ? 40 : -40}px) scale(0.96)`, height: "0px", minHeight: "0px", paddingTop: "0px", paddingBottom: "0px", marginBottom: "-10px", backgroundColor: tint, borderColor: border, borderWidth: "0px" },
+    ],
+    { duration: 520, easing: "cubic-bezier(0.4, 0, 0.2, 1)", fill: "forwards" },
+  );
+  a.onfinish = () => el.remove();
+  setTimeout(() => el.remove(), 900);
+}
+
+async function copyPhrase(p, card, plainOnly = false) {
+  const rt = RichText.decode(p.content);
+  await rf.copy(plainOnly ? { text: rt.text } : { text: rt.text, html: `<span>${rt.toHTML()}</span>` });
+  if (card && anim()) {
+    card.classList.remove("flash");
+    void card.offsetWidth;
+    card.classList.add("flash");
+    setTimeout(() => card.classList.remove("flash"), 1200);
+  }
+  pill(plainOnly ? "Frase copiada (texto simples)" : "Frase copiada", "copy");
+}
+
+async function setStatus(p, status) {
+  exitReason.set(p.id, status === LEARNED ? "learned" : "deleted");
+  const r = await rf.setStatus(p.id, status);
+  if (!r) {
+    exitReason.delete(p.id);
+    return pill("Essa frase não existe mais");
+  }
+  const i = S.phrases.findIndex((x) => x.id === r.id);
+  if (i >= 0) S.phrases[i] = r;
+  refreshAll(true);
+  pill(status === LEARNED ? "+1 aprendida" : "Frase apagada", status === LEARNED ? "check" : "trash");
+}
+
+function openDeleteSheet(p) {
+  const d = dialog({ label: "Apagar frase" });
+  const opt = (cls, iconName, title, sub, status) =>
+    h(
+      "button",
+      { class: `option ${cls}`, type: "button", onclick: () => (d.close(), setStatus(p, status)) },
+      h("span", { class: "circ" }, ic(iconName, 22)),
+      h("span", {}, h("b", { text: title }), h("span", { class: "sub", text: sub })),
+    );
+  const learned = opt("learned", "check", "Frase aprendida", "Sai da lista e conta nas aprendidas de hoje", LEARNED);
+  d.box.append(
+    h("h3", { text: "Apagar frase" }),
+    h("div", { class: "quote", html: richHtml(p.content) }),
+    h(
+      "div",
+      { class: "options" },
+      learned,
+      opt("typo", "trash", "Apagar", "Foi engano ou erro de digitação: sai da lista e do total", DELETED),
+    ),
+    h("div", { class: "actions-row" }, h("button", { class: "btn ghost", type: "button", text: "Cancelar", onclick: () => d.close() })),
+  );
+  learned.focus();
+}
+
+function showInfo(p) {
+  const d = dialog({ label: "Informações" });
+  const when = new Date(p.created);
+  d.box.append(
+    h("h3", { text: "Informações" }),
+    h("div", { class: "quote", html: richHtml(p.content) }),
+    h(
+      "dl",
+      { class: "info-grid" },
+      h("dt", { text: "Adicionada em" }),
+      h("dd", { text: `${two(when.getDate())}/${two(when.getMonth() + 1)}/${when.getFullYear()} (${weekdayOf(p.created)})` }),
+      h("dt", { text: "Horário" }),
+      h("dd", { text: clock(p.created) }),
+    ),
+    h("div", { class: "actions-row" }, h("button", { class: "btn primary", type: "button", text: "Fechar", onclick: () => d.close() })),
+  );
+  d.box.querySelector(".btn").focus();
+}
+
+function refreshAll(animate) {
+  refreshCounters();
+  renderList(animate);
+}
+
+// ---------- Topo: sincronização, lado a lado, por cima ----------
+
+function renderSyncButton() {
+  const on = !!(S.sync.url && S.sync.code);
+  const st = S.sync.status?.state || "idle";
+  const btn = ui.syncBtn;
+  btn.replaceChildren(ic(on ? "cloud_sync" : "cloud_off", 22), h("span", { class: `dot ${on && st === "ok" ? "ok" : on && st === "error" ? "err" : ""}` }));
+  btn.classList.toggle("spin", on && st === "syncing");
+  let title = "Sincronização desligada: clique para configurar";
+  if (on) {
+    if (st === "syncing") title = "Sincronizando…";
+    else if (st === "error") title = `Erro ao sincronizar: ${S.sync.lastError || S.sync.status?.message || ""}`;
+    else if (S.sync.lastSyncAt) title = `Sincronizado às ${clock(S.sync.lastSyncAt)} · clique para sincronizar agora`;
+    else title = "Sincronizar agora";
+  }
+  btn.title = title;
+  btn.setAttribute("aria-label", title);
+  settingsUI?.renderSync?.();
+}
+
+async function onSyncButton() {
+  if (!(S.sync.url && S.sync.code)) return openSettings("sync");
+  const r = await rf.syncNow();
+  if (r?.error) pill(r.error);
+  else if (r && !r.skipped) pill(r.received ? `Sincronizado · ${r.received} ${r.received === 1 ? "mudança recebida" : "mudanças recebidas"}` : "Tudo sincronizado", "cloud");
+}
+
+async function onSplit() {
+  const on = await rf.snapWindow();
+  ui.splitBtn.classList.toggle("on", !!on);
+  pill(on ? "Janela na metade da tela: abra o outro programa ao lado" : "Janela de volta ao tamanho anterior", "split");
+}
+
+async function onPinToggle() {
+  const v = !S.settings.alwaysOnTop;
+  await setSettings({ alwaysOnTop: v });
+  pill(v ? "A janela fica por cima das outras" : "A janela volta ao normal", "pin");
+}
+
+function renderPin() {
+  ui.pinBtn.classList.toggle("on", !!S.settings.alwaysOnTop);
+  ui.pinBtn.setAttribute("aria-pressed", String(!!S.settings.alwaysOnTop));
+}
+
+async function setSettings(patch) {
+  const r = await rf.setSettings(patch);
+  if (r?.settings) S.settings = r.settings;
+  applyAnimClass();
+  renderPin();
+  if (ui.aiSwitch) ui.aiSwitch.input.checked = !!S.settings.aiEnabled;
+  if ("dailyGoal" in patch) refreshCounters();
+  return r;
+}
+
+// ---------- Atualização ----------
+
+function showUpdate(r) {
+  if (!r?.available) return;
+  S.update = r;
+  const close = iconBtn("close", "Dispensar", () => removeAnimated(banner));
+  const banner = h(
+    "div",
+    { class: "update-banner" },
+    ic("download", 22),
+    h("div", { class: "t" }, h("b", { text: `Versão nova: ${r.version}` }), "Baixe e instale por cima: suas frases continuam aqui."),
+    h("button", { class: "btn primary small", type: "button", text: "Baixar", onclick: () => rf.openExternal(r.url) }),
+    close,
+  );
+  ui.updateSlot.replaceChildren(banner);
+}
+
+// =====================================================================
+// Revisão com IA
+// =====================================================================
+
+function openReview(content) {
+  const original = content.text;
+  const json = content.encode();
+  let state = "loading";
+  let changes = [];
+  let checked = [];
+  let fixes = [];
+  let errText = "";
+  let keyProblem = false;
+  let autoTimer = null;
+
+  const d = dialog({ label: "Revisão com IA", cls: "review", onClose: () => clearTimeout(autoTimer) });
+  const origCard = h("div", { class: "r-card orig" });
+  const middle = h("div");
+  const btnAccept = h("button", { class: "btn primary", type: "button" });
+  const btnKeep = h("button", { class: "btn secondary", type: "button" });
+  const btnEdit = h("button", { class: "btn ghost", type: "button", text: "Editar" });
+  d.box.append(
+    h("div", { class: "review-head" }, ic("sparkle", 22), h("h3", { text: "Revisão com IA" }), h("span", { class: "tag", text: "Inglês" })),
+    h("div", { class: "r-label" }, "Sua frase"),
+    origCard,
+    middle,
+    h("div", { class: "note" }, ic("info", 18), "A IA só corrige erros de digitação em inglês. Ela não muda o sentido, as gírias nem a sua formatação (cores, negrito, itálico…)."),
+    h("div", { class: "actions-row" }, btnEdit, btnKeep, btnAccept),
+  );
+
+  const finish = (j, fixed) => {
+    d.close();
+    savePhrase(j, fixed);
+  };
+  btnEdit.onclick = () => {
+    d.close();
+    setOpen(true, true);
+  };
+  btnKeep.onclick = () => finish(json, false);
+  btnAccept.onclick = () => {
+    if (state === "error") {
+      if (keyProblem) {
+        d.close();
+        openSettings("ai", true);
+      } else run();
+      return;
+    }
+    if (state === "none") return finish(json, false);
+    const sel = changes.filter((_, i) => checked[i]);
+    if (!sel.length) return finish(json, false);
+    const { rich } = wd.apply(content, sel);
+    finish(rich.encode(), true);
+  };
+
+  function selectedApplied() {
+    const sel = changes.filter((_, i) => checked[i]);
+    return wd.apply(content, sel);
+  }
+
+  function render() {
+    middle.replaceChildren();
+    btnAccept.disabled = state === "loading";
+    if (state === "loading") {
+      origCard.innerHTML = content.toHTML();
+      middle.append(
+        h(
+          "div",
+          { class: "r-loading shimmer" },
+          h("span", { class: "spinner" }),
+          h("div", {}, h("b", { text: "Revisando com IA…" }), h("span", { text: "Procurando erros de digitação em inglês" })),
+        ),
+      );
+      btnAccept.textContent = "Aceitar e salvar";
+      btnKeep.textContent = "Salvar sem revisar";
+    } else if (state === "error") {
+      origCard.innerHTML = content.toHTML();
+      const box = h("div", { class: "r-error" }, h("b", { text: keyProblem ? "Problema com a chave da API" : "Não deu para revisar" }), errText);
+      middle.append(box);
+      replay(box, "shake");
+      btnAccept.textContent = keyProblem ? "Abrir configurações" : "Tentar de novo";
+      btnKeep.textContent = "Salvar sem revisar";
+    } else if (state === "none") {
+      origCard.innerHTML = content.toHTML();
+      middle.append(
+        h("div", { class: "r-arrow enter" }, ic("arrow_down", 22)),
+        h("div", { class: "r-label teal enter", style: "--i:1" }, ic("check", 16), "Nenhum erro encontrado · salvando…"),
+        h("div", { class: "r-card suggest enter", style: "--i:1", html: content.toHTML() }),
+      );
+      btnAccept.textContent = "Salvar";
+      btnKeep.textContent = "Manter original";
+    } else {
+      const marks = changes.filter((c, i) => checked[i] && c.end > c.start).map((c) => [c.start, c.end]);
+      origCard.innerHTML = htmlWithMarks(content, marks, "wrong");
+      const { rich, ranges } = selectedApplied();
+      const list = h("div", { class: "changes" });
+      changes.forEach((c, i) => {
+        const from = original.slice(c.start, c.end).trim();
+        const to = c.replacement.trim();
+        const row = h(
+          "div",
+          {
+            class: `change ${checked[i] ? "" : "off"}`,
+            role: "checkbox",
+            tabindex: "0",
+            "aria-checked": String(checked[i]),
+            style: `animation-delay:${80 + i * 40}ms`,
+            "aria-label": `Trocar ${from || "espaço"} por ${to || "nada"}, ${c.kind}`,
+          },
+          checkMark(checked[i]),
+          h("span", { class: "txt" }, h("span", { class: "from", text: from || "(espaço)" }), "  →  ", h("span", { class: "to", text: to || "(removida)" })),
+          h("span", { class: "kind", text: c.kind }),
+        );
+        const flip = () => {
+          checked[i] = !checked[i];
+          render();
+          middle.querySelectorAll(".change")[i]?.focus();
+        };
+        row.addEventListener("click", flip);
+        row.addEventListener("keydown", (e) => {
+          if (e.key === " " || e.key === "Enter") {
+            e.preventDefault();
+            flip();
+          }
+        });
+        list.append(row);
+      });
+      const first = !middle._shown;
+      middle._shown = true;
+      middle.append(
+        h("div", { class: first ? "r-arrow enter" : "r-arrow" }, ic("arrow_down", 22)),
+        h("div", { class: `r-label blue ${first ? "enter" : ""}`, style: "--i:1" }, ic("sparkle", 16), "Sugestão corrigida"),
+        h("div", { class: `r-card suggest ${first ? "enter" : ""}`, style: "--i:1", html: htmlWithMarks(rich, ranges, "fixed") }),
+        h("div", { class: `changes-title ${first ? "enter" : ""}`, style: "--i:2", text: changes.length === 1 ? "1 correção" : `${changes.length} correções` }),
+        list,
+      );
+      if (!first) list.querySelectorAll(".change").forEach((r) => (r.style.animation = "none"));
+      const n = checked.filter(Boolean).length;
+      btnAccept.textContent = n === 0 ? "Salvar sem correções" : n === changes.length ? "Aceitar e salvar" : `Aceitar ${n} e salvar`;
+      btnKeep.textContent = "Manter original";
+    }
+  }
+
+  async function run() {
+    state = "loading";
+    render();
+    const r = await rf.review(original);
+    if (d.layer.closed) return;
+    if (r?.error) {
+      state = "error";
+      errText = r.error;
+      keyProblem = !!r.keyProblem;
+    } else {
+      fixes = r.fixes || [];
+      changes = wd.diff(original, r.corrected).map((c) => ({ ...c, kind: wd.kindOf(c, original, fixes) }));
+      checked = changes.map(() => true);
+      state = changes.length ? "result" : "none";
+      if (state === "none") autoTimer = setTimeout(() => !d.layer.closed && finish(json, false), 1100);
+    }
+    render();
+    btnAccept.focus({ preventScroll: true });
+  }
+  run();
+}
+
+// =====================================================================
+// Configurações
+// =====================================================================
+
+let settingsUI = null;
+
+function openSettings(focusKey = null, openKey = false) {
+  if (settingsUI) {
+    settingsUI.scrollTo(focusKey);
+    if (openKey) apiKeyDialog();
+    return;
+  }
+  closeMenu();
+  closePop();
+  const scrim = h("div", { class: "drawer-scrim" });
+  const body = h("div", { class: "drawer-body" });
+  const drawer = h(
+    "aside",
+    { class: "drawer", role: "dialog", "aria-modal": "true", "aria-label": "Configurações" },
+    h("div", { class: "drawer-head" }, iconBtn("back", "Voltar", () => close()), h("h2", { text: "Configurações" })),
+    body,
+  );
+  layersEl.append(scrim, drawer);
+  scrim.addEventListener("mousedown", () => close());
+  const layer = pushLayer({ kind: "settings", close: () => close() });
+  const sections = {};
+  let n = 0;
+  const section = (key, title, ...content) => {
+    const el = h("section", { class: "s-section", style: `animation-delay:${Math.min(n++, 8) * 35}ms` }, h("h3", { text: title }), ...content);
+    sections[key] = el;
+    body.append(el);
+    return el;
+  };
+  const row = (iconName, iconCls, title, sub, right, opts = {}) => {
+    const t = h("div", { class: "t" }, h("b", { text: title }), sub != null ? h("span", { text: sub }) : null);
+    const r = h("div", { class: `s-row ${opts.onclick ? "click" : ""}`, onclick: opts.onclick || null }, iconName ? h("span", { class: `ico ${iconCls}` }, ic(iconName, 20)) : null, t, right);
+    r.sub = t.querySelector("span");
+    return r;
+  };
+
+  // Meta diária
+  const goalN = h("span", { class: "n", text: String(S.settings.dailyGoal || 10) });
+  let goalTimer = null;
+  const setGoal = (v) => {
+    v = Math.max(1, Math.min(100, v));
+    goalN.textContent = String(v);
+    replay(goalN, "bump");
+    clearTimeout(goalTimer);
+    goalTimer = setTimeout(() => setSettings({ dailyGoal: v }), 350);
+  };
+  const stepper = h(
+    "div",
+    { class: "stepper" },
+    h("button", { type: "button", "aria-label": "Diminuir meta", text: "−", onclick: () => setGoal(+goalN.textContent - 1) }),
+    goalN,
+    h("button", { type: "button", "aria-label": "Aumentar meta", text: "+", onclick: () => setGoal(+goalN.textContent + 1) }),
+  );
+  section(
+    "goal",
+    "Meta diária",
+    h("div", { class: "s-card" }, row("target", "teal", "Frases aprendidas por dia", null, stepper)),
+    h("p", { class: "s-note", text: "Padrão: 10. Os contadores de hoje zeram à meia-noite." }),
+  );
+
+  // Sincronização
+  const urlIn = h("input", { class: "input", type: "url", placeholder: "https://rascunho-sync.seu-nome.workers.dev", spellcheck: "false", value: S.sync.url || "" });
+  const codeIn = h("input", { class: "input mono", placeholder: "XXXX-XXXX-XXXX-XXXX-XXXX", spellcheck: "false", autocomplete: "off", value: S.sync.code || "" });
+  const genBtn = h("button", { class: "btn secondary small", type: "button", text: "Gerar" });
+  const copyCode = iconBtn("copy", "Copiar código", async () => {
+    if (!codeIn.value.trim()) return pill("Gere ou cole um código primeiro");
+    await rf.copy({ text: codeIn.value.trim() });
+    pill("Código copiado", "copy");
+  });
+  genBtn.onclick = async () => {
+    if (codeIn.value.trim()) {
+      const v = await ask({
+        title: "Gerar um código novo?",
+        text: "Um código novo começa uma sincronização separada: o celular só vai ver estas frases se usar o mesmo código. As frases daqui não se perdem.",
+        buttons: [
+          { label: "Cancelar", value: false, cls: "ghost" },
+          { label: "Gerar novo", value: true, cls: "primary" },
+        ],
+      });
+      if (!v) return;
+    }
+    codeIn.value = await rf.newSyncCode();
+    replay(codeIn, "pop-anim");
+  };
+  const saveSync = h("button", { class: "btn primary small", type: "button" }, ic("cloud_sync", 18), "Salvar e sincronizar");
+  const nowBtn = h("button", { class: "btn secondary small", type: "button", text: "Sincronizar agora" });
+  const offBtn = h("button", { class: "btn ghost small", type: "button", text: "Desligar" });
+  const status = h("div", { class: "sync-status" });
+  saveSync.onclick = async () => {
+    saveSync.disabled = true;
+    const r = await rf.configureSync(urlIn.value, codeIn.value);
+    saveSync.disabled = false;
+    await reloadSyncState();
+    if (r.ok) pill(r.off ? "Sincronização desligada" : "Sincronização ligada", "cloud");
+    else {
+      pill(r.error || "Não deu para sincronizar");
+      replay(r.saved ? status : urlIn.value.trim() ? codeIn : urlIn, "shake");
+    }
+  };
+  nowBtn.onclick = () => onSyncButton();
+  offBtn.onclick = async () => {
+    const v = await ask({
+      title: "Desligar a sincronização?",
+      text: "As frases continuam neste computador. Para voltar, cole o mesmo endereço e código.",
+      buttons: [
+        { label: "Cancelar", value: false, cls: "ghost" },
+        { label: "Desligar", value: true, cls: "primary" },
+      ],
+    });
+    if (!v) return;
+    urlIn.value = "";
+    codeIn.value = "";
+    await rf.configureSync("", "");
+    await reloadSyncState();
+    pill("Sincronização desligada", "cloud_off");
+  };
+  const renderSync = () => {
+    const on = !!(S.sync.url && S.sync.code);
+    const st = S.sync.status?.state || "idle";
+    nowBtn.hidden = !on;
+    offBtn.hidden = !on;
+    let cls = "", iconName = "cloud_off", text = "Desligada. Preencha o endereço e o código e toque em “Salvar e sincronizar”.";
+    if (on) {
+      if (st === "syncing") [cls, iconName, text] = ["busy", "refresh", "Sincronizando…"];
+      else if (st === "error" || S.sync.lastError) [cls, iconName, text] = ["err", "cloud_off", S.sync.lastError || S.sync.status?.message || "Erro ao sincronizar"];
+      else if (S.sync.lastSyncAt) [cls, iconName, text] = ["ok", "check", `Sincronizado às ${clock(S.sync.lastSyncAt)}${S.sync.status?.message ? ` · ${S.sync.status.message}` : ""}`];
+      else [cls, iconName, text] = ["", "cloud", "Ligada"];
+    }
+    status.className = `sync-status ${cls}`;
+    status.replaceChildren(ic(iconName, 18), h("span", { text }));
+  };
+  section(
+    "sync",
+    "Sincronização",
+    h(
+      "div",
+      { class: "s-card" },
+      row("cloud_sync", "", "Celular e computador juntos", "Frases, contadores e meta ficam iguais nos dois, pelo seu servidor no Cloudflare. Sem servidor, tudo continua funcionando só aqui.", null),
+      h("div", { class: "field" }, h("label", { text: "Endereço do servidor" }), urlIn),
+      h(
+        "div",
+        { class: "field" },
+        h("label", { text: "Código de sincronização" }),
+        h("div", { class: "inline" }, codeIn, genBtn, copyCode),
+        h("p", { class: "s-note", style: "margin:2px 0 0", text: "Use o mesmo código no celular. Quem tem o código vê as suas frases: guarde como uma senha." }),
+      ),
+      h("div", { class: "sync-btns" }, saveSync, nowBtn, offBtn, h("span", { style: "flex:1" }), h("button", { class: "btn ghost small", type: "button", text: "Como criar o servidor", onclick: () => rf.openExternal("https://github.com/limuddvarim-byte/Frases#readme") })),
+      status,
+    ),
+  );
+  renderSync();
+
+  // Segurança
+  const lockSwitch = toggle(S.lock.enabled, async (v) => {
+    if (v) {
+      lockSwitch.input.checked = false;
+      const ok = await pinSetupDialog();
+      if (ok) {
+        S.lock = { enabled: true, hasPin: true };
+        lockSwitch.input.checked = true;
+        pill("Bloqueio ativado", "lock");
+      }
+    } else {
+      await rf.disablePin();
+      S.lock = { enabled: false, hasPin: false };
+      pill("Bloqueio desativado");
+    }
+    renderLockRows();
+  }, "Bloquear o app");
+  const changePin = row("key", "gray", "Alterar PIN", null, ic("chevron_right", 20), {
+    onclick: async () => {
+      if (await pinSetupDialog()) pill("PIN alterado", "check");
+    },
+  });
+  const lockNowRow = row("lock", "gray", "Bloquear agora", `Atalho: ${MOD()}+L`, ic("chevron_right", 20), { onclick: () => (close(), rf.lockNow()) });
+  const afterSeg = h("div", { class: "segment", role: "radiogroup", "aria-label": "Bloquear depois de" });
+  const afterOpts = [[0, "Imediatamente"], [60000, "1 min"], [300000, "5 min"], [900000, "15 min"]];
+  const renderAfter = () => {
+    afterSeg.replaceChildren(
+      ...afterOpts.map(([ms, label]) =>
+        h("button", {
+          type: "button",
+          role: "radio",
+          "aria-checked": String((S.settings.lockAfterMs || 0) === ms),
+          class: (S.settings.lockAfterMs || 0) === ms ? "sel" : "",
+          text: label,
+          onclick: async () => {
+            await setSettings({ lockAfterMs: ms });
+            renderAfter();
+          },
+        }),
+      ),
+    );
+  };
+  renderAfter();
+  const afterRow = h("div", { class: "field" }, h("label", { text: "Bloquear depois de minimizar ou sair da janela por" }), afterSeg);
+  const renderLockRows = () => {
+    for (const r of [changePin, lockNowRow, afterRow]) r.classList.toggle("disabled", !S.lock.enabled);
+  };
+  renderLockRows();
+  section(
+    "lock",
+    "Segurança",
+    h("div", { class: "s-card" }, row("lock", "", "Bloquear o app", "Pede um PIN de 4 números ao abrir", lockSwitch), changePin, lockNowRow, afterRow),
+  );
+
+  // IA
+  const keyRow = row("key", "gray", "Chave da API de IA", S.hasApiKey ? "Configurada" : "Não configurada", ic("chevron_right", 20), { onclick: () => apiKeyDialog() });
+  const aiSw = toggle(S.settings.aiEnabled, (v) => setSettings({ aiEnabled: v }), "Sugerir correções antes de salvar");
+  section(
+    "ai",
+    "Correção com IA",
+    h("div", { class: "s-card" }, row("sparkle", "", "Sugerir correções antes de salvar", "Só erros de digitação, frases em inglês", aiSw), keyRow),
+  );
+
+  // Leitor de texto
+  section(
+    "ocr",
+    "Leitor de texto (imagens)",
+    h(
+      "div",
+      { class: "s-card" },
+      row("layers", "", "Juntar linhas de legenda", "Liga por padrão ao abrir o leitor", toggle(S.settings.mergeLines, (v) => setSettings({ mergeLines: v }), "Juntar linhas de legenda")),
+    ),
+  );
+
+  // Atalho "Enviar frase p/ app"
+  const presets = ["CommandOrControl+Alt+F", "CommandOrControl+Shift+F", "CommandOrControl+Alt+V", "Alt+Shift+F", ""];
+  if (S.settings.shortcut && !presets.includes(S.settings.shortcut)) presets.unshift(S.settings.shortcut);
+  const sel = h("select", { class: "input", style: "width:auto", "aria-label": "Atalho" }, presets.map((p) => h("option", { value: p, text: accLabel(p) })));
+  sel.value = S.settings.shortcut || "";
+  const scNote = h("p", { class: "s-note" });
+  const renderScNote = (ok = true) => {
+    scNote.className = ok ? "s-note" : "s-note warn";
+    scNote.textContent = ok
+      ? `Em qualquer programa, copie um texto (${MOD()}+C) e aperte o atalho: ele vai direto para o editor, numa frase só.${S.platform === "linux" ? " No Linux, basta selecionar o texto." : ""}`
+      : "Esse atalho já está sendo usado por outro programa. Escolha outro.";
+  };
+  renderScNote(true);
+  sel.addEventListener("change", async () => {
+    const r = await setSettings({ shortcut: sel.value });
+    renderScNote(r.shortcutOk !== false);
+    if (r.shortcutOk !== false) pill(sel.value ? `Atalho: ${accLabel(sel.value)}` : "Atalho desligado", "keyboard");
+  });
+  section(
+    "shortcut",
+    "Enviar frase p/ app",
+    h("div", { class: "s-card" }, row("keyboard", "", "Atalho de teclado", "Manda o texto copiado para o editor", sel)),
+    scNote,
+  );
+
+  // Janela
+  section(
+    "window",
+    "Janela",
+    h(
+      "div",
+      { class: "s-card" },
+      row("pin", "", "Ficar por cima das outras janelas", "Para escrever enquanto assiste a um vídeo", toggle(S.settings.alwaysOnTop, (v) => setSettings({ alwaysOnTop: v }), "Ficar por cima")),
+      row("split", "", "Lado a lado", "Coloca a janela na metade direita da tela (ou volta ao tamanho anterior)", ic("chevron_right", 20), { onclick: () => onSplit() }),
+    ),
+  );
+
+  // Aparência
+  section(
+    "look",
+    "Aparência",
+    h(
+      "div",
+      { class: "s-card" },
+      row("bolt", "", "Animações", reduceMotion.matches ? "O sistema pede menos movimento: animações reduzidas" : "Transições de botões, listas e menus", toggle(S.settings.animations !== false, (v) => setSettings({ animations: v }), "Animações")),
+    ),
+  );
+
+  // Atalhos
+  const keys = [
+    [`${MOD()}+Enter`, "Salvar a frase"],
+    [`${MOD()}+B / I / U`, "Negrito, itálico, sublinhado"],
+    [`${MOD()}+Z / ${MOD()}+Y`, "Desfazer e refazer"],
+    [`${MOD()}+O`, "Ler texto de uma imagem"],
+    [`${MOD()}+V`, "Com uma imagem copiada: ler o texto dela"],
+    [`${MOD()}+F`, "Buscar nas frases"],
+    [`${MOD()}+,`, "Configurações"],
+  ];
+  section(
+    "keys",
+    "Atalhos do teclado",
+    h("div", { class: "s-card" }, h("dl", { class: "info-grid", style: "padding:14px 16px;gap:10px 18px" }, keys.map(([k, t]) => [h("dt", {}, h("span", { class: "kbd-chip", text: k })), h("dd", { style: "font-weight:500", text: t })]))),
+  );
+
+  // Atualizações
+  const upBtn = h("button", { class: "btn secondary small", type: "button", text: "Verificar atualizações" });
+  upBtn.onclick = async () => {
+    upBtn.disabled = true;
+    upBtn.textContent = "Procurando…";
+    const r = await rf.checkUpdate();
+    upBtn.disabled = false;
+    upBtn.textContent = "Verificar atualizações";
+    if (r?.error) pill(r.error);
+    else if (r?.available) {
+      showUpdate(r);
+      const v = await ask({
+        title: `Versão ${r.version} disponível`,
+        text: "Baixe o instalador e abra: ele instala por cima, sem perder suas frases.",
+        buttons: [
+          { label: "Depois", value: false, cls: "ghost" },
+          { label: "Baixar", value: true, cls: "primary" },
+        ],
+      });
+      if (v) rf.openExternal(r.url);
+    } else pill("Você já tem a versão mais nova", "check");
+  };
+  section(
+    "updates",
+    "Atualizações",
+    h("div", { class: "s-card" }, row("download", "", `Versão ${S.version}`, "Instala a nova versão por cima, sem perder suas frases", upBtn)),
+  );
+
+  function scrollTo(key) {
+    const el = key && sections[key];
+    if (!el) return;
+    el.scrollIntoView({ behavior: anim() ? "smooth" : "auto", block: "start" });
+    const card = el.querySelector(".s-card");
+    if (card && anim()) card.animate([{ boxShadow: "0 0 0 0 rgba(37,87,214,0)" }, { boxShadow: "0 0 0 4px rgba(37,87,214,0.25)" }, { boxShadow: "0 0 0 0 rgba(37,87,214,0)" }], { duration: 1400, delay: 250 });
+    if (key === "sync" && !urlIn.value) setTimeout(() => urlIn.focus({ preventScroll: true }), 300);
+  }
+
+  function close() {
+    if (!settingsUI) return;
+    clearTimeout(goalTimer);
+    if (+goalN.textContent !== (S.settings.dailyGoal || 10)) setSettings({ dailyGoal: +goalN.textContent });
+    dropLayer(layer);
+    settingsUI = null;
+    removeAnimated(scrim);
+    removeAnimated(drawer);
+    ui.settingsBtn.focus({ preventScroll: true });
+  }
+
+  settingsUI = {
+    scrollTo,
+    renderSync,
+    refresh() {
+      if (document.activeElement !== goalN) goalN.textContent = String(S.settings.dailyGoal || 10);
+      keyRow.sub.textContent = S.hasApiKey ? "Configurada" : "Não configurada";
+      aiSw.input.checked = !!S.settings.aiEnabled;
+    },
+  };
+  setTimeout(() => scrollTo(focusKey), anim() ? 200 : 0);
+  if (openKey) setTimeout(() => apiKeyDialog(), anim() ? 260 : 0);
+}
+
+async function reloadSyncState() {
+  const st = await rf.state();
+  S.sync = st.sync;
+  renderSyncButton();
+}
+
+function apiKeyDialog() {
+  const d = dialog({ label: "Chave da API de IA" });
+  const input = h("input", { class: "input mono", type: "password", placeholder: "sk-ant-…", autocomplete: "off", spellcheck: "false" });
+  const save = h("button", { class: "btn primary", type: "button", text: "Salvar" });
+  const remove = h("button", { class: "btn ghost", type: "button", text: "Remover chave" });
+  remove.hidden = !S.hasApiKey;
+  save.onclick = async () => {
+    const v = input.value.trim();
+    if (!v) {
+      replay(input, "shake");
+      return;
+    }
+    S.hasApiKey = await rf.setApiKey(v);
+    d.close();
+    settingsUI?.refresh();
+    pill("Chave salva", "check");
+  };
+  remove.onclick = async () => {
+    S.hasApiKey = await rf.setApiKey("");
+    d.close();
+    settingsUI?.refresh();
+    pill("Chave removida");
+  };
+  input.addEventListener("keydown", (e) => e.key === "Enter" && save.click());
+  d.box.append(
+    h("h3", { text: "Chave da API de IA" }),
+    h("p", { text: "A revisão usa a sua chave da API da Anthropic. Ela fica guardada só neste computador, protegida pelo sistema." }),
+    input,
+    h("p", { style: "margin-top:10px;font-size:13px" }, h("a", { href: "#", text: "Criar uma chave em console.anthropic.com", onclick: (e) => (e.preventDefault(), rf.openExternal("https://console.anthropic.com/settings/keys")) })),
+    h("div", { class: "actions-row" }, remove, h("span", { style: "flex:1" }), h("button", { class: "btn ghost", type: "button", text: "Cancelar", onclick: () => d.close() }), save),
+  );
+  setTimeout(() => input.focus(), 50);
+}
+
+// =====================================================================
+// PIN
+// =====================================================================
+
+function pinEntry(onComplete) {
+  let pin = "";
+  let enabled = true;
+  const dots = h("div", { class: "dots", "aria-hidden": "true" }, [0, 1, 2, 3].map(() => h("i")));
+  const paint = () => [...dots.children].forEach((d, i) => d.classList.toggle("on", i < pin.length));
+  const press = (k) => {
+    if (!enabled) return;
+    if (k === "back") pin = pin.slice(0, -1);
+    else if (pin.length < 4) pin += k;
+    paint();
+    if (pin.length === 4) {
+      const p = pin;
+      enabled = false;
+      setTimeout(() => onComplete(p), anim() ? 120 : 0);
+    }
+  };
+  const key = (k, label) => {
+    const b = h("button", { class: `key ${k === "back" ? "plain" : ""}`, type: "button", "aria-label": k === "back" ? "Apagar" : k }, label);
+    b.addEventListener("click", () => press(k));
+    b.dataset.k = k;
+    return b;
+  };
+  const pad = h("div", { class: "keypad" }, ["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((k) => key(k, k)), h("span"), key("0", "0"), key("back", ic("backspace", 24)));
+  const onKey = (e) => {
+    let k = null;
+    if (/^[0-9]$/.test(e.key)) k = e.key;
+    else if (e.key === "Backspace") k = "back";
+    if (!k) return false;
+    e.preventDefault();
+    const b = pad.querySelector(`[data-k="${k}"]`);
+    if (b && anim()) {
+      b.classList.add("press");
+      setTimeout(() => b.classList.remove("press"), 120);
+    }
+    press(k);
+    return true;
+  };
+  return {
+    el: h("div", {}, dots, pad),
+    onKey,
+    reset() {
+      pin = "";
+      enabled = true;
+      paint();
+    },
+    shake() {
+      replay(dots, "shake");
+    },
+    setEnabled(v) {
+      enabled = v;
+    },
+  };
+}
+
+/** Criar ou trocar o PIN (digitar duas vezes). */
+function pinSetupDialog() {
+  return new Promise((resolve) => {
+    let ok = false;
+    let first = null;
+    const d = dialog({ label: "PIN", onClose: () => (document.removeEventListener("keydown", onKey, true), resolve(ok)) });
+    const title = h("h3", { text: "Crie um PIN", style: "text-align:center" });
+    const sub = h("p", { text: "4 números para abrir o app", style: "text-align:center" });
+    const entry = pinEntry(async (pin) => {
+      if (first == null) {
+        first = pin;
+        title.textContent = "Confirme o PIN";
+        sub.textContent = "Digite os mesmos 4 números";
+        sub.style.color = "";
+        entry.reset();
+      } else if (pin !== first) {
+        first = null;
+        entry.shake();
+        entry.reset();
+        title.textContent = "Crie um PIN";
+        sub.textContent = "Os PINs não eram iguais. Tente de novo.";
+        sub.style.color = "var(--orange)";
+      } else {
+        ok = await rf.setPin(pin);
+        d.close();
+      }
+    });
+    const onKey = (e) => {
+      if (topLayer() !== d.layer) return;
+      if (entry.onKey(e)) e.stopPropagation();
+    };
+    document.addEventListener("keydown", onKey, true);
+    d.box.style.width = "min(360px, 100%)";
+    d.box.append(title, sub, entry.el, h("div", { class: "actions-row", style: "justify-content:center" }, h("button", { class: "btn ghost", type: "button", text: "Cancelar", onclick: () => d.close() })));
+  });
+}
+
+let lockEl = null;
+let pendingSent = null;
+
+function showLock() {
+  if (lockEl) return;
+  S.locked = true;
+  closeMenu();
+  closePop();
+  const sub = h("div", { class: "sub", text: "Digite seu PIN" });
+  let waitTimer = null;
+  const entry = pinEntry(async (pin) => {
+    const r = await rf.checkPin(pin);
+    if (r.ok) return hideLock();
+    entry.shake();
+    entry.reset();
+    if (r.waitMs > 0) {
+      entry.setEnabled(false);
+      const until = Date.now() + r.waitMs;
+      const tick = () => {
+        const s = Math.ceil((until - Date.now()) / 1000);
+        if (s <= 0) {
+          entry.setEnabled(true);
+          sub.textContent = "Digite seu PIN";
+          sub.classList.remove("err");
+          return;
+        }
+        sub.textContent = `Muitas tentativas. Tente de novo em ${s} s`;
+        sub.classList.add("err");
+        waitTimer = setTimeout(tick, 500);
+      };
+      tick();
+    } else {
+      sub.textContent = "PIN incorreto";
+      sub.classList.add("err");
+    }
+  });
+  lockEl = h("div", { class: "lock", role: "dialog", "aria-modal": "true", "aria-label": "App bloqueado" }, h("div", { class: "mark" }, ic("app_mark", 52)), h("h2", { text: "Rascunho de Frases" }), sub, entry.el);
+  lockEl._entry = entry;
+  lockEl._stop = () => clearTimeout(waitTimer);
+  document.body.append(lockEl);
+  document.activeElement?.blur?.();
+}
+
+function hideLock() {
+  if (!lockEl) return;
+  S.locked = false;
+  lockEl._stop();
+  const el = lockEl;
+  lockEl = null;
+  removeAnimated(el);
+  if (pendingSent != null) {
+    const t = pendingSent;
+    pendingSent = null;
+    putTextInEditor(t);
+  }
+}
+
+// =====================================================================
+// Leitor de texto de imagens
+// =====================================================================
+
+let ocrUI = null;
+
+function preselect(lines, height) {
+  if (lines.length <= 3) {
+    for (const l of lines) l.sel = true;
+    return;
+  }
+  let any = false;
+  for (const l of lines) {
+    if (l.box.y + l.box.h / 2 > height * 0.55) {
+      l.sel = true;
+      any = true;
+    }
+  }
+  if (!any) for (const l of lines) l.sel = true;
+}
+
+function openOcr(src = null) {
+  if (ocrUI) {
+    if (src) ocrUI.load(src);
+    return;
+  }
+  closeMenu();
+  closePop();
+  const o = { lines: [], w: 0, h: 0, s: 1, tx: 0, ty: 0, fitted: true, url: null, seq: 0, merge: !!S.settings.mergeLines, full: false, drag: null, reading: false };
+
+  const img = h("img", { alt: "", draggable: "false" });
+  const canvas = h("div", { class: "canvas" }, img);
+  const msg = h("div", { class: "stage-msg", hidden: true });
+  const openBtn = h("button", { class: "btn primary", type: "button" }, ic("image", 20), "Abrir imagem");
+  const pasteBtn = h("button", { class: "btn secondary", type: "button" }, ic("paste", 20), "Colar imagem");
+  const drop = h(
+    "div",
+    { class: "drop-zone" },
+    h("div", { class: "big" }, ic("image", 36)),
+    h("h3", { text: "Escolha uma imagem com texto em inglês" }),
+    h("div", { text: `Arraste a imagem para cá, cole com ${MOD()}+V (por exemplo, um print da tela do vídeo) ou abra um arquivo. Funciona sem internet.` }),
+    h("div", { class: "row" }, openBtn, pasteBtn),
+  );
+  const fitBtn = iconBtn("zoom_out", "Ver a imagem inteira (0)", () => fit(true));
+  const fullBtn = iconBtn("fullscreen", "Tela cheia (F)", () => setFull(!o.full));
+  const tools = h("div", { class: "stage-tools", hidden: true }, fitBtn, fullBtn);
+  const fullCount = h("span");
+  const fullAll = h("button", { class: "btn secondary small", type: "button" });
+  const fullUse = h("button", { class: "btn primary small", type: "button", text: "Usar texto" });
+  const fullBar = h("div", { class: "full-bar" }, fullCount, fullAll, fullUse);
+  const stage = h("div", { class: "stage empty" }, drop, canvas, tools, msg, fullBar);
+
+  const selInfo = h("span");
+  const allBtn = h("button", { class: "btn ghost small", type: "button" });
+  const lines = h("div", { class: "lines" });
+  const mergeSw = toggle(o.merge, (v) => {
+    o.merge = v;
+    update();
+  }, "Juntar linhas da legenda numa frase");
+  const preview = h("div", { class: "preview none" });
+  const useBtn = h("button", { class: "btn primary block", type: "button" }, ic("check", 20), "Usar texto", h("span", { class: "kbd", text: "Enter" }));
+  const side = h(
+    "div",
+    { class: "ocr-side" },
+    h("div", { class: "sec sel-row" }, selInfo, allBtn),
+    lines,
+    h("div", { class: "sec merge-row" }, ic("layers", 18), h("span", { text: "Juntar linhas da legenda numa frase" }), mergeSw),
+    h("div", { class: "sec" }, h("div", { class: "preview-label" }, h("span", { text: "Texto extraído" })), preview),
+    h("div", { class: "sec", style: "border-bottom:0" }, useBtn),
+  );
+  const el = h(
+    "div",
+    { class: "ocr", role: "dialog", "aria-modal": "true", "aria-label": "Ler texto da imagem" },
+    h(
+      "div",
+      { class: "ocr-top" },
+      iconBtn("back", "Voltar (Esc)", () => close()),
+      h("h2", { text: "Ler texto da imagem" }),
+      iconBtn("image", `Abrir outra imagem (${MOD()}+O)`, () => openFile()),
+      iconBtn("paste", `Colar imagem (${MOD()}+V)`, () => pasteImage()),
+    ),
+    h("div", { class: "ocr-body" }, stage, side),
+  );
+  layersEl.append(el);
+  const layer = pushLayer({
+    kind: "ocr",
+    close() {
+      if (o.full) setFull(false);
+      else close();
+    },
+  });
+
+  function setMsg(text, spin = false, autoHideMs = 0) {
+    clearTimeout(o.msgTimer);
+    if (!text) {
+      msg.hidden = true;
+      return;
+    }
+    msg.replaceChildren(spin ? h("span", { class: "spinner", style: "width:16px;height:16px;border-width:2px" }) : null, h("span", { text }));
+    msg.hidden = false;
+    if (anim()) replay(msg, "pop-anim");
+    if (autoHideMs) o.msgTimer = setTimeout(() => (msg.hidden = true), autoHideMs);
+  }
+
+  function apply(smooth = false) {
+    canvas.classList.toggle("smooth", smooth && anim());
+    canvas.style.transform = `translate(${o.tx}px, ${o.ty}px) scale(${o.s})`;
+    canvas.style.setProperty("--inv", String(1 / o.s));
+  }
+
+  function fit(smooth = false) {
+    if (!o.w) return;
+    const sw = stage.clientWidth, sh = stage.clientHeight;
+    const pad = o.full ? 20 : 32;
+    o.s = Math.min((sw - pad * 2) / o.w, (sh - pad * 2 - (o.full ? 60 : 0)) / o.h, 4);
+    o.tx = (sw - o.w * o.s) / 2;
+    o.ty = (sh - o.h * o.s - (o.full ? 60 : 0)) / 2;
+    o.fitted = true;
+    apply(smooth);
+  }
+
+  function zoomAt(mx, my, k) {
+    const ns = Math.max(0.05, Math.min(10, o.s * k));
+    o.tx = mx - ((mx - o.tx) * ns) / o.s;
+    o.ty = my - ((my - o.ty) * ns) / o.s;
+    o.s = ns;
+    o.fitted = false;
+    apply(false);
+  }
+
+  function setFull(v) {
+    o.full = v;
+    el.classList.toggle("full", v);
+    fullBtn.replaceChildren(ic(v ? "fullscreen_exit" : "fullscreen", 22));
+    fullBtn.title = v ? "Sair da tela cheia (F)" : "Tela cheia (F)";
+    requestAnimationFrame(() => fit(true));
+  }
+
+  stage.addEventListener(
+    "wheel",
+    (e) => {
+      if (!o.w) return;
+      e.preventDefault();
+      const r = stage.getBoundingClientRect();
+      zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016)));
+    },
+    { passive: false },
+  );
+  stage.addEventListener("pointerdown", (e) => {
+    if (!o.w || e.button !== 0 || e.target.closest(".stage-tools, .full-bar, .stage-msg, .drop-zone")) return;
+    o.drag = { x: e.clientX, y: e.clientY, tx: o.tx, ty: o.ty, moved: false, box: e.target.closest(".box") };
+    stage.setPointerCapture(e.pointerId);
+  });
+  stage.addEventListener("pointermove", (e) => {
+    const d = o.drag;
+    if (!d) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    if (!d.moved && Math.hypot(dx, dy) > 4) {
+      d.moved = true;
+      stage.classList.add("dragging");
+    }
+    if (d.moved) {
+      o.tx = d.tx + dx;
+      o.ty = d.ty + dy;
+      o.fitted = false;
+      apply(false);
+    }
+  });
+  const endDrag = () => {
+    const d = o.drag;
+    o.drag = null;
+    stage.classList.remove("dragging");
+    if (d && !d.moved && d.box) {
+      const l = o.lines[+d.box.dataset.i];
+      if (l) {
+        l.sel = !l.sel;
+        update();
+      }
+    }
+  };
+  stage.addEventListener("pointerup", endDrag);
+  stage.addEventListener("pointercancel", () => {
+    o.drag = null;
+    stage.classList.remove("dragging");
+  });
+  stage.addEventListener("dblclick", (e) => {
+    if (!o.w || e.target.closest(".box, .stage-tools, .full-bar, .drop-zone")) return;
+    if (o.fitted) {
+      const r = stage.getBoundingClientRect();
+      zoomAt(e.clientX - r.left, e.clientY - r.top, 2);
+      apply(true);
+    } else fit(true);
+  });
+  stage.addEventListener("dragover", (e) => {
+    if ([...(e.dataTransfer?.types || [])].includes("Files")) {
+      e.preventDefault();
+      stage.classList.add("over");
+    }
+  });
+  stage.addEventListener("dragleave", () => stage.classList.remove("over"));
+  stage.addEventListener("drop", (e) => {
+    stage.classList.remove("over");
+    const f = [...(e.dataTransfer?.files || [])].find((x) => x.type.startsWith("image/"));
+    if (f) {
+      e.preventDefault();
+      e.stopPropagation();
+      load(f);
+    }
+  });
+
+  const toggleAll = () => {
+    const all = o.lines.length && o.lines.every((l) => l.sel);
+    for (const l of o.lines) l.sel = !all;
+    update();
+  };
+  allBtn.onclick = toggleAll;
+  fullAll.onclick = toggleAll;
+  openBtn.onclick = () => openFile();
+  pasteBtn.onclick = () => pasteImage();
+  const use = () => {
+    const text = buildText();
+    if (!text) return;
+    close();
+    putTextInEditor(text);
+  };
+  useBtn.onclick = use;
+  fullUse.onclick = use;
+
+  async function openFile() {
+    const r = await rf.ocrOpen();
+    if (!r) return;
+    if (r.error) return pill(r.error);
+    load(r);
+  }
+
+  async function pasteImage() {
+    const r = await rf.clipboardImage();
+    if (!r) return pill("Nenhuma imagem copiada. Tire um print ou copie uma imagem primeiro.");
+    load(r);
+  }
+
+  function buildText() {
+    return join(o.lines.filter((l) => l.sel).map((l) => l.text), o.merge);
+  }
+
+  function drawBoxes() {
+    canvas.querySelectorAll(".box").forEach((b) => b.remove());
+    o.lines.forEach((l, i) => {
+      const pad = Math.max(3, l.box.h * 0.18);
+      const b = h("div", {
+        class: "box",
+        "data-i": String(i),
+        title: l.text,
+        style: `left:${l.box.x - pad}px;top:${l.box.y - pad}px;width:${l.box.w + pad * 2}px;height:${l.box.h + pad * 2}px;animation-delay:${Math.min(i, 20) * 35}ms`,
+      });
+      canvas.append(b);
+    });
+  }
+
+  function update() {
+    const total = o.lines.length;
+    const n = o.lines.filter((l) => l.sel).length;
+    const allSel = total > 0 && n === total;
+    canvas.querySelectorAll(".box").forEach((b) => b.classList.toggle("sel", !!o.lines[+b.dataset.i]?.sel));
+    const info = total === 0 ? (o.w ? (o.reading ? "Lendo o texto…" : "Nenhuma linha de texto") : "Nenhuma imagem") : null;
+    if (info) selInfo.textContent = info;
+    else selInfo.replaceChildren(h("b", { text: `${n} de ${total}` }), total === 1 ? " linha selecionada" : " linhas selecionadas");
+    fullCount.replaceChildren(...selInfo.cloneNode(true).childNodes);
+    allBtn.hidden = total === 0;
+    fullAll.hidden = total === 0;
+    allBtn.textContent = allSel ? "Limpar seleção" : "Selecionar tudo";
+    fullAll.textContent = allBtn.textContent;
+    lines.replaceChildren(
+      ...o.lines.map((l, i) => {
+        const r = h("div", { class: `line-row ${l.sel ? "sel" : ""}`, role: "checkbox", "aria-checked": String(l.sel), tabindex: "0", style: `animation-delay:${Math.min(i, 15) * 25}ms` }, checkMark(l.sel), h("span", { text: l.text }));
+        r.style.animation = o.listShown ? "none" : "";
+        const flip = () => {
+          l.sel = !l.sel;
+          update();
+          lines.children[i]?.focus();
+        };
+        r.addEventListener("click", flip);
+        r.addEventListener("keydown", (e) => {
+          if (e.key === " " || e.key === "Enter") {
+            e.preventDefault();
+            e.stopPropagation();
+            flip();
+          }
+        });
+        const box = () => canvas.querySelector(`.box[data-i="${i}"]`);
+        r.addEventListener("mouseenter", () => box()?.style.setProperty("border-color", "#ffd166"));
+        r.addEventListener("mouseleave", () => box()?.style.removeProperty("border-color"));
+        return r;
+      }),
+    );
+    if (o.lines.length) o.listShown = true;
+    const text = buildText();
+    preview.textContent = text || "Nenhum texto selecionado";
+    preview.classList.toggle("none", !text);
+    useBtn.disabled = !text;
+    fullUse.disabled = !text;
+  }
+
+  async function load(src) {
+    const seq = ++o.seq;
+    let bytes;
+    try {
+      if (src instanceof File) {
+        if (src.size > 40 * 1024 * 1024) return pill("Imagem grande demais (máximo 40 MB)");
+        bytes = new Uint8Array(await src.arrayBuffer());
+      } else bytes = src.bytes instanceof Uint8Array ? src.bytes : new Uint8Array(src.bytes);
+    } catch {
+      return pill("Não deu para abrir a imagem");
+    }
+    const url = URL.createObjectURL(new Blob([bytes]));
+    const probe = new Image();
+    probe.src = url;
+    try {
+      await probe.decode();
+    } catch {
+      URL.revokeObjectURL(url);
+      if (seq === o.seq) pill("Não deu para abrir a imagem");
+      return;
+    }
+    if (seq !== o.seq || !ocrUI) return URL.revokeObjectURL(url);
+    if (o.url) URL.revokeObjectURL(o.url);
+    o.url = url;
+    img.src = url;
+    o.w = probe.naturalWidth;
+    o.h = probe.naturalHeight;
+    canvas.style.width = `${o.w}px`;
+    canvas.style.height = `${o.h}px`;
+    img.style.width = `${o.w}px`;
+    img.style.height = `${o.h}px`;
+    stage.classList.remove("empty");
+    tools.hidden = false;
+    o.lines = [];
+    o.listShown = false;
+    drawBoxes();
+    fit(false);
+    if (anim()) canvas.animate([{ opacity: 0, transform: `translate(${o.tx}px, ${o.ty + 12}px) scale(${o.s * 0.97})` }, { opacity: 1, transform: canvas.style.transform }], { duration: 380, easing: "cubic-bezier(0.2,0.8,0.2,1)" });
+    const scan = h("div", { class: "scanline" });
+    canvas.append(scan);
+    o.reading = true;
+    update();
+    setMsg("Lendo o texto…", true);
+    const r = await rf.ocrRead(bytes);
+    scan.remove();
+    if (seq !== o.seq || !ocrUI) return;
+    o.reading = false;
+    if (r?.error) {
+      setMsg(r.error);
+      update();
+      return;
+    }
+    o.lines = (r.lines || []).map((l) => ({ ...l, sel: false }));
+    preselect(o.lines, o.h);
+    drawBoxes();
+    update();
+    setMsg(o.lines.length ? "Clique nos textos para escolher · role para ampliar" : "Nenhuma linha de texto encontrada", false, o.lines.length ? 3200 : 0);
+  }
+
+  const onResize = () => o.fitted && fit(false);
+  window.addEventListener("resize", onResize);
+
+  function close() {
+    if (!ocrUI) return;
+    ocrUI = null;
+    o.seq++;
+    dropLayer(layer);
+    window.removeEventListener("resize", onResize);
+    removeAnimated(el, () => o.url && URL.revokeObjectURL(o.url));
+  }
+
+  ocrUI = {
+    load,
+    openFile,
+    pasteImage,
+    onKey(e) {
+      const mod = e.ctrlKey || e.metaKey;
+      if (e.target.closest?.("input, select, textarea")) return false;
+      if (mod && e.key.toLowerCase() === "a" && o.lines.length) {
+        toggleAll();
+        return true;
+      }
+      if (mod && e.key.toLowerCase() === "o") {
+        openFile();
+        return true;
+      }
+      if (!mod && e.key === "Enter" && !e.target.closest?.(".line-row, button")) {
+        use();
+        return true;
+      }
+      if (!mod && (e.key === "f" || e.key === "F") && o.w) {
+        setFull(!o.full);
+        return true;
+      }
+      if (!mod && e.key === "0" && o.w) {
+        fit(true);
+        return true;
+      }
+      return false;
+    },
+  };
+  update();
+  if (src) load(src);
+  else openBtn.focus();
+}
+
+// =====================================================================
+// Teclado, colar e arrastar (janela toda)
+// =====================================================================
+
+function isTyping(el) {
+  return !!el?.closest?.("input, select, textarea, [contenteditable='true']");
+}
+
+document.addEventListener(
+  "keydown",
+  (e) => {
+    if (lockEl) {
+      if (!lockEl._entry.onKey(e) && !(e.key === "Tab")) e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    const mod = e.ctrlKey || e.metaKey;
+    const top = topLayer();
+    if (e.key === "Escape") {
+      if (top) {
+        e.preventDefault();
+        e.stopPropagation();
+        top.close();
+      } else if (document.activeElement === ui.textbox && editor.isEmpty()) {
+        setOpen(false);
+      }
+      return;
+    }
+    if (top?.kind === "ocr" && ocrUI?.onKey(e)) {
+      e.preventDefault();
+      return;
+    }
+    if (mod && !e.altKey && e.key === ",") {
+      e.preventDefault();
+      openSettings();
+      return;
+    }
+    if (top && top.kind !== "pop" && top.kind !== "menu") return;
+    if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "o") {
+      e.preventDefault();
+      openOcr();
+    } else if (mod && !e.altKey && e.key.toLowerCase() === "f") {
+      e.preventDefault();
+      ui.search.focus();
+      ui.search.select();
+    } else if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "l") {
+      e.preventDefault();
+      if (S.lock.enabled) rf.lockNow();
+      else pill("Ligue o bloqueio nas configurações primeiro", "lock");
+    } else if (mod && !e.altKey && e.key.toLowerCase() === "n") {
+      e.preventDefault();
+      setOpen(true, true);
+    } else if (!mod && !e.altKey && e.key.length === 1 && e.key !== " " && !isTyping(e.target)) {
+      // Começar a digitar em qualquer lugar escreve no editor
+      if (!editorOpen) setOpen(true, false);
+      editor.focus(true);
+    }
+  },
+  true,
+);
+
+document.addEventListener("paste", (e) => {
+  if (lockEl) return;
+  const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
+  const hasText = !!e.clipboardData?.getData("text/plain");
+  const top = topLayer();
+  if (top?.kind === "ocr") {
+    if (files[0] && !isTyping(e.target)) {
+      e.preventDefault();
+      ocrUI?.load(files[0]);
+    }
+    return;
+  }
+  if (top && top.kind !== "pop" && top.kind !== "menu") return;
+  if (files[0] && (!hasText || !isTyping(e.target))) {
+    e.preventDefault();
+    openOcr(files[0]);
+  } else if (hasText && !isTyping(e.target)) {
+    e.preventDefault();
+    putTextInEditor(e.clipboardData.getData("text/plain"));
+  }
+});
+
+window.addEventListener("dragover", (e) => {
+  if ([...(e.dataTransfer?.types || [])].includes("Files")) e.preventDefault();
+});
+window.addEventListener("drop", (e) => {
+  const f = [...(e.dataTransfer?.files || [])].find((x) => x.type.startsWith("image/"));
+  if (!e.dataTransfer?.types?.includes("Files")) return;
+  e.preventDefault();
+  ui.editorCard?.classList.remove("drop");
+  if (lockEl) return;
+  if (f) openOcr(f);
+  else pill("Arraste uma imagem (PNG, JPG…) para ler o texto");
+});
+
+// =====================================================================
+// Início
+// =====================================================================
+
+async function boot() {
+  const st = await rf.state();
+  Object.assign(S, st);
+  applyAnimClass();
+  reduceMotion.addEventListener?.("change", applyAnimClass);
+  buildMain();
+  renderPin();
+  renderSyncButton();
+  refreshCounters();
+  renderList("boot");
+  if (S.draft) {
+    editor.setContent(S.draft);
+    setOpen(true, false);
+  } else setOpen(innerWidth >= 900, false);
+  updateEditorMeta();
+  if (S.locked) showLock();
+  requestAnimationFrame(() => {
+    appEl.classList.remove("booting");
+    appEl.removeAttribute("aria-busy");
+    if (!S.locked && editorOpen) editor.focus(true);
+  });
+
+  rf.on("data", (d) => {
+    if (d.phrases) S.phrases = d.phrases;
+    if (d.settings) S.settings = d.settings;
+    applyAnimClass();
+    renderPin();
+    ui.aiSwitch.input.checked = !!S.settings.aiEnabled;
+    refreshAll(true);
+    settingsUI?.refresh();
+  });
+  rf.on("sync", (d) => {
+    S.sync = { ...S.sync, status: d.status, lastSyncAt: d.lastSyncAt, lastError: d.lastError };
+    renderSyncButton();
+  });
+  rf.on("send-text", (text) => {
+    if (lockEl) {
+      pendingSent = text;
+      return;
+    }
+    if (ocrUI) topLayer()?.close();
+    putTextInEditor(text);
+  });
+  rf.on("lock", () => showLock());
+  rf.on("update", (r) => showUpdate(r));
+
+  // Virada do dia: data e contadores
+  let day = todayLabel();
+  setInterval(() => {
+    if (todayLabel() !== day) {
+      day = todayLabel();
+      refreshCounters();
+    }
+  }, 30_000);
+}
+
+boot();
