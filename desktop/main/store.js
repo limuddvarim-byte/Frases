@@ -10,6 +10,13 @@ const DEFAULT_SETTINGS = {
   dailyGoal: 10,
   goalModified: 0,
   goalDirty: false,
+  dayResetAt: 0,
+  dayResetModified: 0,
+  dayResetDirty: false,
+  allResetAt: 0,
+  allResetModified: 0,
+  allResetDirty: false,
+  copyMode: "chat",
   aiEnabled: true,
   mergeLines: true,
   animations: true,
@@ -19,6 +26,14 @@ const DEFAULT_SETTINGS = {
   lastUpdateCheck: 0,
   window: null,
 };
+
+// Configurações que vão para o celular pela sincronização: id do registro → campo daqui
+const SYNCED = {
+  goal: { key: "dailyGoal", clean: (v) => Math.max(1, Math.min(100, Math.round(Number(v) || 10))) },
+  dayReset: { key: "dayResetAt", clean: (v) => Math.max(0, Math.round(Number(v) || 0)) },
+  allReset: { key: "allResetAt", clean: (v) => Math.max(0, Math.round(Number(v) || 0)) },
+};
+const INTERNAL = new Set(Object.keys(SYNCED).flatMap((id) => [`${id}Modified`, `${id}Dirty`, id === "goal" ? null : SYNCED[id].key]).filter(Boolean));
 
 const DEFAULT_SYNC = { url: "", code: "", lastSeq: 0, lastSyncAt: 0, lastError: "" };
 
@@ -119,20 +134,33 @@ export class Store {
   setSettings(patch) {
     const s = this.data.settings;
     for (const [k, v] of Object.entries(patch || {})) {
-      if (!(k in DEFAULT_SETTINGS) || k === "goalModified" || k === "goalDirty") continue;
-      if (k === "dailyGoal") {
-        const g = Math.max(1, Math.min(100, Math.round(Number(v) || 10)));
-        if (g !== s.dailyGoal) {
-          s.dailyGoal = g;
-          s.goalModified = Math.max(this.now(), s.goalModified + 1);
-          s.goalDirty = true;
-        }
-      } else {
-        s[k] = v;
-      }
+      if (!(k in DEFAULT_SETTINGS) || INTERNAL.has(k)) continue;
+      if (k === "dailyGoal") this.setSynced("goal", v);
+      else if (k === "copyMode") s.copyMode = v === "rich" ? "rich" : "chat";
+      else s[k] = v;
     }
     this.changed("settings");
     return s;
+  }
+
+  /** Muda uma configuração sincronizada e marca para enviar. */
+  setSynced(id, value) {
+    const s = this.data.settings;
+    const { key, clean } = SYNCED[id];
+    const v = clean(value);
+    if (v === s[key]) return false;
+    s[key] = v;
+    s[`${id}Modified`] = Math.max(this.now(), (s[`${id}Modified`] || 0) + 1);
+    s[`${id}Dirty`] = true;
+    return true;
+  }
+
+  /** Zera os contadores de hoje ("day") ou de todos os tempos ("all"), sem apagar frases. */
+  resetCounters(which) {
+    const id = which === "all" ? "allReset" : "dayReset";
+    this.setSynced(id, Math.max(this.now(), (this.data.settings[SYNCED[id].key] || 0) + 1));
+    this.changed("settings");
+    return this.data.settings;
   }
 
   get draft() {
@@ -171,7 +199,8 @@ export class Store {
 
   markAllDirty() {
     for (const p of this.data.phrases) p.dirty = true;
-    if (this.data.settings.goalModified > 0) this.data.settings.goalDirty = true;
+    const s = this.data.settings;
+    for (const id of Object.keys(SYNCED)) if (s[`${id}Modified`] > 0) s[`${id}Dirty`] = true;
     this.scheduleSave();
   }
 
@@ -184,7 +213,9 @@ export class Store {
       data: { content: p.content, plain: p.plain, created: p.created, status: p.status, statusAt: p.statusAt },
     }));
     const s = this.data.settings;
-    if (s.goalDirty) out.push({ id: "goal", kind: "setting", modified: s.goalModified, data: { value: s.dailyGoal } });
+    for (const [id, { key }] of Object.entries(SYNCED)) {
+      if (s[`${id}Dirty`]) out.push({ id, kind: "setting", modified: s[`${id}Modified`], data: { value: s[key] } });
+    }
     return out;
   }
 
@@ -194,8 +225,8 @@ export class Store {
       if (r.kind === "phrase") {
         const p = this.find(r.id);
         if (p && p.modified === r.modified) p.dirty = false;
-      } else if (r.id === "goal" && this.data.settings.goalModified === r.modified) {
-        this.data.settings.goalDirty = false;
+      } else if (SYNCED[r.id] && this.data.settings[`${r.id}Modified`] === r.modified) {
+        this.data.settings[`${r.id}Dirty`] = false;
       }
     }
     this.scheduleSave();
@@ -227,14 +258,15 @@ export class Store {
           Object.assign(p, next);
           if (!same) changedPhrases++;
         }
-      } else if (r.kind === "setting" && r.id === "goal") {
+      } else if (r.kind === "setting" && SYNCED[r.id]) {
         const s = this.data.settings;
-        if (s.goalModified > r.modified) continue;
-        const g = Math.max(1, Math.min(100, Math.round(Number(d.value) || 10)));
-        if (g !== s.dailyGoal) changedSettings++;
-        s.dailyGoal = g;
-        s.goalModified = r.modified;
-        s.goalDirty = false;
+        const { key, clean } = SYNCED[r.id];
+        if ((s[`${r.id}Modified`] || 0) > r.modified) continue;
+        const v = clean(d.value);
+        if (v !== s[key]) changedSettings++;
+        s[key] = v;
+        s[`${r.id}Modified`] = r.modified;
+        s[`${r.id}Dirty`] = false;
       }
     }
     if (changedPhrases) this.changed("phrases");

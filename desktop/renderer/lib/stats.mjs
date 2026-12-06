@@ -12,8 +12,10 @@ export function today(now = new Date()) {
  * Total: frases adicionadas hoje, menos as apagadas por erro de digitação (as aprendidas continuam).
  * Aprendidas: marcadas como aprendidas hoje.
  */
-export function counters(phrases, goal, now = new Date()) {
-  const [from, to] = today(now);
+export function counters(phrases, goal, now = new Date(), resets = {}) {
+  const [dayStart, to] = today(now);
+  // "Zerar contagem": conta só o que aconteceu depois do último zerar (de hoje ou de todos os tempos)
+  const from = Math.max(dayStart, resets.day || 0, resets.all || 0);
   let total = 0, learned = 0;
   for (const p of phrases) {
     if (p.created >= from && p.created < to && p.status !== DELETED) total++;
@@ -31,6 +33,17 @@ export function counters(phrases, goal, now = new Date()) {
     progress: Math.min(100, Math.round((learned * 100) / Math.max(1, goal))),
     line: `${learned} ${learned === 1 ? "aprendida" : "aprendidas"} ÷ ${total} no total = ${rate}% · ${hit ? "aprendendo bastante!" : rate >= 50 ? "bom ritmo, continue" : "abaixo da meta"}`,
   };
+}
+
+/** Contagem de todos os tempos (desde o último "zerar"): frases adicionadas (menos as apagadas por engano) e aprendidas. */
+export function allTime(phrases, resets = {}) {
+  const from = resets.all || 0;
+  let total = 0, learned = 0;
+  for (const p of phrases) {
+    if (p.created >= from && p.status !== DELETED) total++;
+    if (p.status === LEARNED && p.statusAt >= from) learned++;
+  }
+  return { total, learned, since: from };
 }
 
 /** Frases que aparecem na lista: as ativas, mais novas primeiro. */

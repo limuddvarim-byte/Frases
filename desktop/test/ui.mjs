@@ -1,0 +1,295 @@
+// Teste da tela do app de computador: abre o app de verdade (Electron), usa como uma pessoa usaria
+// e tira fotos das telas. No Linux sem tela, rode com xvfb-run.
+//   SHOTS=pasta  → onde salvar as fotos (padrão: test/shots)
+//   SCALE=2      → fotos em alta resolução
+//   APP_BIN=...  → testar o app empacotado em vez do código
+import { createRequire } from "node:module";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+
+const require = createRequire(import.meta.url);
+let pw;
+try {
+  pw = require("playwright");
+} catch {
+  pw = require("playwright-core");
+}
+const electronPath = require("electron");
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const SHOTS = process.env.SHOTS || path.join(ROOT, "test", "shots");
+const SCALE = process.env.SCALE || "1";
+fs.mkdirSync(SHOTS, { recursive: true });
+
+const FAKE_AI = {
+  corrected: "I don't know what you're talking about.",
+  fixes: [
+    { original: "dont", fixed: "don't", kind: "apostrophe" },
+    { original: "your", fixed: "you're", kind: "spelling" },
+  ],
+};
+
+const userData = fs.mkdtempSync(path.join(os.tmpdir(), "rf-ui-"));
+// APP_BIN: testar o app já empacotado (ex.: dist/linux-unpacked/rascunho-de-frases)
+const app = await pw._electron.launch({
+  executablePath: process.env.APP_BIN || electronPath,
+  args: [...(process.env.APP_BIN ? [] : [ROOT]), "--no-sandbox", `--force-device-scale-factor=${SCALE}`],
+  env: { ...process.env, RF_USER_DATA: userData, RF_NO_UPDATES: "1", RF_FAKE_AI: JSON.stringify(FAKE_AI) },
+});
+const page = await app.firstWindow();
+const errors = [];
+page.on("pageerror", (e) => errors.push(e.message));
+page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+
+let n = 0;
+async function shot(name) {
+  await page.waitForTimeout(700);
+  const file = path.join(SHOTS, `${String(++n).padStart(2, "0")}_${name}.png`);
+  await page.screenshot({ path: file });
+  console.log("  foto:", path.basename(file));
+}
+
+async function step(name, fn) {
+  process.stdout.write(`- ${name}\n`);
+  await fn();
+}
+
+const clipboardText = () => app.evaluate(({ clipboard }) => clipboard.readText());
+const clipboardHtml = () =>
+  app.evaluate(async ({ clipboard }) => {
+    for (const it of await clipboard.read()) if (it.types.includes("text/html")) return await (await it.getType("text/html")).text();
+    return "";
+  });
+const state = () => page.evaluate(() => window.rf.state());
+const text = (sel) => page.locator(sel).first().innerText();
+
+/** Seleciona um trecho do editor (como arrastar o mouse por cima). */
+async function selectInEditor(word) {
+  await page.evaluate((w) => {
+    const box = document.querySelector(".textbox");
+    const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+    let acc = "";
+    const nodes = [];
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+      nodes.push([t, acc.length]);
+      acc += t.data;
+    }
+    const start = acc.indexOf(w), end = start + w.length;
+    const at = (pos) => {
+      for (let i = nodes.length - 1; i >= 0; i--) if (pos >= nodes[i][1]) return [nodes[i][0], pos - nodes[i][1]];
+      return [box, 0];
+    };
+    box.focus();
+    const [a, ao] = at(start), [b, bo] = at(end);
+    getSelection().setBaseAndExtent(a, ao, b, bo);
+  }, word);
+  await page.waitForTimeout(50);
+}
+
+async function resize(width, height) {
+  await app.evaluate(({ BrowserWindow }, [w, h]) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    win.unmaximize();
+    win.setSize(w, h);
+  }, [width, height]);
+  await page.waitForTimeout(400);
+}
+
+try {
+  await page.waitForSelector(".app:not(.booting)");
+  await resize(1240, 860);
+
+  await step("tela inicial vazia", async () => {
+    assert.equal(await text(".num .val"), "0");
+    assert.match(await text(".empty"), /Nenhuma frase/);
+    await shot("inicio");
+  });
+
+  await step("escrever, formatar só uma palavra e salvar (sem IA)", async () => {
+    await page.click(".ai-row .switch");
+    assert.equal((await state()).settings.aiEnabled, false);
+    await page.click(".textbox");
+    await page.keyboard.type("I really mean it");
+    await selectInEditor("really");
+    await page.click('.fmt[aria-label^="Negrito"]');
+    await page.click('.fmt[aria-label="Cor do texto"]');
+    await page.click('.pop .sw[aria-label="Azul"]');
+    // Depois de formatar a seleção, o que se digita no fim volta ao estilo padrão
+    await page.keyboard.press("End");
+    await page.keyboard.type(" now");
+    await shot("editor_formatado");
+    await page.keyboard.press("Control+Enter");
+    await page.waitForSelector(".card");
+    const st = await state();
+    assert.equal(st.phrases.length, 1);
+    const c = JSON.parse(st.phrases[0].content);
+    assert.equal(c.t, "I really mean it now");
+    assert.deepEqual(c.s.find((s) => s[0] === "b"), ["b", 2, 8]);
+    assert.ok(c.s.some((s) => s[0] === "fg" && s[1] === 2 && s[2] === 8));
+    assert.equal(await text(".num .val"), "1");
+    assert.equal((await page.locator(".card strong, .card span[style*='font-weight']").count()) > 0, true);
+  });
+
+  await step("clicar na frase copia com o negrito para o ChatGPT (**palavra**)", async () => {
+    await page.click(".card .text");
+    await page.waitForSelector('.pill:has-text("negrito como")');
+    assert.equal(await clipboardText(), "I **really** mean it now");
+    await shot("frase_copiada");
+  });
+
+  await step("botão direito: copiar com formatação (Word, Docs)", async () => {
+    await page.click(".card .text", { button: "right" });
+    await page.waitForSelector(".menu");
+    await shot("menu_da_frase");
+    await page.click('.menu button:has-text("Copiar com formatação")');
+    await page.waitForSelector('.pill:has-text("com a formatação")');
+    assert.equal(await clipboardText(), "I really mean it now");
+    assert.match(await clipboardHtml(), /<strong>really<\/strong>/);
+  });
+
+  await step("mais frases, e uma marcada como aprendida", async () => {
+    for (const t of ["You gotta be kidding me.", "Where were you last night?", "It's not what it looks like."]) {
+      await page.click(".textbox");
+      await page.keyboard.type(t);
+      await page.keyboard.press("Control+Enter");
+      await page.waitForTimeout(250);
+    }
+    assert.equal(await page.locator(".card").count(), 4);
+    await page.locator(".card .del").nth(1).click();
+    await page.waitForSelector(".option.learned");
+    await shot("apagar_frase");
+    await page.click(".option.learned");
+    await page.waitForTimeout(700);
+    assert.equal(await page.locator(".card:not(.exiting)").count(), 3);
+    const vals = await page.locator(".num .val").allInnerTexts();
+    assert.deepEqual(vals, ["4", "1", "25%"]);
+    await shot("lista_e_contadores");
+  });
+
+  await step("revisão com IA (resposta de teste)", async () => {
+    await page.click('.icon-btn[aria-label^="Configurações"]');
+    await page.click('.s-row:has-text("Chave da API de IA")');
+    await page.fill('.dialog input[type="password"]', "sk-ant-teste");
+    await page.click('.dialog .btn:has-text("Salvar")');
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(400);
+    await page.click(".ai-row .switch");
+    await page.click(".textbox");
+    await page.keyboard.type("I dont know what your talking about.");
+    await page.click(".save-row .btn.primary");
+    await page.waitForSelector(".change");
+    assert.equal(await page.locator(".change").count(), 2);
+    await shot("revisao_ia");
+    await page.locator(".change").nth(1).click();
+    assert.match(await text(".review .btn.primary"), /Aceitar 1 e salvar/);
+    await page.locator(".change").nth(1).click();
+    await page.click('.review .btn.primary:has-text("Aceitar e salvar")');
+    await page.waitForTimeout(500);
+    const st = await state();
+    assert.ok(st.phrases.some((p) => p.plain === "I don't know what you're talking about."));
+  });
+
+  await step("configurações: contadores e zerar a contagem de hoje", async () => {
+    await page.click('.icon-btn[aria-label^="Configurações"]');
+    await page.waitForSelector(".drawer");
+    assert.match(await text('.s-row:has-text("Hoje")'), /5 frases · 1 aprendida/);
+    await shot("configuracoes");
+    await page.click('.s-row:has-text("Hoje") .btn:has-text("Zerar")');
+    await page.click('.dialog .btn:has-text("Zerar")');
+    await page.waitForTimeout(400);
+    assert.match(await text('.s-row:has-text("Hoje")'), /0 frases · 0 aprendidas/);
+    assert.match(await text('.s-row:has-text("Todos os tempos")'), /5 frases · 1 aprendida/);
+    await page.locator('.s-section h3:text-is("Sincronização")').scrollIntoViewIfNeeded();
+    await shot("configuracoes_sincronizacao");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(500);
+    assert.deepEqual(await page.locator(".num .val").allInnerTexts(), ["0", "0", "0%"]);
+    // A lista continua igual
+    assert.equal(await page.locator(".card:not(.exiting)").count(), 4);
+  });
+
+  await step("ler texto de uma imagem (OCR, sem internet)", async () => {
+    const png = await page.evaluate(() => {
+      const c = document.createElement("canvas");
+      c.width = 1280;
+      c.height = 720;
+      const g = c.getContext("2d");
+      const grad = g.createLinearGradient(0, 0, 1280, 720);
+      grad.addColorStop(0, "#27324a");
+      grad.addColorStop(1, "#0d1017");
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 1280, 720);
+      g.font = "bold 46px Arial";
+      g.textAlign = "center";
+      g.lineWidth = 6;
+      g.strokeStyle = "#000";
+      g.fillStyle = "#fff";
+      for (const [t, y] of [["You have no idea what", 590], ["I've been through.", 650]]) {
+        g.strokeText(t, 640, y);
+        g.fillText(t, 640, y);
+      }
+      g.font = "28px Arial";
+      g.fillStyle = "#c9d1e0";
+      g.fillText("CHAPTER ONE", 640, 120);
+      return c.toDataURL("image/png");
+    });
+    await app.evaluate(async ({ clipboard, ClipboardItem }, url) => {
+      const blob = new Blob([Buffer.from(url.split(",")[1], "base64")], { type: "image/png" });
+      await clipboard.write([new ClipboardItem({ "image/png": blob })]);
+    }, png);
+    await page.keyboard.press("Control+o");
+    await page.waitForSelector(".ocr");
+    await shot("leitor_vazio");
+    await page.click('.drop-zone .btn:has-text("Colar imagem")');
+    await page.waitForSelector(".box", { timeout: 60000 });
+    await page.waitForTimeout(600);
+    const preview = await text(".preview");
+    assert.match(preview, /no idea what I've been through/i);
+    await shot("leitor_linhas");
+    await page.click('.ocr-side .btn:has-text("Usar texto")');
+    await page.waitForTimeout(500);
+    assert.match(await text(".textbox"), /You have no idea what I've been through/);
+    await shot("texto_no_editor");
+  });
+
+  await step("bloqueio com PIN", async () => {
+    await page.click('.icon-btn[aria-label^="Configurações"]');
+    await page.click('.s-row:has-text("Bloquear o app") .switch');
+    await page.waitForSelector(".dialog .keypad");
+    await page.keyboard.type("1234");
+    await page.waitForTimeout(300);
+    await page.keyboard.type("1234");
+    await page.waitForTimeout(500);
+    assert.equal((await state()).lock.enabled, true);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(400);
+    await page.keyboard.press("Control+l");
+    await page.waitForSelector(".lock");
+    await page.keyboard.type("0000");
+    await page.waitForTimeout(500);
+    assert.match(await text(".lock .sub"), /PIN incorreto/);
+    await shot("bloqueio");
+    await page.keyboard.type("1234");
+    await page.waitForSelector(".lock", { state: "detached" });
+  });
+
+  await step("janela estreita (lado a lado com outro programa)", async () => {
+    await resize(560, 860);
+    await shot("janela_estreita");
+    await resize(1240, 860);
+  });
+
+  assert.deepEqual(errors, [], "erros no console");
+  console.log("\nTudo certo na tela do app de computador.");
+} catch (e) {
+  await page.screenshot({ path: path.join(SHOTS, "erro.png") }).catch(() => {});
+  console.error(e);
+  if (errors.length) console.error("Erros no console:", errors);
+  process.exitCode = 1;
+} finally {
+  await app.close();
+  fs.rmSync(userData, { recursive: true, force: true });
+}

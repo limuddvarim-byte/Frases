@@ -6,6 +6,8 @@ on:
   push:
     paths:
       - "cloudflare/**"
+      - "desktop/main/store.js"
+      - "desktop/main/sync.js"
       - ".github/workflows/cloudflare.yml"
   workflow_dispatch:
 

@@ -133,3 +133,38 @@ test("configuração (meta diária) também sincroniza", async () => {
   assert.equal(r.body.changes[0].kind, "setting");
   assert.equal(r.body.changes[0].data.value, 15);
 });
+
+// O cliente do app de computador conversando com este servidor de verdade
+test("dois computadores sincronizam pelo servidor (cliente do app de computador)", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const { Store } = await import("../../desktop/main/store.js");
+  const { syncOnce, newCode } = await import("../../desktop/main/sync.js");
+  const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "rf-e2e-"));
+  const fetchFn = (url, init) => mf.dispatchFetch(url, init);
+  let clock = 1_700_000_000_000;
+  const a = new Store(tmp(), { now: () => ++clock });
+  const b = new Store(tmp(), { now: () => ++clock });
+  const code = newCode();
+  a.setSyncConfig("http://localhost", code);
+  b.setSyncConfig("http://localhost", code);
+
+  const p = a.add(JSON.stringify({ t: "I really mean it", s: [["b", 2, 8]] }), "I really mean it");
+  a.setSettings({ dailyGoal: 12 });
+  a.resetCounters("all");
+  await syncOnce(a, fetchFn);
+  await syncOnce(b, fetchFn);
+  assert.equal(b.phrases.length, 1);
+  assert.equal(b.phrases[0].content, p.content);
+  assert.equal(b.settings.dailyGoal, 12);
+  assert.equal(b.settings.allResetAt, a.settings.allResetAt);
+
+  b.setStatus(p.id, 1);
+  await syncOnce(b, fetchFn);
+  const r = await syncOnce(a, fetchFn);
+  assert.equal(r.received, 1);
+  assert.equal(a.find(p.id).status, 1);
+  assert.equal(a.dirtyRecords().length, 0);
+  assert.equal(b.dirtyRecords().length, 0);
+});

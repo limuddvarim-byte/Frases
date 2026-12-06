@@ -1,0 +1,148 @@
+// Regras do texto formatado, revisão, contadores e junção de linhas (as mesmas do app Android).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { RichText, typedStyle, diffText, PLAIN } from "../renderer/lib/richtext.mjs";
+import * as wd from "../renderer/lib/worddiff.mjs";
+import { counters, allTime, activeList, whenLabel } from "../renderer/lib/stats.mjs";
+import { join, cleanSent } from "../renderer/lib/textjoin.mjs";
+
+const BLUE = -14329898; // 0xFF2557D6 como int do Java
+
+test("lê o formato salvo pelo Android (inclusive negrito+itálico juntos)", () => {
+  const json = JSON.stringify({ t: "Hello world", s: [["bi", 0, 5], ["fg", 6, 11, BLUE], ["sz", 0, 5, 1.3], ["u", 6, 8]] });
+  const rt = RichText.decode(json);
+  assert.equal(rt.text, "Hello world");
+  assert.deepEqual(rt.styleAt(0), { ...PLAIN, b: true, i: true, sz: 1.3 });
+  assert.deepEqual(rt.styleAt(6), { ...PLAIN, fg: BLUE, u: true });
+  assert.deepEqual(rt.styleAt(10), { ...PLAIN, fg: BLUE });
+});
+
+test("grava no formato que o Android entende e volta igual", () => {
+  const rt = new RichText("I really mean it");
+  rt.setAttr("b", 2, 8, true);
+  rt.setAttr("fg", 2, 8, BLUE);
+  rt.setAttr("bg", 9, 13, -6574);
+  const o = JSON.parse(rt.encode());
+  assert.equal(o.t, "I really mean it");
+  assert.deepEqual(o.s, [["b", 2, 8], ["fg", 2, 8, BLUE], ["bg", 9, 13, -6574]]);
+  assert.ok(RichText.decode(rt.encode()).equals(rt));
+});
+
+test("texto sem JSON (frase antiga ou estragada) vira texto simples", () => {
+  assert.equal(RichText.decode("just text").text, "just text");
+  assert.equal(RichText.decode(null).text, "");
+});
+
+test("digitar ao lado de uma palavra formatada sai no estilo padrão; no meio continua", () => {
+  const rt = new RichText("I really mean");
+  rt.setAttr("b", 2, 8, true);
+  assert.equal(typedStyle(rt, 8, 0).b, false, "logo depois da palavra");
+  assert.equal(typedStyle(rt, 2, 0).b, false, "logo antes da palavra");
+  assert.equal(typedStyle(rt, 5, 0).b, true, "no meio da palavra");
+  assert.equal(typedStyle(rt, 2, 3).b, true, "digitando por cima do negrito");
+  assert.equal(typedStyle(rt, 8, 0, { b: true }).b, true, "negrito ligado sem seleção");
+});
+
+test("descobre o que o teclado mudou, mesmo com letras repetidas", () => {
+  assert.deepEqual(diffText("aa", "aaa", 2), { start: 1, removed: 0, inserted: "a" });
+  assert.deepEqual(diffText("hello", "help", -1), { start: 3, removed: 2, inserted: "p" });
+});
+
+test("cópia para o ChatGPT: negrito vira **palavra**, sem encostar em espaço", () => {
+  const rt = new RichText("I really mean it\nbold line ");
+  rt.setAttr("b", 2, 9, true);
+  rt.setAttr("b", 17, 27, true);
+  rt.setAttr("fg", 0, 1, BLUE);
+  assert.equal(rt.toMarkdown(), "I **really** mean it\n**bold line** ");
+  const w = new RichText("unbelievable");
+  w.setAttr("b", 2, 8, true);
+  assert.equal(w.toMarkdown(), "un**believ**able");
+  const bi = new RichText("wow ok");
+  bi.setAttr("b", 0, 3, true);
+  bi.setAttr("i", 0, 3, true);
+  bi.setAttr("x", 4, 6, true);
+  assert.equal(bi.toMarkdown(), "***wow*** ~~ok~~");
+  assert.equal(new RichText("plain").hasEmphasis(), false);
+});
+
+test("cópia com formatação: <strong> para Word, Google Docs e e-mail", () => {
+  const rt = new RichText("a <b> c");
+  rt.setAttr("b", 2, 5, true);
+  rt.setAttr("fg", 6, 7, BLUE);
+  const html = rt.toClipboardHTML();
+  assert.match(html, /<strong>&lt;b&gt;<\/strong>/);
+  assert.match(html, /<span style="color:rgb\(37, 87, 214\)">c<\/span>/);
+});
+
+test("revisão com IA: trocas por palavra e a formatação continua", () => {
+  const original = "I dont know what your talking about.";
+  const rt = new RichText(original);
+  rt.setAttr("b", 2, 6, true); // "dont" em negrito
+  const changes = wd.diff(original, "I don't know what you're talking about.");
+  assert.equal(changes.length, 2);
+  assert.equal(wd.kindOf(changes[0], original, [{ original: "dont", fixed: "don't", kind: "apostrophe" }]), "apóstrofo");
+  const { rich, ranges } = wd.apply(rt, changes);
+  assert.equal(rich.text, "I don't know what you're talking about.");
+  assert.equal(rich.styleAt(2).b, true);
+  assert.equal(rich.styleAt(6).b, true, "a palavra corrigida inteira fica em negrito");
+  assert.equal(rich.styleAt(8).b, false);
+  assert.deepEqual(ranges, [[2, 7], [18, 24]]);
+});
+
+test("contadores do dia: apagadas por engano saem do total, aprendidas contam", () => {
+  const now = new Date(2026, 11, 5, 15, 0);
+  const t = (h) => new Date(2026, 11, 5, h).getTime();
+  const yesterday = new Date(2026, 11, 4, 20).getTime();
+  const phrases = [
+    { id: "a", created: t(9), status: 0, statusAt: 0 },
+    { id: "b", created: t(10), status: 1, statusAt: t(11) },
+    { id: "c", created: t(11), status: 2, statusAt: t(12) },
+    { id: "d", created: yesterday, status: 1, statusAt: t(13) },
+  ];
+  const c = counters(phrases, 10, now);
+  assert.equal(c.total, 2);
+  assert.equal(c.learned, 2);
+  assert.equal(c.rate, 100);
+  assert.equal(c.chip, "Faltam 8");
+  assert.equal(c.line, "2 aprendidas ÷ 2 no total = 100% · bom ritmo, continue");
+  assert.deepEqual(activeList(phrases).map((p) => p.id), ["a"]);
+});
+
+test("zerar contagem de hoje e de todos os tempos (sem apagar frases)", () => {
+  const now = new Date(2026, 11, 5, 15, 0);
+  const t = (h) => new Date(2026, 11, 5, h).getTime();
+  const old = new Date(2026, 10, 1).getTime();
+  const phrases = [
+    { id: "a", created: old, status: 1, statusAt: old },
+    { id: "b", created: t(9), status: 1, statusAt: t(10) },
+    { id: "c", created: t(12), status: 0, statusAt: 0 },
+    { id: "d", created: t(14), status: 1, statusAt: t(14) },
+  ];
+  assert.deepEqual([counters(phrases, 10, now).total, counters(phrases, 10, now).learned], [3, 2]);
+  assert.deepEqual(allTime(phrases), { total: 4, learned: 3, since: 0 });
+  // Zerou hoje às 11h: só conta o que veio depois
+  const day = counters(phrases, 10, now, { day: t(11) });
+  assert.deepEqual([day.total, day.learned], [2, 1]);
+  assert.deepEqual(allTime(phrases, { day: t(11) }), { total: 4, learned: 3, since: 0 });
+  // Zerou todos os tempos às 13h: hoje também zera
+  const all = counters(phrases, 10, now, { all: t(13) });
+  assert.deepEqual([all.total, all.learned], [1, 1]);
+  assert.deepEqual(allTime(phrases, { all: t(13) }), { total: 1, learned: 1, since: t(13) });
+  // Um zerar de ontem não muda nada hoje
+  assert.equal(counters(phrases, 10, now, { day: old }).total, 3);
+});
+
+test("datas em português", () => {
+  const now = new Date(2026, 11, 5, 15, 0);
+  assert.equal(whenLabel(new Date(2026, 11, 5, 9, 5).getTime(), now), "Hoje às 09:05");
+  assert.equal(whenLabel(new Date(2026, 11, 4, 22, 0).getTime(), now), "Ontem às 22:00");
+  assert.equal(whenLabel(new Date(2026, 2, 1, 8, 0).getTime(), now), "1 de março de 2026 às 08:00");
+});
+
+test("juntar linhas de legenda e texto enviado de outro programa", () => {
+  assert.equal(join(["You have no idea what", "I've been through."], true), "You have no idea what I've been through.");
+  assert.equal(join(["unbeliev-", "able"], true), "unbelievable");
+  assert.equal(join(["one", " ", "two"], false), "one\ntwo");
+  assert.equal(cleanSent("  Hello there\r\nhow   are you  "), "Hello there how are you");
+  assert.equal(cleanSent("x".repeat(5000)).length, 4000);
+});

@@ -1,5 +1,5 @@
 // Rascunho de Frases para computador: janela, dados, sincronização, IA, leitor de imagens e atalhos.
-import { app, BrowserWindow, Menu, ipcMain, protocol, dialog, clipboard, shell, globalShortcut, safeStorage, powerMonitor, nativeImage, screen } from "electron";
+import { app, BrowserWindow, Menu, ipcMain, protocol, dialog, clipboard, ClipboardItem, shell, globalShortcut, safeStorage, powerMonitor, nativeImage, screen } from "electron";
 import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -140,11 +140,11 @@ function registerShortcut() {
   }
 }
 
-function sendClipboardToEditor() {
+async function sendClipboardToEditor() {
   // No Linux, o texto só selecionado (sem copiar) já vale; nos outros, o que foi copiado
   let text = "";
-  if (process.platform === "linux") text = clipboard.readText("selection");
-  if (!text.trim()) text = clipboard.readText();
+  if (process.platform === "linux" && clipboard.selection) text = await clipboard.selection.readText().catch(() => "");
+  if (!text.trim()) text = await clipboard.readText().catch(() => "");
   text = cleanSent(text);
   showWindow();
   send("send-text", text);
@@ -314,6 +314,12 @@ function handlers() {
     return { settings: { ...s, window: undefined }, shortcutOk };
   });
 
+  ipcMain.handle("counters:reset", (_e, which) => {
+    store.resetCounters(which === "all" ? "all" : "day");
+    scheduleSync();
+    return { ...store.settings, window: undefined };
+  });
+
   ipcMain.handle("draft:set", (_e, json) => store.setDraft(json ? String(json) : null));
 
   ipcMain.handle("ai:hasKey", () => secure.hasApiKey());
@@ -369,18 +375,25 @@ function handlers() {
     if (stat.size > 40 * 1024 * 1024) return { error: "Imagem grande demais (máximo 40 MB)." };
     return { bytes: fs.readFileSync(file), name: path.basename(file) };
   });
-  ipcMain.handle("clipboard:image", () => {
-    const img = clipboard.readImage();
-    if (img.isEmpty()) return null;
-    return { bytes: img.toPNG(), name: "imagem colada" };
+  ipcMain.handle("clipboard:image", async () => {
+    try {
+      for (const item of await clipboard.read()) {
+        const type = item.types.find((t) => t.startsWith("image/"));
+        if (!type) continue;
+        const blob = await item.getType(type);
+        return { bytes: new Uint8Array(await blob.arrayBuffer()), name: "imagem colada" };
+      }
+    } catch {
+      // nada que dê para ler
+    }
+    return null;
   });
-  ipcMain.handle("clipboard:write", (_e, data) => {
-    // Copia com a formatação (para colar em editores) e como texto simples
-    if (data && typeof data === "object") {
-      const out = { text: String(data.text ?? "") };
-      if (data.html) out.html = String(data.html);
-      clipboard.write(out);
-    } else clipboard.writeText(String(data ?? ""));
+  ipcMain.handle("clipboard:write", async (_e, data) => {
+    // Com HTML: a formatação vale ao colar em Word, Google Docs e e-mail; o texto vale no resto
+    const text = String(data && typeof data === "object" ? data.text ?? "" : data ?? "");
+    const html = data && typeof data === "object" && data.html ? String(data.html) : "";
+    if (html) await clipboard.write([new ClipboardItem({ "text/plain": text, "text/html": html })]);
+    else await clipboard.writeText(text);
     return true;
   });
 

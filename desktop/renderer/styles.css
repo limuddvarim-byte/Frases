@@ -98,7 +98,7 @@ input, select, textarea { font: inherit; color: inherit; }
   gap: 28px;
   padding: 4px 28px 0;
 }
-.col { min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 4px 4px 32px; margin: 0 -4px; scroll-behavior: smooth; }
+.col { min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 4px 12px 32px; margin: 0 -12px; scroll-behavior: smooth; }
 .col-left { display: flex; flex-direction: column; gap: 14px; }
 
 @media (max-width: 899px) {
@@ -335,12 +335,13 @@ input, select, textarea { font: inherit; color: inherit; }
 .list-count { color: var(--muted); font-size: 12px; }
 .list-head .spacer { flex: 1; }
 .search {
-  height: 34px; width: 220px; max-width: 40%; border-radius: 10px; border: 1px solid var(--line);
+  height: 34px; width: 100%; border-radius: 10px; border: 1px solid var(--line);
   background: var(--surface); padding: 0 12px 0 34px; outline: none; font-size: 13px;
   transition: border-color 0.2s, width 0.3s var(--ease), background-color 0.2s;
 }
-.search:focus { border-color: var(--blue); background: #fff; width: 280px; }
-.search-wrap { position: relative; display: flex; align-items: center; }
+.search:focus { border-color: var(--blue); background: #fff; }
+.search-wrap { position: relative; display: flex; align-items: center; flex: 0 1 240px; min-width: 130px; transition: flex-basis 0.3s var(--ease); }
+.search-wrap:focus-within { flex-basis: 300px; }
 .search-wrap .ic { position: absolute; left: 10px; color: var(--faint); pointer-events: none; }
 
 .list { display: flex; flex-direction: column; gap: 10px; }
@@ -726,3 +727,4 @@ select.input { padding-right: 8px; cursor: pointer; }
 a { color: var(--blue); }
 /* As caixas do leitor mantêm a mesma espessura com qualquer zoom */
 .box { border-width: calc(2px * var(--inv, 1)); border-radius: calc(6px * var(--inv, 1)); }
+.stage:not(.empty) .drop-zone { display: none; }

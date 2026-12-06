@@ -5,7 +5,7 @@ import {
   css, toHex, fromHex, escapeHtml, styleCss,
 } from "./lib/richtext.mjs";
 import * as wd from "./lib/worddiff.mjs";
-import { counters, activeList, todayLabel, weekdayOf, LEARNED, DELETED } from "./lib/stats.mjs";
+import { counters, allTime, activeList, todayLabel, weekdayOf, LEARNED, DELETED } from "./lib/stats.mjs";
 import { join } from "./lib/textjoin.mjs";
 import { icon } from "./lib/icons.mjs";
 import { Editor } from "./editor.mjs";
@@ -386,7 +386,7 @@ function buildMain() {
     h(
       "div",
       { class: "brand" },
-      h("div", { class: "mark" }, ic("app_mark", 34)),
+      h("div", { class: "mark" }, ic("pencil", 22)),
       h("div", { class: "brand-text" }, ui.date, h("h1", { class: "title", text: "Rascunho de Frases" })),
     ),
     h("div", { class: "actions" }, ui.syncBtn, ui.ocrBtn, ui.splitBtn, ui.pinBtn, ui.settingsBtn),
@@ -462,8 +462,10 @@ function buildMain() {
 
 // ---------- Contadores ----------
 
+const resets = () => ({ day: S.settings.dayResetAt || 0, all: S.settings.allResetAt || 0 });
+
 function refreshCounters() {
-  const c = counters(S.phrases, S.settings.dailyGoal || 10);
+  const c = counters(S.phrases, S.settings.dailyGoal || 10, new Date(), resets());
   countTo(ui.nTotal, c.total);
   countTo(ui.nLearned, c.learned);
   countTo(ui.nRate, c.rate, "%");
@@ -896,9 +898,13 @@ function makeCard(p) {
 }
 
 function phraseMenu(p, card, x, y) {
+  const chat = S.settings.copyMode !== "rich";
   openMenu(x, y, [
     { label: "Copiar", icon: "copy", action: () => copyPhrase(p, card) },
-    { label: "Copiar como texto simples", icon: "paste", action: () => copyPhrase(p, card, true) },
+    chat
+      ? { label: "Copiar com formatação (Word, Docs, e-mail)", icon: "palette", action: () => copyPhrase(p, card, "rich") }
+      : { label: "Copiar para o ChatGPT (**negrito**)", icon: "sparkle", action: () => copyPhrase(p, card, "chat") },
+    { label: "Copiar só o texto", icon: "paste", action: () => copyPhrase(p, card, "plain") },
     { label: "Informações", icon: "info", action: () => showInfo(p) },
     "sep",
     { label: "Frase aprendida", icon: "check", action: () => setStatus(p, LEARNED) },
@@ -941,16 +947,30 @@ function exitCard(el, reason) {
   setTimeout(() => el.remove(), 900);
 }
 
-async function copyPhrase(p, card, plainOnly = false) {
+/**
+ * Copia a frase. "chat" (padrão): negrito como **palavra**, que o ChatGPT entende ao colar;
+ * "rich": com a formatação para Word, Google Docs e e-mail; "plain": só o texto.
+ */
+async function copyPhrase(p, card, mode = null) {
   const rt = RichText.decode(p.content);
-  await rf.copy(plainOnly ? { text: rt.text } : { text: rt.text, html: `<span>${rt.toHTML()}</span>` });
+  mode = mode || (S.settings.copyMode === "rich" ? "rich" : "chat");
+  let data;
+  if (mode === "plain") data = { text: rt.text };
+  else if (mode === "chat" && rt.hasEmphasis()) data = { text: rt.toMarkdown() };
+  else data = { text: rt.text, html: rt.toClipboardHTML() };
+  await rf.copy(data);
   if (card && anim()) {
     card.classList.remove("flash");
     void card.offsetWidth;
     card.classList.add("flash");
     setTimeout(() => card.classList.remove("flash"), 1200);
   }
-  pill(plainOnly ? "Frase copiada (texto simples)" : "Frase copiada", "copy");
+  const msg = {
+    plain: "Frase copiada (só o texto)",
+    chat: rt.hasEmphasis() ? "Frase copiada · negrito como **palavra** para o ChatGPT" : "Frase copiada",
+    rich: "Frase copiada com a formatação",
+  };
+  pill(msg[mode], "copy");
 }
 
 async function setStatus(p, status) {
@@ -1313,6 +1333,48 @@ function openSettings(focusKey = null, openKey = false) {
     h("p", { class: "s-note", text: "Padrão: 10. Os contadores de hoje zeram à meia-noite." }),
   );
 
+  // Contadores: hoje e todos os tempos, com "zerar"
+  const dayRow = row("refresh", "teal", "Hoje", "", null);
+  const allRow = row("layers", "gray", "Todos os tempos", "", null);
+  const resetBtn = (which) => {
+    const b = h("button", { class: "btn secondary small", type: "button", text: "Zerar" });
+    b.onclick = async () => {
+      const all = which === "all";
+      const v = await ask({
+        title: all ? "Zerar a contagem de todos os tempos?" : "Zerar a contagem de hoje?",
+        text: all
+          ? "Os contadores de todos os tempos e os de hoje voltam a zero a partir de agora. As frases da lista não são apagadas."
+          : "Total, aprendidas e taxa de hoje voltam a zero a partir de agora. As frases da lista não são apagadas.",
+        buttons: [
+          { label: "Cancelar", value: false, cls: "ghost" },
+          { label: "Zerar", value: true, cls: "danger" },
+        ],
+      });
+      if (!v) return;
+      S.settings = await rf.resetCounters(which);
+      refreshCounters();
+      renderCounts();
+      pill(all ? "Contagem de todos os tempos zerada" : "Contagem de hoje zerada", "refresh");
+    };
+    return b;
+  };
+  dayRow.append(resetBtn("day"));
+  allRow.append(resetBtn("all"));
+  const renderCounts = () => {
+    const c = counters(S.phrases, S.settings.dailyGoal || 10, new Date(), resets());
+    const a = allTime(S.phrases, resets());
+    const words = (t, l) => `${t} ${t === 1 ? "frase" : "frases"} · ${l} ${l === 1 ? "aprendida" : "aprendidas"}`;
+    dayRow.sub.textContent = words(c.total, c.learned);
+    allRow.sub.textContent = words(a.total, a.learned) + (a.since ? ` · desde ${new Date(a.since).toLocaleDateString("pt-BR")} às ${clock(a.since)}` : "");
+  };
+  renderCounts();
+  section(
+    "counters",
+    "Contadores",
+    h("div", { class: "s-card" }, dayRow, allRow),
+    h("p", { class: "s-note", text: "Zerar não apaga frases: os contadores só passam a contar de novo a partir de agora. Com a sincronização ligada, o celular também zera." }),
+  );
+
   // Sincronização
   const urlIn = h("input", { class: "input", type: "url", placeholder: "https://rascunho-sync.seu-nome.workers.dev", spellcheck: "false", value: S.sync.url || "" });
   const codeIn = h("input", { class: "input mono", placeholder: "XXXX-XXXX-XXXX-XXXX-XXXX", spellcheck: "false", autocomplete: "off", value: S.sync.code || "" });
@@ -1468,6 +1530,37 @@ function openSettings(focusKey = null, openKey = false) {
     h("div", { class: "s-card" }, row("sparkle", "", "Sugerir correções antes de salvar", "Só erros de digitação, frases em inglês", aiSw), keyRow),
   );
 
+  // Copiar frases
+  const copySeg = h("div", { class: "segment", role: "radiogroup", "aria-label": "Ao copiar uma frase" });
+  const renderCopy = () => {
+    const cur = S.settings.copyMode === "rich" ? "rich" : "chat";
+    copySeg.replaceChildren(
+      ...[["chat", "Para ChatGPT e chats"], ["rich", "Com formatação"]].map(([v, label]) =>
+        h("button", {
+          type: "button",
+          role: "radio",
+          "aria-checked": String(cur === v),
+          class: cur === v ? "sel" : "",
+          text: label,
+          onclick: async () => {
+            await setSettings({ copyMode: v });
+            renderCopy();
+          },
+        }),
+      ),
+    );
+  };
+  renderCopy();
+  section(
+    "copy",
+    "Copiar frases",
+    h("div", { class: "s-card" }, h("div", { class: "field" }, h("label", { text: "Ao clicar numa frase, copiar" }), copySeg)),
+    h("p", {
+      class: "s-note",
+      text: "Para ChatGPT e chats: o negrito vai como **palavra**, que o ChatGPT entende e mantém ao colar. Com formatação: para Word, Google Docs e e-mail. O botão direito na frase tem as duas opções.",
+    }),
+  );
+
   // Leitor de texto
   section(
     "ocr",
@@ -1595,6 +1688,8 @@ function openSettings(focusKey = null, openKey = false) {
     scrollTo,
     renderSync,
     refresh() {
+      renderCounts();
+      renderCopy();
       if (document.activeElement !== goalN) goalN.textContent = String(S.settings.dailyGoal || 10);
       keyRow.sub.textContent = S.hasApiKey ? "Configurada" : "Não configurada";
       aiSw.input.checked = !!S.settings.aiEnabled;
@@ -1775,7 +1870,7 @@ function showLock() {
       sub.classList.add("err");
     }
   });
-  lockEl = h("div", { class: "lock", role: "dialog", "aria-modal": "true", "aria-label": "App bloqueado" }, h("div", { class: "mark" }, ic("app_mark", 52)), h("h2", { text: "Rascunho de Frases" }), sub, entry.el);
+  lockEl = h("div", { class: "lock", role: "dialog", "aria-modal": "true", "aria-label": "App bloqueado" }, h("div", { class: "mark" }, ic("pencil", 32)), h("h2", { text: "Rascunho de Frases" }), sub, entry.el);
   lockEl._entry = entry;
   lockEl._stop = () => clearTimeout(waitTimer);
   document.body.append(lockEl);
@@ -1894,7 +1989,7 @@ function openOcr(src = null) {
       msg.hidden = true;
       return;
     }
-    msg.replaceChildren(spin ? h("span", { class: "spinner", style: "width:16px;height:16px;border-width:2px" }) : null, h("span", { text }));
+    msg.replaceChildren(...[spin ? h("span", { class: "spinner", style: "width:16px;height:16px;border-width:2px" }) : null, h("span", { text })].filter(Boolean));
     msg.hidden = false;
     if (anim()) replay(msg, "pop-anim");
     if (autoHideMs) o.msgTimer = setTimeout(() => (msg.hidden = true), autoHideMs);

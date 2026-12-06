@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld("rf", {
   setStatus: call("phrase:status"),
   setSettings: call("settings:set"),
   setDraft: call("draft:set"),
+  resetCounters: call("counters:reset"),
   hasApiKey: call("ai:hasKey"),
   setApiKey: call("ai:setKey"),
   review: call("ai:review"),

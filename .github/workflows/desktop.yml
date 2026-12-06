@@ -1,0 +1,142 @@
+name: Compilar app de computador
+
+# Testa o app de computador (pasta desktop/) e gera os instaladores de Windows, Mac e Linux.
+# Na branch principal, publica tudo numa release "desktop-v1.0.N" (sem mexer na release do APK).
+on:
+  push:
+    paths:
+      - "desktop/**"
+      - ".github/workflows/desktop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  VERSION: 1.0.${{ github.run_number }}
+
+jobs:
+  test:
+    name: Testes
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+
+      - name: Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Testes das regras (texto, contadores, sincronização)
+        run: npm test
+
+      - name: Teste da tela (abre o app e usa como uma pessoa)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb > /dev/null
+          npm install --no-save playwright-core@1.63.0
+          SHOTS=test/shots xvfb-run -a -s "-screen 0 1600x1000x24" npm run test:ui
+
+      - name: Guardar fotos das telas
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: telas-computador
+          path: desktop/test/shots/
+          if-no-files-found: ignore
+
+  build:
+    name: Instalador ${{ matrix.name }}
+    needs: test
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: Windows
+            flag: --win
+          - os: macos-latest
+            name: Mac
+            flag: --mac
+          - os: ubuntu-latest
+            name: Linux
+            flag: --linux
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+
+      - name: Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Gerar instalador
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npx electron-builder ${{ matrix.flag }} --publish never -c.extraMetadata.version=$VERSION
+
+      - name: Guardar instalador
+        uses: actions/upload-artifact@v4
+        with:
+          name: instalador-${{ matrix.name }}
+          path: |
+            desktop/dist/*.exe
+            desktop/dist/*.dmg
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
+          if-no-files-found: error
+
+  release:
+    name: Publicar release
+    needs: build
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar instaladores
+        uses: actions/download-artifact@v4
+        with:
+          pattern: instalador-*
+          path: out
+          merge-multiple: true
+
+      - name: Criar release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la out
+          gh release create "desktop-v$VERSION" out/* \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --latest=false \
+            --title "Computador $VERSION" \
+            --notes "App Rascunho de Frases para computador, versão $VERSION.
+
+          - Windows: baixe o arquivo .exe e abra (se aparecer o aviso do Windows, clique em \"Mais informações\" → \"Executar assim mesmo\").
+          - Mac: baixe o .dmg (arm64 para Mac com chip Apple, x64 para Mac com Intel), arraste para Aplicativos e, na primeira vez, clique com o botão direito → Abrir.
+          - Linux: .AppImage (marque como executável e abra) ou .deb.
+
+          Para instalar uma versão nova, é só instalar por cima: as frases continuam."

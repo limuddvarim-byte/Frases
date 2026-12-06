@@ -201,6 +201,65 @@ export class RichText {
     return JSON.stringify({ t: this.text, s: spans });
   }
 
+  // ---------- Copiar para outros programas ----------
+
+  /** Tem negrito, itálico ou riscado em alguma letra? */
+  hasEmphasis() {
+    return this.styles.some((s) => s.b || s.i || s.x);
+  }
+
+  /**
+   * Texto com o negrito em Markdown (**palavra**), que o ChatGPT e outros chats entendem
+   * mesmo quando a caixa de texto deles não aceita formatação. Itálico vira *palavra* e riscado ~~palavra~~.
+   */
+  toMarkdown() {
+    let out = "";
+    let k = 0;
+    const key = (s) => `${s.b ? 1 : 0}${s.i ? 1 : 0}${s.x ? 1 : 0}`;
+    while (k < this.length) {
+      let j = k + 1;
+      const st = this.styles[k];
+      while (j < this.length && key(this.styles[j]) === key(st)) j++;
+      const text = this.text.slice(k, j);
+      if (!st.b && !st.i && !st.x) out += text;
+      else {
+        const mark = (st.b && st.i ? "***" : st.b ? "**" : st.i ? "*" : "");
+        // Marcas não podem encostar em espaço nem atravessar linhas: marca cada pedaço de cada linha
+        out += text
+          .split("\n")
+          .map((line) => {
+            const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(line);
+            if (!m[2]) return line;
+            let core = `${mark}${m[2]}${mark}`;
+            if (st.x) core = `~~${core}~~`;
+            return m[1] + core + m[3];
+          })
+          .join("\n");
+      }
+      k = j;
+    }
+    return out;
+  }
+
+  /** HTML com etiquetas comuns (<strong>, <em>…), que Word, Google Docs e e-mails reconhecem ao colar. */
+  toClipboardHTML() {
+    let html = "";
+    for (const r of this.runs()) {
+      const s = r.style;
+      let t = escapeHtml(r.text).replace(/\n/g, "<br>");
+      if (s.x) t = `<s>${t}</s>`;
+      if (s.u) t = `<u>${t}</u>`;
+      if (s.i) t = `<em>${t}</em>`;
+      if (s.b) t = `<strong>${t}</strong>`;
+      const st = [];
+      if (s.fg) st.push(`color:${css(s.fg)}`);
+      if (s.bg) st.push(`background-color:${css(s.bg)}`);
+      if (Math.abs(s.sz - 1) > 0.001) st.push(`font-size:${s.sz}em`);
+      html += st.length ? `<span style="${st.join(";")}">${t}</span>` : t;
+    }
+    return `<meta charset="utf-8"><span>${html}</span>`;
+  }
+
   // ---------- HTML ----------
 
   toHTML() {
