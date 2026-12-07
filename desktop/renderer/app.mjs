@@ -1040,7 +1040,7 @@ function renderTranslate() {
     ? `Traduzindo: ${trProgress.done} de ${trProgress.total} (clique para parar)`
     : missing
       ? `Traduzir ${missing === 1 ? "a frase que ainda não tem tradução" : `as ${missing} frases que ainda não têm tradução`} (ChatGPT)`
-      : "Todas as frases já têm tradução";
+      : "Todas as frases já têm tradução (clique para traduzir todas de novo)";
   ui.trBtn.title = title;
   ui.trBtn.setAttribute("aria-label", title);
 }
@@ -1068,9 +1068,23 @@ async function onTranslateAll() {
   }
   const list = activeList(S.phrases);
   if (!list.length) return pill("Nenhuma frase na lista", "translate");
-  const ids = list.filter((p) => !p.tr).map((p) => p.id);
-  if (!ids.length) return pill("Todas as frases já têm tradução · para traduzir uma de novo: botão direito nela", "translate");
-  const r = await runTranslate(ids);
+  let ids = list.filter((p) => !p.tr).map((p) => p.id);
+  let force = false;
+  if (!ids.length) {
+    // Todas já têm tradução: pergunta antes de gastar tokens de novo
+    const again = await ask({
+      title: "Traduzir todas de novo?",
+      text: `${list.length === 1 ? "A frase já tem tradução" : `As ${list.length} frases já têm tradução`}. Traduzir de novo troca as traduções (gasta tokens). Para uma frase só: botão direito nela → Traduzir de novo.`,
+      buttons: [
+        { label: "Cancelar", value: false, cls: "ghost" },
+        { label: "Traduzir de novo", value: true, cls: "primary" },
+      ],
+    });
+    if (!again || trProgress) return;
+    ids = list.map((p) => p.id);
+    force = true;
+  }
+  const r = await runTranslate(ids, force);
   if (!r) return;
   if (r.error) gptError(r, "traduzir");
   else if (r.cancelled) pill(`Parado: ${r.made} ${r.made === 1 ? "frase traduzida" : "frases traduzidas"}`, "translate");

@@ -1293,6 +1293,22 @@ public class ScreensTest {
                     AiAudioTest.waitFor(() -> !GptJobs.get(a).translating());
                     idle();
                     for (Phrase p : PhraseDb.get(a).active()) assertNotNull("todas as frases ganham tradução", p.tr);
+                    // Todas traduzidas: o botão pergunta se é para traduzir todas de novo
+                    int calls = fake.count("/v1/responses");
+                    btn.performClick();
+                    idle();
+                    AlertDialog again = (AlertDialog) ShadowDialog.getLatestDialog();
+                    assertTrue(again.isShowing());
+                    again.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
+                    idle();
+                    assertEquals("Cancelar não gasta tokens", calls, fake.count("/v1/responses"));
+                    btn.performClick();
+                    idle();
+                    ((AlertDialog) ShadowDialog.getLatestDialog()).getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+                    idle();
+                    AiAudioTest.waitFor(() -> !GptJobs.get(a).translating());
+                    idle();
+                    assertTrue("traduziu todas de novo", fake.count("/v1/responses") > calls);
                     Phrase mine = PhraseDb.get(a).find(id);
                     assertEquals("ir embora", Gpt.chunksFrom(mine.tr).get(1).p);
                     RecyclerView list = a.findViewById(R.id.list);

@@ -42,7 +42,7 @@ import java.util.UUID;
 @LooperMode(LooperMode.Mode.PAUSED)
 public class GptTest {
     /** O mesmo valor do teste do computador: as instruções têm de ser idênticas nos dois apps. */
-    private static final String GPT_PROMPTS_HASH = "a915706980b7a281";
+    private static final String GPT_PROMPTS_HASH = "c0d5ece4b7e40e41";
 
     private Context ctx;
     private Prefs prefs;
@@ -197,13 +197,43 @@ public class GptTest {
 
     @Test
     public void oddAnswersEmptyPartsLeaveAndMissingLinesStayUntranslated() throws Exception {
-        JSONObject o = new JSONObject("{\"l\":[{\"i\":2,\"c\":[{\"e\":\"Hi\",\"p\":\"Oi\",\"x\":0},{\"e\":\"\",\"p\":\"\",\"x\":0}]},{\"i\":9,\"c\":[]}]}");
-        List<List<Gpt.Chunk>> got = Gpt.parseTranslation(o, 2);
+        JSONObject o = new JSONObject("{\"l\":[{\"i\":2,\"t\":\"Oi\",\"c\":[{\"e\":\"Hi\",\"p\":\"Oi\",\"x\":0},{\"e\":\"\",\"p\":\"\",\"x\":0}]},{\"i\":9,\"t\":\"\",\"c\":[]}]}");
+        List<List<Gpt.Chunk>> got = Gpt.parseTranslation(o, Arrays.asList("Go", "Hi"));
         assertNull(got.get(0));
         assertEquals(1, got.get(1).size());
         assertNull(Gpt.cleanChunks(new JSONArray("[{\"e\":\"\",\"p\":\"só português\",\"x\":0}]")));
         assertNull(Gpt.cleanMeaning(new JSONArray("[{\"w\":\"\",\"d\":\"x\",\"ex\":\"\"}]")));
         assertEquals("take off", Gpt.cleanChunks(new JSONArray("[{\"e\":\"**take off**\",\"p\":\"ir\",\"x\":1}]")).get(0).e);
+    }
+
+    private static JSONArray chunks(String... epx) throws Exception {
+        JSONArray a = new JSONArray();
+        for (int i = 0; i < epx.length; i += 3) a.put(new JSONObject().put("e", epx[i]).put("p", epx[i + 1]).put("x", Integer.parseInt(epx[i + 2])));
+        return a;
+    }
+
+    @Test
+    public void naturalTranslationPiecesMustFormTheWholeSentence() throws Exception {
+        // O caso que saiu estranho: "me dar" + "para mim" (os pedaços não formam a frase em português)
+        List<Gpt.Chunk> bad = Gpt.chunksForLine("Can you give it all to me?", "Você pode me dar tudo?",
+                chunks("Can you", "Você pode", "0", "give it", "me dar", "0", "all", "tudo", "0", "to me?", "para mim?", "0"));
+        assertEquals(1, bad.size());
+        assertEquals("Can you give it all to me?", bad.get(0).e);
+        assertEquals("Você pode me dar tudo?", bad.get(0).p);
+        // Pedaços certos (pontuação e maiúsculas não contam): ficam como vieram
+        List<Gpt.Chunk> good = Gpt.chunksForLine("Can you give it all to me?", "você pode me dar tudo",
+                chunks("Can you", "Você pode", "0", "give it all to me?", "me dar tudo?", "0"));
+        assertEquals(2, good.size());
+        assertEquals("me dar tudo?", good.get(1).p);
+        // Sem a tradução inteira: os pedaços como vieram
+        assertEquals(2, Gpt.chunksForLine("Can you give it all to me?", "", chunks("Can you", "Você pode", "0", "give it all to me?", "me dar tudo?", "0")).size());
+        // Expressão marcada com ** sai sem as marcas na parte única
+        assertEquals("I take off now", Gpt.chunksForLine("I **take off** now", "Eu vou embora agora", chunks("x", "y", "0")).get(0).e);
+        assertEquals("ação", Gpt.lettersOnly("  Ação!? "));
+        // As instruções pedem a frase inteira primeiro; o formato traz "t" antes das partes
+        assertTrue(Gpt.TRANSLATE_PROMPT.contains("first write in \"t\" the translation of the whole line"));
+        JSONObject line = Gpt.translateSchema().getJSONObject("properties").getJSONObject("l").getJSONObject("items");
+        assertEquals("[\"i\",\"t\",\"c\"]", line.getJSONArray("required").toString());
     }
 
     @Test

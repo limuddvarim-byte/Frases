@@ -143,7 +143,10 @@ final class FakeOpenAi implements OpenAi.Http {
             int lines = 0;
             while (m.find()) {
                 lines++;
-                l.put(new JSONObject().put("i", Integer.parseInt(m.group(1))).put("c", gloss(m.group(2))));
+                JSONArray c = gloss(m.group(2));
+                StringBuilder t = new StringBuilder();
+                for (int k = 0; k < c.length(); k++) t.append(k > 0 ? " " : "").append(c.getJSONObject(k).getString("p"));
+                l.put(new JSONObject().put("i", Integer.parseInt(m.group(1))).put("t", t.toString()).put("c", c));
             }
             out = new JSONObject().put("l", l);
             cut = lines > truncateAbove;

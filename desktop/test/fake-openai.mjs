@@ -48,7 +48,10 @@ function respond(body) {
         }
       : { corrected: phrase, changes: [] };
   } else if (name === "gloss") {
-    const l = input.split("\n").map((line) => /^(\d+)\. (.*)$/.exec(line)).filter(Boolean).map((m) => ({ i: Number(m[1]), c: gloss(m[2]) }));
+    const l = input.split("\n").map((line) => /^(\d+)\. (.*)$/.exec(line)).filter(Boolean).map((m) => {
+      const c = gloss(m[2]);
+      return { i: Number(m[1]), t: c.map((k) => k.p).join(" "), c };
+    });
     out = { l };
   } else if (name === "meaning") {
     const parts = [...(/Explain: (.*)$/m.exec(input)?.[1] || "").matchAll(/\*\*(.+?)\*\*/g)].map((m) => m[1]);

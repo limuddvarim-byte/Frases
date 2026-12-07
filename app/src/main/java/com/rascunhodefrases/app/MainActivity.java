@@ -413,7 +413,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         trProgress.setText(busy && gpt.total() > 0 ? gpt.done() + "/" + gpt.total() : "…");
         btnTranslate.setContentDescription(busy ? "Traduzindo: " + gpt.done() + " de " + gpt.total() + ". Toque para parar"
                 : missing > 0 ? (missing == 1 ? "Traduzir a frase que ainda não tem tradução" : "Traduzir as " + missing + " frases que ainda não têm tradução")
-                : "Todas as frases já têm tradução");
+                : "Todas as frases já têm tradução. Toque para traduzir todas de novo");
     }
 
     private void onTranslateAll() {
@@ -429,7 +429,19 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         boolean any = false;
         for (Phrase p : items) any |= p.tr == null;
         if (!any) {
-            Ui.pill(this, "Todas as frases já têm tradução · para traduzir uma de novo, segure a frase", R.drawable.ic_translate);
+            // Todas já têm tradução: pergunta antes de gastar tokens de novo
+            int n = items.size();
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle("Traduzir todas de novo?")
+                    .setMessage((n == 1 ? "A frase já tem tradução" : "As " + n + " frases já têm tradução")
+                            + ". Traduzir de novo troca as traduções (gasta tokens). Para uma frase só: segure a frase → Traduzir de novo.")
+                    .setPositiveButton("Traduzir de novo", (d, w) -> {
+                        if (gpt.translating()) return;
+                        gpt.translate(adapter.items(), true);
+                        bindTranslate();
+                    })
+                    .setNegativeButton("Cancelar", null)
+                    .show();
             return;
         }
         if (Ui.animationsOn(this)) Ui.pop(btnTranslate);

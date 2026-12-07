@@ -100,9 +100,26 @@ test("meaning: explicação em inglês de cada destaque", async () => {
 });
 
 test("respostas estranhas: partes vazias saem, linhas que faltam ficam sem tradução", () => {
-  const got = ai.parseTranslation({ l: [{ i: 2, c: [{ e: "**Go**", p: " Vá ", x: 1 }, { e: "", p: "", x: 0 }] }, { i: 9, c: [] }] }, 2);
+  const got = ai.parseTranslation({ l: [{ i: 2, t: "Vá", c: [{ e: "**Go**", p: " Vá ", x: 1 }, { e: "", p: "", x: 0 }] }, { i: 9, t: "", c: [] }] }, ["Hi", "**Go**"]);
   assert.equal(got[0], null);
   assert.deepEqual(got[1], [{ e: "Go", p: "Vá", x: 1 }]);
+});
+
+test("tradução natural: os pedaços juntos têm de formar a tradução inteira, senão vai a frase inteira", () => {
+  // O caso que saiu estranho: "me dar" + "para mim" (os pedaços não formam a frase em português)
+  const bad = [{ e: "Can you", p: "Você pode", x: 0 }, { e: "give it", p: "me dar", x: 0 }, { e: "all", p: "tudo", x: 0 }, { e: "to me?", p: "para mim?", x: 0 }];
+  assert.deepEqual(ai.chunksForLine("Can you give it all to me?", "Você pode me dar tudo?", bad), [{ e: "Can you give it all to me?", p: "Você pode me dar tudo?", x: 0 }]);
+  // Pedaços certos (pontuação e maiúsculas não contam): ficam como vieram
+  const good = [{ e: "Can you", p: "Você pode", x: 0 }, { e: "give it all to me?", p: "me dar tudo?", x: 0 }];
+  assert.deepEqual(ai.chunksForLine("Can you give it all to me?", "você pode me dar tudo", good), good);
+  // Sem a tradução inteira (resposta antiga): os pedaços como vieram
+  assert.deepEqual(ai.chunksForLine("Can you give it all to me?", "", good), good);
+  // Expressão marcada com ** sai sem as marcas na parte única
+  assert.deepEqual(ai.chunksForLine("I **take off** now", "Eu vou embora agora", [{ e: "x", p: "y", x: 0 }]), [{ e: "I take off now", p: "Eu vou embora agora", x: 0 }]);
+  // As instruções pedem a frase inteira primeiro e mostram exemplos
+  assert.match(ai.TRANSLATE_PROMPT, /first write in "t" the translation of the whole line/);
+  assert.match(ai.TRANSLATE_PROMPT, /Never translate word by word/);
+  assert.deepEqual(ai.TRANSLATE_SCHEMA.properties.l.items.required, ["i", "t", "c"]);
   assert.equal(ai.cleanChunks("x"), null);
   assert.equal(ai.cleanMeaning([{ w: "", d: "x" }]), null);
 });
@@ -261,4 +278,4 @@ test("chave da OpenAI separada; a chave antiga da Anthropic sai ao salvar", () =
 });
 
 /** Resumo das instruções (o mesmo no teste do Android). */
-const GPT_PROMPTS_HASH = "a915706980b7a281";
+const GPT_PROMPTS_HASH = "c0d5ece4b7e40e41";

@@ -391,6 +391,13 @@ try {
     await page.click(".tr-btn");
     await page.waitForSelector('.pill:has-text("4 frases traduzidas")', { timeout: 8000 });
     await page.waitForSelector(".tr-btn.done");
+    // Todas traduzidas: o botão pergunta se é para traduzir todas de novo (Cancelar não gasta nada)
+    const before = (await state()).settings.gptUsage.calls;
+    await page.click(".tr-btn");
+    await page.waitForSelector('.dialog h3:text-is("Traduzir todas de novo?")');
+    await page.click('.dialog .btn:has-text("Cancelar")');
+    await page.waitForSelector(".dialog", { state: "detached" });
+    assert.equal((await state()).settings.gptUsage.calls, before);
     const card = page.locator('.card:has-text("talking about")');
     assert.deepEqual(await card.locator(".gp").allInnerTexts(), ["Eu não sei", "do que você está falando."]);
     assert.equal(await card.locator(".gx .gp").innerText(), "do que você está falando.", "a expressão fica destacada");
