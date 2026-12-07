@@ -373,6 +373,8 @@ try {
 
   await step("ChatGPT: traduzir as frases, meaning do negrito e consumo de tokens", async () => {
     assert.equal(await page.locator(".tr-btn").isVisible(), false, "sem a tradução ligada, nada de botão Traduzir");
+    // Espera as configurações de antes terminarem de fechar (no GitHub a animação demora mais)
+    await page.waitForSelector(".drawer", { state: "detached" });
     await page.click('.icon-btn[aria-label^="Configurações"]');
     const row = page.locator('.s-row:has-text("Traduzir as frases")');
     await row.scrollIntoViewIfNeeded();
@@ -418,6 +420,7 @@ try {
     await fresh.scrollIntoViewIfNeeded();
     await shot("traducao_e_meaning");
     // Consumo: tokens usados e quanto ainda dá para usar com o saldo informado
+    await page.waitForSelector(".drawer", { state: "detached" });
     await page.click('.icon-btn[aria-label^="Configurações"]');
     const used = page.locator('.s-row:has(b:text-is("Tokens usados"))');
     await used.scrollIntoViewIfNeeded();
@@ -437,6 +440,7 @@ try {
     await fresh.locator(".meaning").waitFor({ state: "hidden" });
     // Tradução desligada: some o botão e a tradução embaixo das frases
     await page.evaluate(() => window.rf.setSettings({ translateEnabled: false }));
+    await page.waitForSelector(".drawer", { state: "detached" });
     await page.click('.icon-btn[aria-label^="Configurações"]');
     await page.keyboard.press("Escape");
     await page.waitForSelector(".tr-btn", { state: "hidden" });
