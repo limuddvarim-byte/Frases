@@ -16,4 +16,8 @@ public final class Phrase {
     public String uid;
     /** Hora da última mudança: na sincronização, a mais nova vence. */
     public long modified;
+    /** Tradução de cada parte da frase (JSON do ChatGPT, ver Gpt.Chunk), ou null. */
+    public String tr;
+    /** Meaning: explicação em inglês do negrito/sublinhado (JSON, ver Gpt.Meaning), ou null. */
+    public String mn;
 }

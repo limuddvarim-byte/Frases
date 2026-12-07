@@ -1,0 +1,459 @@
+package com.rascunhodefrases.app;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+import android.content.Context;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.StyleSpan;
+import android.text.style.UnderlineSpan;
+
+import androidx.test.core.app.ApplicationProvider;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.LooperMode;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Iterator;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * ChatGPT pela API da OpenAI: revisão, tradução embaixo de cada parte, meaning e consumo de tokens.
+ * As mesmas regras e instruções do teste do computador (desktop/test/gpt.test.js).
+ */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 34)
+@LooperMode(LooperMode.Mode.PAUSED)
+public class GptTest {
+    /** O mesmo valor do teste do computador: as instruções têm de ser idênticas nos dois apps. */
+    private static final String GPT_PROMPTS_HASH = "a915706980b7a281";
+
+    private Context ctx;
+    private Prefs prefs;
+    private FakeOpenAi fake;
+    private OpenAi.Http real;
+    private final List<OpenAi.Usage> used = new ArrayList<>();
+    private final OpenAi.UsageListener usage = used::add;
+    /** Frases criadas pelo teste: saem da lista no fim (o banco é o mesmo nos outros testes). */
+    private final List<Long> made = new ArrayList<>();
+
+    @Before
+    public void setUp() {
+        ctx = ApplicationProvider.getApplicationContext();
+        prefs = Prefs.get(ctx);
+        AiAudioTest.useTestKey();
+        fake = new FakeOpenAi();
+        real = OpenAi.http;
+        OpenAi.http = fake;
+        prefs.resetGptUsage(0);
+        prefs.setGptBalance(0);
+    }
+
+    @After
+    public void tearDown() {
+        PhraseDb db = PhraseDb.get(ctx);
+        for (long id : made) db.setStatus(id, Phrase.DELETED, System.currentTimeMillis());
+        OpenAi.http = real;
+        prefs.setGptKey(null);
+        prefs.setGptBalance(0);
+        prefs.resetGptUsage(0);
+    }
+
+    static String rich(String text, Object... marks) {
+        SpannableStringBuilder sb = new SpannableStringBuilder(text);
+        for (int i = 0; i < marks.length; i += 2) {
+            String w = (String) marks[i];
+            int a = text.indexOf(w);
+            Object span = "u".equals(marks[i + 1]) ? new UnderlineSpan() : new StyleSpan(android.graphics.Typeface.BOLD);
+            sb.setSpan(span, a, a + w.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return SpanCodec.encode(sb);
+    }
+
+    private static String sha16(String s) throws Exception {
+        byte[] d = MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8));
+        StringBuilder hex = new StringBuilder();
+        for (byte b : d) hex.append(String.format("%02x", b));
+        return hex.substring(0, 16);
+    }
+
+    // ---------- Pedidos ----------
+
+    @Test
+    public void requestsAlwaysUseTheModelWithoutExtraReasoningAndWithATokenLimit() throws Exception {
+        TypoFixer.Result r = TypoFixer.review(FakeOpenAi.KEY, "I dont know what your talking about.", usage);
+        assertEquals("I don't know what you're talking about.", r.corrected);
+        assertEquals(2, r.fixes.size());
+        assertEquals("apostrophe", r.fixes.get(0).kind);
+        JSONObject b = fake.last().body;
+        assertEquals("/v1/responses", fake.last().path);
+        assertEquals("gpt-6-luna", b.getString("model"));
+        assertEquals("gpt-6-luna", OpenAi.MODEL);
+        assertEquals("none", b.getJSONObject("reasoning").getString("effort"));
+        assertFalse(b.getBoolean("store"));
+        assertTrue(b.getInt("max_output_tokens") <= 300);
+        JSONObject format = b.getJSONObject("text").getJSONObject("format");
+        assertEquals("json_schema", format.getString("type"));
+        assertTrue(format.getBoolean("strict"));
+        assertEquals(Gpt.SYSTEM_PROMPT, b.getString("instructions"));
+        assertEquals("<phrase>I dont know what your talking about.</phrase>", b.getString("input"));
+        // Os tokens gastos vão para o consumo
+        assertEquals(1, used.size());
+        assertTrue(used.get(0).input > 0 && used.get(0).output > 0);
+    }
+
+    /** Modo estrito da OpenAI: todo objeto lista todas as propriedades em required e não aceita outras. */
+    private static void assertStrict(JSONObject schema, String where) throws Exception {
+        if ("object".equals(schema.optString("type"))) {
+            assertFalse(where, schema.getBoolean("additionalProperties"));
+            JSONObject props = schema.getJSONObject("properties");
+            JSONArray req = schema.getJSONArray("required");
+            assertEquals(where, props.length(), req.length());
+            for (int i = 0; i < req.length(); i++) assertTrue(where, props.has(req.getString(i)));
+            for (Iterator<String> it = props.keys(); it.hasNext(); ) {
+                String k = it.next();
+                assertStrict(props.getJSONObject(k), where + "." + k);
+            }
+        } else if ("array".equals(schema.optString("type"))) {
+            assertStrict(schema.getJSONObject("items"), where + "[]");
+        }
+    }
+
+    @Test
+    public void responseFormatsFollowStrictMode() throws Exception {
+        assertStrict(Gpt.reviewSchema(), "proofread");
+        assertStrict(Gpt.translateSchema(), "gloss");
+        assertStrict(Gpt.meaningSchema(), "meaning");
+    }
+
+    @Test
+    public void instructionsAreTheSameAsTheDesktopApp() throws Exception {
+        assertEquals(GPT_PROMPTS_HASH, sha16(String.join("\n---\n", Gpt.SYSTEM_PROMPT, Gpt.TRANSLATE_PROMPT, Gpt.MEANING_PROMPT)));
+        assertTrue(Gpt.TRANSLATE_PROMPT.contains("idiom, phrasal verb"));
+        assertTrue(Gpt.MEANING_PROMPT.contains("simple English"));
+    }
+
+    @Test
+    public void shortAnswersSmallLimitsAndSeveralPhrasesPerRequest() {
+        assertEquals(8, Gpt.BATCH);
+        assertTrue(Gpt.translateLimit(Arrays.asList("I gotta take off now, see ya!")) < 400);
+        assertTrue(Gpt.meaningLimit(Arrays.asList("take off")) <= 300);
+        assertTrue(Gpt.reviewLimit("hi") <= 210);
+    }
+
+    @Test
+    public void sentTextIsOneLineWithBoldAndUnderlineMarked() {
+        String c = rich("I gotta take off\nnow, see ya!", "take off", "b", "see ya", "u");
+        assertEquals("I gotta **take off** now, **see ya**!", Gpt.lineFor(c));
+        assertEquals("1. Hi\n2. I gotta **take off** now, **see ya**!", Gpt.translateInput(Arrays.asList("Hi", Gpt.lineFor(c))));
+        assertEquals("Sentence: I gotta **take off** now, **see ya**!\nExplain: **take off**; **see ya**", Gpt.meaningInput(c));
+        assertNull(Gpt.meaningInput(rich("Nothing marked")));
+    }
+
+    @Test
+    public void translationSeveralPhrasesInOneRequest() throws Exception {
+        List<List<Gpt.Chunk>> got = Gpt.translateLines(FakeOpenAi.KEY,
+                Arrays.asList("I don't know what you're talking about.", Gpt.lineFor(rich("I gotta take off now, see ya!", "take off", "b"))), usage);
+        assertEquals(1, fake.count("/v1/responses"));
+        assertEquals(2, got.size());
+        assertEquals("Eu não sei", got.get(0).get(0).p);
+        assertTrue(got.get(0).get(1).x);
+        assertEquals("take off", got.get(1).get(1).e);
+        assertEquals("ir embora", got.get(1).get(1).p);
+        assertEquals("gloss", fake.last().body.getJSONObject("text").getJSONObject("format").getString("name"));
+        assertEquals(Gpt.TRANSLATE_PROMPT, fake.last().body.getString("instructions"));
+    }
+
+    @Test
+    public void meaningInEnglishForEachHighlight() throws Exception {
+        List<Gpt.Meaning> m = Gpt.meaning(FakeOpenAi.KEY, rich("I gotta take off now, see ya!", "take off", "u"), usage);
+        assertEquals(1, m.size());
+        assertEquals("take off", m.get(0).w);
+        assertTrue(m.get(0).d.startsWith("To leave a place"));
+        assertEquals("It's late, so I'm going to take off.", m.get(0).ex);
+        try {
+            Gpt.meaning(FakeOpenAi.KEY, rich("Nothing marked here"), usage);
+            fail();
+        } catch (OpenAi.AiException e) {
+            assertTrue(e.getMessage().contains("negrito ou sublinhado"));
+        }
+    }
+
+    @Test
+    public void oddAnswersEmptyPartsLeaveAndMissingLinesStayUntranslated() throws Exception {
+        JSONObject o = new JSONObject("{\"l\":[{\"i\":2,\"c\":[{\"e\":\"Hi\",\"p\":\"Oi\",\"x\":0},{\"e\":\"\",\"p\":\"\",\"x\":0}]},{\"i\":9,\"c\":[]}]}");
+        List<List<Gpt.Chunk>> got = Gpt.parseTranslation(o, 2);
+        assertNull(got.get(0));
+        assertEquals(1, got.get(1).size());
+        assertNull(Gpt.cleanChunks(new JSONArray("[{\"e\":\"\",\"p\":\"só português\",\"x\":0}]")));
+        assertNull(Gpt.cleanMeaning(new JSONArray("[{\"w\":\"\",\"d\":\"x\",\"ex\":\"\"}]")));
+        assertEquals("take off", Gpt.cleanChunks(new JSONArray("[{\"e\":\"**take off**\",\"p\":\"ir\",\"x\":1}]")).get(0).e);
+    }
+
+    @Test
+    public void openAiErrorsBecomePortugueseMessages() {
+        OpenAi.AiException e = OpenAi.errorFrom(429, "{\"error\":{\"message\":\"You exceeded your current quota\",\"code\":\"insufficient_quota\"}}");
+        assertTrue(e.keyProblem);
+        assertTrue(e.getMessage().contains("sem créditos"));
+        e = OpenAi.errorFrom(404, "{\"error\":{\"message\":\"The model `gpt-6-luna` does not exist\",\"code\":\"model_not_found\"}}");
+        assertTrue(e.keyProblem);
+        assertTrue(e.getMessage().contains("gpt-6-luna"));
+        e = OpenAi.errorFrom(429, "{\"error\":{\"message\":\"Rate limit reached\",\"code\":\"rate_limit_exceeded\"}}");
+        assertFalse(e.keyProblem);
+        assertTrue(e.getMessage().contains("Muitos pedidos"));
+        assertTrue(OpenAi.errorFrom(503, "").getMessage().contains("problemas"));
+        assertTrue(OpenAi.errorFrom(400, "{\"error\":{\"message\":\"Bad thing\"}}").getMessage().contains("Bad thing"));
+    }
+
+    @Test
+    public void wrongKeyNoKeyAndCutAnswer() throws Exception {
+        try {
+            OpenAi.checkKey(fake, "sk-errada-0000000000000");
+            fail();
+        } catch (OpenAi.AiException e) {
+            assertTrue(e.keyProblem);
+            assertTrue(e.getMessage().contains("não aceitou"));
+        }
+        OpenAi.checkKey(fake, FakeOpenAi.KEY);
+        assertEquals("/v1/models/gpt-6-luna", fake.last().path);
+        assertEquals("GET", fake.last().method);
+        try {
+            Gpt.review(null, "hi", usage);
+            fail();
+        } catch (OpenAi.AiException e) {
+            assertTrue(e.keyProblem);
+        }
+        fake.truncateAbove = 1;
+        try {
+            Gpt.translateLines(FakeOpenAi.KEY, Arrays.asList("one two", "three four"), usage);
+            fail();
+        } catch (OpenAi.AiException e) {
+            assertTrue(e.retry);
+        }
+        // Mesmo cortada, a resposta gastou tokens
+        assertEquals(1, used.size());
+    }
+
+    @Test
+    public void modelThatRefusesNoReasoningIsAskedAgainWithTheMinimum() throws Exception {
+        fake.rejectNoReasoning = true;
+        TypoFixer.Result r = TypoFixer.review(FakeOpenAi.KEY, "Hello there", usage);
+        assertEquals("Hello there", r.corrected);
+        assertEquals(2, fake.count("/v1/responses"));
+        assertEquals("low", fake.last().body.getJSONObject("reasoning").getString("effort"));
+    }
+
+    @Test
+    public void costInDollarsAtTheModelPrice() {
+        assertEquals(0.10, new OpenAi.Usage(1_000_000, 0, 0).cost(), 1e-12);
+        assertEquals(0.50, new OpenAi.Usage(0, 0, 1_000_000).cost(), 1e-12);
+        assertEquals(0.01, new OpenAi.Usage(1_000_000, 1_000_000, 0).cost(), 1e-12);
+        OpenAi.Usage u = OpenAi.usageOf(new JSONObject() {{
+            try {
+                put("usage", new JSONObject("{\"input_tokens\":10,\"input_tokens_details\":{\"cached_tokens\":4},\"output_tokens\":7}"));
+            } catch (Exception ignored) {
+                // não acontece
+            }
+        }});
+        assertEquals(10, u.input);
+        assertEquals(4, u.cached);
+        assertEquals(7, u.output);
+        assertEquals("sk-abc123", OpenAi.cleanKey(" \"sk-abc​123 \"\n"));
+        assertTrue(OpenAi.isOldKey("sk-ant-api03-x"));
+    }
+
+    // ---------- Na tela ----------
+
+    @Test
+    public void translationAlignedUnderEachPart() {
+        String text = "I gotta take off now,\nsee ya!";
+        List<Gpt.Chunk> chunks = Arrays.asList(new Gpt.Chunk("I gotta", "Eu tenho que", false), new Gpt.Chunk("take off", "ir embora", true),
+                new Gpt.Chunk("now,", "agora,", false), new Gpt.Chunk("see ya!", "até mais!", true));
+        List<Gloss.Part> parts = Gloss.align(text, chunks);
+        assertNotNull(parts);
+        int[][] want = {{0, 8}, {8, 17}, {17, 22}, {22, 29}};
+        for (int i = 0; i < want.length; i++) {
+            assertEquals(want[i][0], parts.get(i).start);
+            assertEquals(want[i][1], parts.get(i).end);
+        }
+        assertTrue(parts.get(1).x);
+        // Aspas trocadas pelo ChatGPT ainda batem
+        assertNotNull(Gloss.align("Don’t do that", Arrays.asList(new Gpt.Chunk("Don't", "Não", false), new Gpt.Chunk("do that", "faça isso", false))));
+        // Faltou um pedaço: a tradução vai inteira embaixo da frase
+        assertNull(Gloss.align("Don't do that", Arrays.asList(new Gpt.Chunk("Don't", "Não", false))));
+        assertEquals("Eu tenho que ir embora agora, até mais!", Gloss.fullTranslation(chunks));
+    }
+
+    @Test
+    public void meaningIsItalicWithTheExpressionHighlighted() {
+        CharSequence t = Gloss.meaningText(ctx, Arrays.asList(new Gpt.Meaning("take off", "To leave.", "I'll take off.")));
+        assertEquals("take off: To leave. Example: “I'll take off.”", t.toString());
+        Spanned s = (Spanned) t;
+        boolean italic = false;
+        for (StyleSpan st : s.getSpans(0, s.length(), StyleSpan.class)) {
+            if (st.getStyle() == android.graphics.Typeface.ITALIC || st.getStyle() == android.graphics.Typeface.BOLD_ITALIC) {
+                if (s.getSpanStart(st) == 0 && s.getSpanEnd(st) == s.length()) italic = true;
+            }
+        }
+        assertTrue("a explicação inteira fica em itálico", italic);
+    }
+
+    @Test
+    public void usageTokensDollarsAndWhatTheBalanceStillBuys() {
+        Gloss.Summary none = Gloss.summary(prefs.gptUsage(), 0, 0);
+        assertTrue(none.left < 0);
+        prefs.addGptUsage(new OpenAi.Usage(30000, 0, 20000), 1000);
+        prefs.countTranslated(100, 0.012);
+        Prefs.GptUsage u = prefs.gptUsage();
+        assertEquals(50000, u.tokens());
+        assertEquals(0.013, u.cost, 1e-12);
+        assertEquals(1000, u.since);
+        prefs.setGptBalance(5);
+        prefs.addGptUsage(new OpenAi.Usage(1_000_000, 0, 1_800_000), 2000);
+        assertEquals(1.0, prefs.gptBalanceUsed(), 1e-9);
+        Gloss.Summary s = Gloss.summary(prefs.gptUsage(), prefs.gptBalance(), prefs.gptBalanceUsed());
+        assertEquals(4.0, s.left, 1e-9);
+        Prefs.GptUsage u2 = prefs.gptUsage();
+        assertEquals(2_850_000, u2.tokens());
+        assertEquals(1.013, u2.cost, 1e-9);
+        assertEquals((long) Math.floor(s.left / (u2.cost / u2.tokens())), s.tokensLeft);
+        assertEquals((long) Math.floor(4 / (0.012 / 100)), s.phrasesLeft);
+        prefs.resetGptUsage(3000);
+        assertEquals(0, prefs.gptUsage().tokens());
+        assertEquals(5.0, prefs.gptBalance(), 1e-9);
+        assertEquals("15,4 milhões", Gloss.count(15384615));
+        assertEquals("45,3 mil", Gloss.count(45300));
+        assertEquals("812", Gloss.count(812));
+        assertEquals("US$ 0,00", Gloss.usd(0));
+        assertEquals("US$ 0,013", Gloss.usd(0.013));
+        assertEquals("US$ 0,10", Gloss.price(0.10));
+        assertEquals("1234,50", Gloss.money(1234.5));
+        assertEquals(5.0, Gloss.parseUsd("5"), 1e-9);
+        assertEquals(5.5, Gloss.parseUsd("5,50"), 1e-9);
+        assertEquals(5.5, Gloss.parseUsd("US$ 5.50"), 1e-9);
+        assertEquals(1234.56, Gloss.parseUsd("1.234,56"), 1e-9);
+        assertEquals(1234.56, Gloss.parseUsd("1,234.56"), 1e-9);
+        assertEquals(0, Gloss.parseUsd(""), 1e-9);
+        assertEquals(-1, Gloss.parseUsd("cinco"), 1e-9);
+    }
+
+    @Test
+    public void openAiKeyIsSeparateAndTheOldKeyGoesAway() {
+        assertFalse(prefs.hasGptKey());
+        prefs.setTranslateEnabled(true);
+        assertFalse("sem chave a tradução não liga", prefs.translateOn());
+        assertTrue(prefs.setGptKey(FakeOpenAi.KEY));
+        assertEquals(FakeOpenAi.KEY, prefs.gptKey());
+        prefs.setTranslateEnabled(true);
+        assertTrue(prefs.translateOn());
+        prefs.setGptKey(null);
+        assertFalse(prefs.hasGptKey());
+        assertFalse(prefs.translateOn());
+    }
+
+    // ---------- Banco e sincronização ----------
+
+    @Test
+    public void translationAndMeaningAreStoredAndSynced() throws Exception {
+        PhraseDb db = PhraseDb.get(ctx);
+        long id = db.insert(rich("Go home " + UUID.randomUUID()), "Go home", 1000);
+        made.add(id);
+        Phrase p = db.find(id);
+        db.markClean(p.uid, p.modified);
+        db.setExtra(id, "tr", "[{\"e\":\"Go\",\"p\":\"Vá\",\"x\":0}]", 2000);
+        JSONObject rec = null;
+        for (JSONObject r : db.dirtyRecords()) if (r.getString("id").equals(p.uid)) rec = r;
+        assertNotNull(rec);
+        assertEquals("Vá", rec.getJSONObject("data").getJSONArray("tr").getJSONObject(0).getString("p"));
+        assertTrue(rec.getJSONObject("data").isNull("mn"));
+        Phrase after = db.find(id);
+        assertTrue(after.modified > p.modified);
+
+        // Do outro aparelho: chega com a tradução e o meaning
+        String uid = UUID.randomUUID().toString();
+        JSONObject data = new JSONObject().put("content", rich("Take off")).put("plain", "Take off").put("created", 5000)
+                .put("status", 0).put("statusAt", 0)
+                .put("tr", new JSONArray("[{\"e\":\"Take off\",\"p\":\"Decolar\",\"x\":1}]"))
+                .put("mn", new JSONArray("[{\"w\":\"take off\",\"d\":\"To leave.\",\"ex\":\"\"}]"));
+        assertTrue(db.applyRemote(uid, 5000, data));
+        Phrase got = db.findByUid(uid);
+        made.add(got.id);
+        assertEquals("Decolar", Gpt.chunksFrom(got.tr).get(0).p);
+        assertEquals("take off", Gpt.meaningFrom(got.mn).get(0).w);
+
+        // Do app antigo (sem "tr" e "mn"), mesmo texto: fica o que já estava aqui
+        JSONObject old = new JSONObject(data.toString());
+        old.remove("tr");
+        old.remove("mn");
+        old.put("status", 1).put("statusAt", 6000);
+        assertTrue(db.applyRemote(uid, 6000, old));
+        got = db.findByUid(uid);
+        assertEquals(Phrase.LEARNED, got.status);
+        assertNotNull(got.tr);
+        assertNotNull(got.mn);
+
+        // Do app novo com null: a tradução foi tirada no outro aparelho
+        JSONObject cleared = new JSONObject(old.toString()).put("tr", JSONObject.NULL).put("mn", JSONObject.NULL);
+        assertTrue(db.applyRemote(uid, 7000, cleared));
+        got = db.findByUid(uid);
+        assertNull(got.tr);
+        assertNull(got.mn);
+    }
+
+    @Test
+    public void translateJobSplitsTheBatchWhenTheAnswerIsCut() throws Exception {
+        PhraseDb db = PhraseDb.get(ctx);
+        prefs.setGptKey(FakeOpenAi.KEY);
+        String tag = UUID.randomUUID().toString().substring(0, 6);
+        List<Phrase> list = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            String t = "Phrase number " + i + " " + tag;
+            long id = db.insert(rich(t), t, 1000 + i);
+            made.add(id);
+            list.add(db.find(id));
+        }
+        fake.truncateAbove = 2;
+        GptJobs jobs = GptJobs.get(ctx);
+        int[] result = {-1, -1};
+        jobs.setListener(new GptJobs.Listener() {
+            @Override
+            public void onTranslateProgress(int done, int total) {
+            }
+
+            @Override
+            public void onTranslateFinished(int made, int failed, int total, boolean cancelled, String error, boolean keyProblem) {
+                result[0] = made;
+                result[1] = failed;
+            }
+
+            @Override
+            public void onMeaningFinished(long id, String error, boolean keyProblem) {
+            }
+        });
+        assertTrue(jobs.translate(list, false));
+        AiAudioTest.waitFor(() -> result[0] >= 0);
+        jobs.setListener(null);
+        assertEquals(5, result[0]);
+        assertEquals(0, result[1]);
+        for (Phrase p : list) assertNotNull(db.find(p.id).tr);
+        // Os tokens das respostas cortadas também contam
+        assertTrue(prefs.gptUsage().calls >= 4);
+        assertEquals(5, prefs.gptUsage().phrases);
+    }
+}

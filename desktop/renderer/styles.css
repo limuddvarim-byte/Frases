@@ -26,6 +26,8 @@
   --orange-dark: #9a3412;
   --orange-tint: #fff1e8;
   --orange-mark: #ffe8dc;
+  --tr: #0e7490;
+  --tr-tint: #e3f4f8;
   --purple: #7c3aed;
   --pink: #be185d;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -356,6 +358,7 @@ input, select, textarea { font: inherit; color: inherit; }
 .card:hover { box-shadow: var(--shadow); border-color: #d8dbe1; transform: translateY(-1px); }
 .card:active { transform: scale(0.99); }
 .card.flash { animation: flash 0.7s var(--ease); }
+.card .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .card .text {
   flex: 1; min-width: 0; font-size: 16px; line-height: 1.5; color: var(--ink);
   white-space: pre-wrap; overflow-wrap: anywhere;
@@ -531,6 +534,7 @@ input, select, textarea { font: inherit; color: inherit; }
 .s-row.disabled { opacity: 0.45; pointer-events: none; }
 .s-note { color: var(--muted); font-size: 12.5px; margin: 8px 4px 0; line-height: 1.5; }
 .s-note.warn { color: var(--orange); }
+.s-row.warn .t span { color: var(--orange); }
 .s-row .ico { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; flex: none; background: var(--blue-tint); color: var(--blue); }
 .s-row .ico.teal { background: var(--teal-tint); color: var(--teal); }
 .s-row .ico.orange { background: var(--orange-tint); color: var(--orange); }
@@ -751,13 +755,13 @@ a { color: var(--blue); }
 .menu .menu-chips button:active { transform: scale(0.94); }
 
 /* ---------- Áudio das frases (ElevenLabs) ---------- */
-.list-head .tts-btn { width: 30px; height: 30px; border-radius: 9px; align-self: center; margin-left: -4px; color: var(--muted); }
-.list-head .tts-btn .ic { width: 19px; height: 19px; }
+.list-head .tts-btn, .list-head .tr-btn { width: 30px; height: 30px; border-radius: 9px; align-self: center; margin-left: -4px; color: var(--muted); }
+.list-head .tts-btn .ic, .list-head .tr-btn .ic { width: 19px; height: 19px; }
 .list-head .tts-btn:hover { color: var(--blue); background: var(--blue-tint); }
 .list-head .tts-btn.done { color: var(--teal); }
 .list-head .tts-btn.busy { color: var(--blue); background: var(--blue-tint); animation: ttsPulse 1.2s ease-in-out infinite; }
-.list-head .tts-btn:not([hidden]) { animation: popIn 0.22s var(--ease) both; }
-.list-head .tts-btn.busy:not([hidden]) { animation: ttsPulse 1.2s ease-in-out infinite; }
+.list-head .tts-btn:not([hidden]), .list-head .tr-btn:not([hidden]) { animation: popIn 0.22s var(--ease) both; }
+.list-head .tts-btn.busy:not([hidden]), .list-head .tr-btn.busy:not([hidden]) { animation: ttsPulse 1.2s ease-in-out infinite; }
 .tts-prog { color: var(--blue); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; margin-left: -6px; }
 .card .speaking {
   position: absolute; right: 90px; top: 50%; transform: translateY(-50%) scale(0.6);
@@ -796,3 +800,23 @@ a { color: var(--blue); }
 .voice-msg .spinner { width: 20px; height: 20px; border-width: 2.5px; }
 @keyframes ttsPulse { 50% { transform: scale(1.12); } }
 .no-anim .list-head .tts-btn, .no-anim .card.speaking .speaking .ic, .no-anim .voice { animation: none !important; }
+
+/* ---------- ChatGPT: tradução embaixo de cada parte e meaning ---------- */
+.list-head .tr-btn:hover { color: var(--tr); background: var(--tr-tint); }
+.list-head .tr-btn.done { color: var(--tr); }
+.list-head .tr-btn.busy { color: var(--tr); background: var(--tr-tint); }
+.tr-prog { color: var(--tr); }
+.card .text.gloss { display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: 7px; row-gap: 8px; white-space: normal; }
+.card .g { display: inline-flex; flex-direction: column; align-items: flex-start; max-width: 100%; }
+.card .g .ge { line-height: 1.35; }
+.card .g .gp { margin-top: 2px; color: var(--tr); font-size: 13px; line-height: 1.3; font-weight: 500; }
+.card .g.gx .gp { color: var(--orange); font-weight: 700; }
+.card .gl-full { display: block; margin-top: 4px; color: var(--tr); font-size: 13.5px; font-weight: 500; white-space: normal; }
+.card .meaning {
+  font-style: italic; color: #6b7280; font-size: 13.5px; line-height: 1.5;
+  padding-left: 10px; border-left: 2px solid var(--orange-mark); user-select: text;
+}
+.card .meaning .mn-item + .mn-item { margin-top: 4px; }
+.card .meaning .mn-w { color: var(--orange); font-weight: 700; }
+.card .meaning .mn-ex { color: #7b8190; }
+.card .meaning:not([hidden]) { animation: fadeIn 0.3s var(--ease) both; }

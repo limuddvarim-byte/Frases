@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { DEFAULT_SYNC_URL } from "./sync.js";
+import { cleanChunks, cleanMeaning } from "./ai.js";
 
 export const ACTIVE = 0, LEARNED = 1, DELETED = 2;
 
@@ -29,6 +30,14 @@ const DEFAULT_SETTINGS = {
   ttsVoiceName: "",
   // Pasta onde ficam os áudios ("" = a padrão, na pasta Música)
   ttsAudioDir: "",
+  // ChatGPT (API da OpenAI): botão "Traduzir" na lista
+  translateEnabled: false,
+  // Consumo do ChatGPT neste computador: tokens e dólares (preço do gpt-6-luna)
+  gptUsage: null,
+  // Saldo da conta da OpenAI informado pelo usuário (US$) e quanto foi gasto desde então
+  gptBalance: 0,
+  gptBalanceUsed: 0,
+  gptBalanceAt: 0,
   shortcut: "CommandOrControl+Alt+F",
   lockAfterMs: 0,
   lastUpdateCheck: 0,
@@ -42,6 +51,24 @@ const SYNCED = {
   allReset: { key: "allResetAt", clean: (v) => Math.max(0, Math.round(Number(v) || 0)) },
 };
 const INTERNAL = new Set(Object.keys(SYNCED).flatMap((id) => [`${id}Modified`, `${id}Dirty`, id === "goal" ? null : SYNCED[id].key]).filter(Boolean));
+
+/** Contagem vazia do consumo do ChatGPT. */
+export function emptyUsage(since = 0) {
+  return { input: 0, cached: 0, output: 0, cost: 0, calls: 0, phrases: 0, phrasesCost: 0, since };
+}
+
+// Só mudam pelos próprios métodos (não por setSettings)
+const OWN = new Set(["ttsVoiceId", "ttsVoiceName", "ttsAudioDir", "gptUsage", "gptBalance", "gptBalanceUsed", "gptBalanceAt"]);
+
+/** Tradução e meaning de uma frase, como vêm da sincronização (só o que for válido). */
+function extrasOf(d) {
+  const out = {};
+  const tr = cleanChunks(d?.tr);
+  const mn = cleanMeaning(d?.mn);
+  if (tr) out.tr = tr;
+  if (mn) out.mn = mn;
+  return out;
+}
 
 const DEFAULT_SYNC = { url: DEFAULT_SYNC_URL, code: "", lastSeq: 0, lastSyncAt: 0, lastError: "" };
 
@@ -133,6 +160,72 @@ export class Store {
     return p;
   }
 
+  /**
+   * Tradução ({tr}) ou meaning ({mn}) de uma frase; null apaga. Vai para o celular pela sincronização.
+   */
+  setExtras(id, patch) {
+    const p = this.find(id);
+    if (!p) return null;
+    for (const k of ["tr", "mn"]) {
+      if (!(k in patch)) continue;
+      const v = k === "tr" ? cleanChunks(patch[k]) : cleanMeaning(patch[k]);
+      if (v) p[k] = v;
+      else delete p[k];
+    }
+    const t = this.now();
+    p.modified = Math.max(t, p.modified + 1);
+    p.dirty = true;
+    this.changed("phrases");
+    return p;
+  }
+
+  // ---------- Consumo do ChatGPT ----------
+
+  get gptUsage() {
+    return this.data.settings.gptUsage || emptyUsage(0);
+  }
+
+  /** Soma os tokens de um pedido. */
+  addGptUsage(u, cost) {
+    const s = this.data.settings;
+    const g = { ...emptyUsage(this.now()), ...(s.gptUsage || {}) };
+    g.input += u.input || 0;
+    g.cached += u.cached || 0;
+    g.output += u.output || 0;
+    g.cost += cost;
+    g.calls += 1;
+    s.gptUsage = g;
+    if (s.gptBalance > 0) s.gptBalanceUsed = (s.gptBalanceUsed || 0) + cost;
+    this.changed("settings");
+    return g;
+  }
+
+  /** Frases traduzidas e quanto custaram (para estimar quantas mais o saldo traduz). */
+  countTranslated(phrases, cost) {
+    const g = { ...emptyUsage(this.now()), ...(this.data.settings.gptUsage || {}) };
+    g.phrases += phrases;
+    g.phrasesCost += cost;
+    this.data.settings.gptUsage = g;
+    this.changed("settings");
+  }
+
+  /** Zera a contagem de tokens (o saldo informado continua valendo). */
+  resetGptUsage() {
+    this.data.settings.gptUsage = emptyUsage(this.now());
+    this.changed("settings");
+  }
+
+  /** Saldo da conta da OpenAI em dólares, como aparece no site (0 = não informado). */
+  setGptBalance(dollars) {
+    const s = this.data.settings;
+    const v = Math.round(Math.max(0, Math.min(100000, Number(dollars) || 0)) * 100) / 100;
+    s.gptBalance = v;
+    s.gptBalanceUsed = 0;
+    s.gptBalanceAt = v ? this.now() : 0;
+    this.changed("settings");
+    return s;
+  }
+
   // ---------- Configurações ----------
 
   get settings() {
@@ -145,7 +238,7 @@ export class Store {
       if (!(k in DEFAULT_SETTINGS) || INTERNAL.has(k)) continue;
       if (k === "dailyGoal") this.setSynced("goal", v);
       else if (k === "copyMode") s.copyMode = v === "rich" ? "rich" : "chat";
-      else if (k === "ttsVoiceId" || k === "ttsVoiceName" || k === "ttsAudioDir") continue; // só por setVoice e setAudioDir
+      else if (OWN.has(k)) continue; // só pelos próprios métodos
       else if (k === "ttsEnabled") s.ttsEnabled = !!v && !!s.ttsVoiceId;
       else s[k] = v;
     }
@@ -237,12 +330,11 @@ export class Store {
 
   /** Registros que mudaram aqui e ainda não foram para o servidor. */
   dirtyRecords() {
-    const out = this.data.phrases.filter((p) => p.dirty).map((p) => ({
-      id: p.id,
-      kind: "phrase",
-      modified: p.modified,
-      data: { content: p.content, plain: p.plain, created: p.created, status: p.status, statusAt: p.statusAt },
-    }));
+    const out = this.data.phrases.filter((p) => p.dirty).map((p) => {
+      // tr e mn vão sempre (null = sem): assim apagar a tradução também chega no outro aparelho
+      const data = { content: p.content, plain: p.plain, created: p.created, status: p.status, statusAt: p.statusAt, tr: p.tr || null, mn: p.mn || null };
+      return { id: p.id, kind: "phrase", modified: p.modified, data };
+    });
     const s = this.data.settings;
     for (const [id, { key }] of Object.entries(SYNCED)) {
       if (s[`${id}Dirty`]) out.push({ id, kind: "setting", modified: s[`${id}Modified`], data: { value: s[key] } });
@@ -280,12 +372,21 @@ export class Store {
           statusAt: Number(d.statusAt) || 0,
           modified: r.modified,
           dirty: false,
+          ...extrasOf(d),
         };
         if (!p) {
           this.data.phrases.push(next);
           changedPhrases++;
         } else {
-          const same = p.content === next.content && p.status === next.status && p.statusAt === next.statusAt && p.created === next.created;
+          // Veio de um aparelho com o app antigo (sem tradução nem meaning): fica o que já estava aqui
+          if (p.content === next.content) {
+            if (!next.tr && p.tr && !("tr" in d)) next.tr = p.tr;
+            if (!next.mn && p.mn && !("mn" in d)) next.mn = p.mn;
+          }
+          const same = p.content === next.content && p.status === next.status && p.statusAt === next.statusAt && p.created === next.created
+            && JSON.stringify(p.tr || null) === JSON.stringify(next.tr || null) && JSON.stringify(p.mn || null) === JSON.stringify(next.mn || null);
+          delete p.tr;
+          delete p.mn;
           Object.assign(p, next);
           if (!same) changedPhrases++;
         }

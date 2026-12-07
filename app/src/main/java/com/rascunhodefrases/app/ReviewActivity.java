@@ -96,13 +96,13 @@ public class ReviewActivity extends AppCompatActivity {
     private void start() {
         state = State.LOADING;
         render();
-        String key = Prefs.get(this).apiKey();
+        String key = Prefs.get(this).gptKey();
         int myId = ++requestId;
         io.execute(() -> {
             TypoFixer.Result result = null;
             TypoFixer.ReviewException error = null;
             try {
-                result = TypoFixer.review(key, originalPlain);
+                result = TypoFixer.review(key, originalPlain, u -> Prefs.get(this).addGptUsage(u, System.currentTimeMillis()));
             } catch (TypoFixer.ReviewException e) {
                 error = e;
             } catch (Throwable t) {
@@ -340,7 +340,7 @@ public class ReviewActivity extends AppCompatActivity {
     protected void onRestart() {
         super.onRestart();
         // Voltou das configurações depois de arrumar a chave: tenta de novo.
-        if (state == State.ERROR && keyProblem && Prefs.get(this).hasApiKey()) start();
+        if (state == State.ERROR && keyProblem && Prefs.get(this).hasGptKey()) start();
     }
 
     private void finishWith(String action, CharSequence content) {

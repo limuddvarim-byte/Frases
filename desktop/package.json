@@ -14,7 +14,6 @@
     "dist": "electron-builder --publish never"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "1.17.0",
     "@tesseract.js-data/eng": "1.0.0",
     "tesseract.js": "7.0.0"
   },

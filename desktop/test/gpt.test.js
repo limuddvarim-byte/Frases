@@ -1,0 +1,264 @@
+// ChatGPT pela API da OpenAI: pedidos econômicos ao gpt-6-luna, leitura das respostas, tradução
+// embaixo de cada parte, meaning e consumo de tokens. Tudo com uma OpenAI de mentira (sem internet).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
+import * as openai from "../main/openai.js";
+import * as ai from "../main/ai.js";
+import { Store } from "../main/store.js";
+import { Secure } from "../main/secure.js";
+import { RichText } from "../renderer/lib/richtext.mjs";
+import { alignChunks, glossHtml, meaningHtml, fullTranslation, usageSummary, fmtCount, fmtUsd } from "../renderer/lib/gloss.mjs";
+import { FAKE_KEY, fakeOpenAiFetch, calls } from "./fake-openai.mjs";
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "rf-gpt-"));
+const opts = (extra = {}) => ({ fetchImpl: fakeOpenAiFetch, ...extra });
+
+/** Frase formatada no formato salvo (com negrito e sublinhado). */
+function content(text, styles = []) {
+  return JSON.stringify({ t: text, s: styles });
+}
+
+test("os pedidos usam sempre o gpt-6-luna, sem raciocínio extra, sem guardar e com limite de tokens", () => {
+  for (const p of [ai.REVIEW, ai.TRANSLATE, ai.MEANING]) {
+    const r = openai.buildRequest(p, "x", 123);
+    assert.equal(r.model, "gpt-6-luna");
+    assert.deepEqual(r.reasoning, { effort: "none" });
+    assert.equal(r.store, false);
+    assert.equal(r.max_output_tokens, 123);
+    assert.equal(r.text.format.type, "json_schema");
+    assert.equal(r.text.format.strict, true);
+    assert.equal(r.instructions, p.instructions);
+  }
+});
+
+test("os formatos de resposta seguem as regras do modo estrito da OpenAI", () => {
+  const check = (s, where) => {
+    if (s.type === "object") {
+      assert.equal(s.additionalProperties, false, `${where}: additionalProperties`);
+      assert.deepEqual([...s.required].sort(), Object.keys(s.properties).sort(), `${where}: todos obrigatórios`);
+      for (const [k, v] of Object.entries(s.properties)) check(v, `${where}.${k}`);
+    } else if (s.type === "array") check(s.items, `${where}[]`);
+  };
+  check(ai.SCHEMA, "revisão");
+  check(ai.TRANSLATE_SCHEMA, "tradução");
+  check(ai.MEANING_SCHEMA, "meaning");
+});
+
+test("as instruções são as mesmas do app Android", () => {
+  // O teste do Android (GptTest) confere o mesmo resumo
+  const hash = crypto.createHash("sha256").update([ai.SYSTEM_PROMPT, ai.TRANSLATE_PROMPT, ai.MEANING_PROMPT].join("\n---\n")).digest("hex").slice(0, 16);
+  assert.equal(hash, GPT_PROMPTS_HASH);
+});
+
+test("respostas curtas: limites de tokens pequenos e várias frases por pedido", () => {
+  assert.ok(ai.reviewLimit("I dont know") < 300);
+  assert.ok(ai.meaningLimit(["take off"]) <= 300);
+  assert.ok(ai.translateLimit(["I gotta take off now, see ya!"]) < 400);
+  assert.ok(ai.BATCH >= 5);
+});
+
+test("o texto enviado: frase numa linha, negrito e sublinhado marcados com **", () => {
+  const c = content("I gotta take off now,\nsee ya!", [["b", 8, 16], ["u", 22, 28]]);
+  assert.equal(ai.lineFor(c), "I gotta **take off** now, **see ya**!");
+  assert.equal(ai.translateInput(["Hi", "  Go   away "]), "1. Hi\n2. Go away");
+  const q = ai.meaningInput(c);
+  assert.deepEqual(q.parts, ["take off", "see ya"]);
+  assert.equal(q.input, "Sentence: I gotta **take off** now, **see ya**!\nExplain: **take off**; **see ya**");
+  assert.equal(ai.meaningInput(content("nothing marked")), null);
+});
+
+test("revisão pelo ChatGPT: devolve a frase corrigida e as correções", async () => {
+  const r = await ai.review(FAKE_KEY, "I dont know what your talking about.", opts());
+  assert.equal(r.corrected, "I don't know what you're talking about.");
+  assert.equal(r.fixes.length, 2);
+  const last = calls.at(-1);
+  assert.equal(last.path, "/v1/responses");
+  assert.equal(last.body.input, "<phrase>I dont know what your talking about.</phrase>");
+});
+
+test("tradução: várias frases num pedido, cada parte com o inglês e o português", async () => {
+  let used = null;
+  const lines = [ai.lineFor(content("I gotta take off now, see ya!", [["b", 8, 16]])), "Hello there friend"];
+  const got = await ai.translateLines(FAKE_KEY, lines, opts({ onUsage: (u) => (used = u) }));
+  assert.equal(got.length, 2);
+  assert.deepEqual(got[0][1], { e: "take off", p: "ir embora", x: 1 });
+  assert.equal(got[1][0].e, "Hello there");
+  assert.ok(used.input > 0 && used.output > 0);
+});
+
+test("meaning: explicação em inglês de cada destaque", async () => {
+  const m = await ai.meaning(FAKE_KEY, content("I gotta take off now", [["b", 8, 16]]), opts());
+  assert.equal(m.length, 1);
+  assert.equal(m[0].w, "take off");
+  assert.match(m[0].d, /leave/);
+  assert.ok(m[0].ex);
+  await assert.rejects(ai.meaning(FAKE_KEY, content("plain"), opts()), /negrito ou sublinhado/);
+});
+
+test("respostas estranhas: partes vazias saem, linhas que faltam ficam sem tradução", () => {
+  const got = ai.parseTranslation({ l: [{ i: 2, c: [{ e: "**Go**", p: " Vá ", x: 1 }, { e: "", p: "", x: 0 }] }, { i: 9, c: [] }] }, 2);
+  assert.equal(got[0], null);
+  assert.deepEqual(got[1], [{ e: "Go", p: "Vá", x: 1 }]);
+  assert.equal(ai.cleanChunks("x"), null);
+  assert.equal(ai.cleanMeaning([{ w: "", d: "x" }]), null);
+});
+
+test("erros da OpenAI viram mensagens em português", () => {
+  const e1 = openai.errorFrom(401, JSON.stringify({ error: { code: "invalid_api_key", message: "Incorrect API key" } }));
+  assert.ok(e1.keyProblem);
+  assert.match(e1.message, /não aceitou a chave/);
+  const e2 = openai.errorFrom(429, JSON.stringify({ error: { code: "insufficient_quota", message: "You exceeded your current quota" } }));
+  assert.match(e2.message, /sem créditos/);
+  assert.ok(e2.keyProblem);
+  const e3 = openai.errorFrom(404, JSON.stringify({ error: { code: "model_not_found", message: "The model gpt-6-luna does not exist" } }));
+  assert.match(e3.message, /gpt-6-luna/);
+  assert.match(openai.errorFrom(429, JSON.stringify({ error: { code: "rate_limit_exceeded", message: "Rate limit" } })).message, /Muitos pedidos/);
+  assert.match(openai.errorFrom(503, "").message, /problemas/);
+});
+
+test("chave errada, sem internet e resposta cortada", async () => {
+  await assert.rejects(ai.review("sk-errada", "hi", opts()), (e) => e.keyProblem && /não aceitou/.test(e.message));
+  await assert.rejects(ai.review(FAKE_KEY, "hi", { fetchImpl: async () => { throw new Error("offline"); } }), /Sem conexão/);
+  const cut = async () => new Response(JSON.stringify({ status: "incomplete", incomplete_details: { reason: "max_output_tokens" }, output: [], usage: { input_tokens: 10, output_tokens: 5 } }), { status: 200 });
+  await assert.rejects(ai.translateLines(FAKE_KEY, ["a"], { fetchImpl: cut }), (e) => e.retry === true);
+  assert.equal(await openai.checkKey(FAKE_KEY, fakeOpenAiFetch), true);
+  await assert.rejects(openai.checkKey("sk-x", fakeOpenAiFetch), /não aceitou/);
+});
+
+test("se o modelo não aceitar 'sem raciocínio', tenta de novo com o mínimo", async () => {
+  const efforts = [];
+  const f = async (url, o) => {
+    const b = JSON.parse(o.body);
+    efforts.push(b.reasoning.effort);
+    if (b.reasoning.effort === "none") {
+      return new Response(JSON.stringify({ error: { message: "Unsupported value: 'reasoning.effort' does not support 'none'", param: "reasoning.effort" } }), { status: 400 });
+    }
+    return fakeOpenAiFetch(url, o);
+  };
+  const r = await ai.review(FAKE_KEY, "Fine.", { fetchImpl: f });
+  assert.equal(r.corrected, "Fine.");
+  assert.deepEqual(efforts, ["none", "low"]);
+});
+
+test("custo em dólares pelo preço do gpt-6-luna", () => {
+  assert.equal(openai.costOf({ input: 1_000_000, cached: 0, output: 0 }), 0.1);
+  assert.equal(openai.costOf({ input: 0, cached: 0, output: 1_000_000 }), 0.5);
+  assert.ok(Math.abs(openai.costOf({ input: 1_000_000, cached: 1_000_000, output: 0 }) - 0.01) < 1e-12);
+  assert.deepEqual(openai.usageOf({ usage: { input_tokens: 10, input_tokens_details: { cached_tokens: 4 }, output_tokens: 7 } }), { input: 10, cached: 4, output: 7 });
+  assert.equal(openai.cleanKey(' "sk-abc​123 "\n'), "sk-abc123");
+  assert.ok(openai.isOldKey("sk-ant-api03-x"));
+});
+
+test("tradução alinhada embaixo de cada parte, com a formatação do inglês", () => {
+  const c = content("I gotta take off now,\nsee ya!", [["b", 8, 16]]);
+  const chunks = [{ e: "I gotta", p: "Eu tenho que", x: 0 }, { e: "take off", p: "ir embora", x: 1 }, { e: "now,", p: "agora,", x: 0 }, { e: "see ya!", p: "até mais!", x: 1 }];
+  const parts = alignChunks(RichText.decode(c).text, chunks);
+  assert.deepEqual(parts.map((p) => [p.start, p.end]), [[0, 8], [8, 17], [17, 22], [22, 29]]);
+  const html = glossHtml(c, chunks);
+  assert.equal((html.match(/class="g /g) || []).length + (html.match(/class="g"/g) || []).length, 4);
+  assert.match(html, /<span class="g gx"><span class="ge"><span style="font-weight:700">take off<\/span><\/span><span class="gp">ir embora<\/span><\/span>/);
+  // Aspas trocadas pelo ChatGPT ainda batem
+  assert.ok(alignChunks("Don’t do that", [{ e: "Don't", p: "Não", x: 0 }, { e: "do that", p: "faça isso", x: 0 }]));
+  // Faltou um pedaço: a tradução vai inteira embaixo da frase
+  assert.equal(alignChunks("Don't do that", [{ e: "Don't", p: "Não", x: 0 }]), null);
+  assert.match(glossHtml(content("Don't do that"), [{ e: "Don't", p: "Não", x: 0 }]), /gl-full">Não</);
+  assert.equal(fullTranslation(chunks), "Eu tenho que ir embora agora, até mais!");
+});
+
+test("meaning em HTML com a expressão destacada e o exemplo", () => {
+  const html = meaningHtml([{ w: "take off", d: "To <leave>.", ex: "I'll take off." }]);
+  assert.match(html, /<b class="mn-w">take off<\/b>: To &lt;leave&gt;\./);
+  assert.match(html, /Example: “I&#39;ll take off\.”|Example: “I'll take off\.”/);
+});
+
+test("consumo: tokens, dólares e quanto ainda dá para usar com o saldo", () => {
+  const price = openai.PRICE;
+  const none = usageSummary({}, price);
+  assert.equal(none.left, null);
+  const s = { gptUsage: { input: 30000, cached: 0, output: 20000, cost: 0.013, phrases: 100, phrasesCost: 0.012 }, gptBalance: 5, gptBalanceUsed: 1 };
+  const u = usageSummary(s, price);
+  assert.equal(u.left, 4);
+  assert.equal(u.tokensLeft, Math.floor(4 / (0.013 / 50000)));
+  assert.equal(u.phrasesLeft, Math.floor(4 / (0.012 / 100)));
+  assert.equal(fmtCount(15384615), "15,4 milhões");
+  assert.equal(fmtUsd(0), "US$ 0,00");
+  assert.equal(fmtUsd(0.013), "US$ 0,013");
+});
+
+test("store: tradução e meaning na frase, sincronizados (null = sem)", () => {
+  let t = 1000;
+  const st = new Store(tmp(), { now: () => ++t });
+  const p = st.add(content("Go"), "Go");
+  st.markClean(st.dirtyRecords());
+  st.setExtras(p.id, { tr: [{ e: "Go", p: "Vá", x: 0 }] });
+  let rec = st.dirtyRecords().find((r) => r.id === p.id);
+  assert.deepEqual(rec.data.tr, [{ e: "Go", p: "Vá", x: 0 }]);
+  assert.equal(rec.data.mn, null);
+  st.markClean([rec]);
+  st.setExtras(p.id, { mn: [{ w: "Go", d: "To move.", ex: "Go home." }] });
+  st.setExtras(p.id, { tr: null });
+  rec = st.dirtyRecords().find((r) => r.id === p.id);
+  assert.equal(rec.data.tr, null);
+  assert.equal(rec.data.mn[0].w, "Go");
+});
+
+test("store: o que vem do outro aparelho traz a tradução; do app antigo, a daqui fica", () => {
+  let t = 1000;
+  const st = new Store(tmp(), { now: () => ++t });
+  const p = st.add(content("Go"), "Go");
+  st.setExtras(p.id, { tr: [{ e: "Go", p: "Vá", x: 0 }] });
+  // App antigo (sem os campos tr e mn) marcou como aprendida
+  st.applyRemote([{ id: p.id, kind: "phrase", modified: 99999, data: { content: p.content, plain: "Go", created: p.created, status: 1, statusAt: 99999 } }]);
+  assert.equal(st.find(p.id).status, 1);
+  assert.deepEqual(st.find(p.id).tr, [{ e: "Go", p: "Vá", x: 0 }]);
+  // App novo tirou a tradução
+  st.applyRemote([{ id: p.id, kind: "phrase", modified: 100000, data: { content: p.content, plain: "Go", created: p.created, status: 1, statusAt: 99999, tr: null, mn: [{ w: "Go", d: "To move.", ex: "" }] } }]);
+  assert.equal(st.find(p.id).tr, undefined);
+  assert.equal(st.find(p.id).mn[0].d, "To move.");
+  // Lixo no lugar da tradução é ignorado
+  st.applyRemote([{ id: "z", kind: "phrase", modified: 5, data: { content: "{}", plain: "z", created: 1, status: 0, statusAt: 0, tr: "lixo", mn: [{}] } }]);
+  assert.equal(st.find("z").tr, undefined);
+  assert.equal(st.find("z").mn, undefined);
+});
+
+test("store: consumo do ChatGPT e saldo informado", () => {
+  let t = 1000;
+  const st = new Store(tmp(), { now: () => ++t });
+  st.addGptUsage({ input: 100, cached: 0, output: 50 }, 0.5);
+  assert.equal(st.gptUsage.calls, 1);
+  st.setGptBalance("5");
+  st.addGptUsage({ input: 100, cached: 10, output: 50 }, 0.25);
+  st.countTranslated(8, 0.25);
+  const s = st.settings;
+  assert.equal(s.gptBalance, 5);
+  assert.equal(s.gptBalanceUsed, 0.25);
+  assert.equal(s.gptUsage.input, 200);
+  assert.equal(s.gptUsage.cached, 10);
+  assert.equal(s.gptUsage.phrases, 8);
+  // setSettings não mexe no consumo
+  st.setSettings({ gptUsage: null, gptBalance: 999, translateEnabled: true });
+  assert.equal(st.settings.gptBalance, 5);
+  assert.equal(st.settings.gptUsage.calls, 2);
+  assert.equal(st.settings.translateEnabled, true);
+  st.resetGptUsage();
+  assert.equal(st.gptUsage.calls, 0);
+  assert.equal(st.settings.gptBalanceUsed, 0.25, "zerar a contagem não muda o saldo");
+});
+
+test("chave da OpenAI separada; a chave antiga da Anthropic sai ao salvar", () => {
+  const dir = tmp();
+  const s = new Secure(dir, null);
+  s.setApiKey("sk-ant-velha");
+  assert.equal(s.hasGptKey(), false);
+  s.setGptKey("sk-nova");
+  const again = new Secure(dir, null);
+  assert.equal(again.gptKey(), "sk-nova");
+  assert.equal(again.apiKey(), null);
+});
+
+/** Resumo das instruções (o mesmo no teste do Android). */
+const GPT_PROMPTS_HASH = "a915706980b7a281";

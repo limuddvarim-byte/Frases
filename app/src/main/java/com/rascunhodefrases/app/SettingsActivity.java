@@ -59,8 +59,8 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
     private ObjectAnimator spin;
     /** A rodada foi pedida aqui (botão): mostra o resultado num aviso. */
     private boolean manualSync;
-    private TextView goalValue, lockAfterValue, apiKeyValue, bioSub, versionText, updateSub, elevenKeyValue, voiceValue, audioFolderValue;
-    private MaterialSwitch switchLock, switchBio, switchAi, switchMerge, switchAnim, switchTts;
+    private TextView goalValue, lockAfterValue, apiKeyValue, gptUsedSub, gptBalanceValue, gptLeftSub, bioSub, versionText, updateSub, elevenKeyValue, voiceValue, audioFolderValue;
+    private MaterialSwitch switchLock, switchBio, switchAi, switchTranslate, switchMerge, switchAnim, switchTts;
     private PhraseAudio audio;
     /** Ligando o áudio: a chave e a voz ainda estão sendo pedidas, o botão fica ligado enquanto isso. */
     private boolean ttsSetup;
@@ -92,6 +92,10 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         syncNowIcon = findViewById(R.id.syncNowIcon);
         lockAfterValue = findViewById(R.id.lockAfterValue);
         apiKeyValue = findViewById(R.id.apiKeyValue);
+        gptUsedSub = findViewById(R.id.gptUsedSub);
+        gptBalanceValue = findViewById(R.id.gptBalanceValue);
+        gptLeftSub = findViewById(R.id.gptLeftSub);
+        switchTranslate = findViewById(R.id.switchTranslate);
         bioSub = findViewById(R.id.bioSub);
         versionText = findViewById(R.id.versionText);
         updateSub = findViewById(R.id.updateSub);
@@ -175,14 +179,31 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         });
         findViewById(R.id.rowLockAfter).setOnClickListener(v -> chooseLockAfter());
 
-        // IA
+        // ChatGPT (API da OpenAI): revisão, tradução e meaning
         rowToggles(R.id.rowAi, switchAi);
         switchAi.setOnCheckedChangeListener((b, on) -> {
             if (binding) return;
             prefs.setAiEnabled(on);
-            if (on && !prefs.hasApiKey()) showApiKeyDialog();
+            if (on && !prefs.hasGptKey()) showApiKeyDialog();
+        });
+        rowToggles(R.id.rowTranslate, switchTranslate);
+        switchTranslate.setOnCheckedChangeListener((b, on) -> {
+            if (binding) return;
+            // Ligar sem chave pede a chave primeiro; se a pessoa desistir, o botão volta
+            if (on && !prefs.hasGptKey()) {
+                showApiKeyDialog(true);
+                return;
+            }
+            prefs.setTranslateEnabled(on);
+            Ui.pill(this, on ? "Tradução ligada · o botão Traduzir fica ao lado da contagem" : "Tradução desligada", R.drawable.ic_translate);
         });
         findViewById(R.id.rowApiKey).setOnClickListener(v -> showApiKeyDialog());
+        ((TextView) findViewById(R.id.gptUsageNote)).setText("Conta os tokens usados neste celular. Preço do " + OpenAi.MODEL + ": "
+                + Gloss.price(OpenAi.PRICE_INPUT) + " por milhão de tokens de entrada e " + Gloss.price(OpenAi.PRICE_OUTPUT)
+                + " por milhão de saída. A OpenAI não informa o saldo pela API: copie o valor de “Credit balance” no site e salve aqui; o app desconta o que gastar daqui em diante.");
+        findViewById(R.id.btnResetGpt).setOnClickListener(v -> confirmResetGpt());
+        findViewById(R.id.rowGptBalance).setOnClickListener(v -> showBalanceDialog());
+        findViewById(R.id.rowGptLeft).setOnClickListener(v -> showBalanceDialog());
 
         // Áudio das frases (ElevenLabs)
         rowToggles(R.id.rowTts, switchTts);
@@ -279,8 +300,10 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         for (int i = 0; i < LOCK_AFTER.length; i++) if (LOCK_AFTER[i] == after) idx = i;
         lockAfterValue.setText(idx == 0 ? "Imediatamente" : LOCK_AFTER_NAMES[idx].replace("Depois de ", ""));
         switchAi.setChecked(prefs.aiEnabled());
-        apiKeyValue.setText(prefs.hasApiKey() ? "Configurada" : "Não configurada");
-        apiKeyValue.setTextColor(Ui.color(this, prefs.hasApiKey() ? R.color.teal : R.color.orange));
+        apiKeyValue.setText(prefs.hasGptKey() ? "Configurada" : "Não configurada");
+        apiKeyValue.setTextColor(Ui.color(this, prefs.hasGptKey() ? R.color.teal : R.color.orange));
+        switchTranslate.setChecked(prefs.translateOn());
+        bindGptUsage();
         bindTts();
         switchMerge.setChecked(prefs.mergeLines());
         switchAnim.setChecked(prefs.animations());
@@ -561,13 +584,22 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
     }
 
     private void showApiKeyDialog() {
+        showApiKeyDialog(false);
+    }
+
+    private static final java.util.concurrent.ExecutorService GPT_IO = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    /** A chave da OpenAI. Com forTranslate, liga a tradução quando a chave é salva. */
+    private void showApiKeyDialog(boolean forTranslate) {
         View v = LayoutInflater.from(this).inflate(R.layout.dialog_api_key, null);
         TextInputLayout layout = v.findViewById(R.id.apiKeyLayout);
         TextInputEditText input = v.findViewById(R.id.apiKeyInput);
-        boolean has = prefs.hasApiKey();
+        boolean has = prefs.hasGptKey();
         if (has) layout.setPlaceholderText("Já configurada · cole outra para trocar");
+        v.findViewById(R.id.apiKeyLink).setOnClickListener(x -> openSite("https://platform.openai.com/api-keys", "platform.openai.com"));
+        boolean[] saved = {false};
         MaterialAlertDialogBuilder b = new MaterialAlertDialogBuilder(this)
-                .setTitle("Chave da API de IA")
+                .setTitle("Chave da API da OpenAI")
                 .setView(v)
                 // Margens pequenas: com o teclado aberto sobra pouca altura, e ela vai para a caixa da chave
                 .setBackgroundInsetTop(Ui.dp(this, 12))
@@ -575,37 +607,78 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
                 .setPositiveButton("Salvar", null)
                 .setNegativeButton("Cancelar", null);
         if (has) b.setNeutralButton("Remover", (d, w) -> {
-            prefs.setApiKey(null);
-            bind();
-            Ui.pill(this, "Chave removida");
+            prefs.setGptKey(null);
+            Ui.pill(this, "Chave removida · tradução desligada");
         });
         AlertDialog d = b.create();
+        d.setOnDismissListener(x -> {
+            if (forTranslate && saved[0]) {
+                prefs.setTranslateEnabled(true);
+                Ui.pill(this, "Tradução ligada · o botão Traduzir fica ao lado da contagem", R.drawable.ic_translate);
+            }
+            bind();
+        });
         d.setOnShowListener(x -> {
             input.requestFocus();
+            android.widget.Button ok = d.getButton(AlertDialog.BUTTON_POSITIVE);
             input.setOnEditorActionListener((tv, action, ev) -> {
                 if (action != android.view.inputmethod.EditorInfo.IME_ACTION_DONE) return false;
-                d.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+                if (ok.isEnabled()) ok.performClick();
                 return true;
             });
-            d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(btn -> {
-                String key = ElevenLabs.cleanKey(input.getText() == null ? "" : input.getText().toString());
+            ok.setOnClickListener(btn -> {
+                String key = OpenAi.cleanKey(input.getText() == null ? "" : input.getText().toString());
                 if (key.isEmpty()) {
                     layout.setError("Cole a chave aqui");
                     Ui.shake(layout);
                     return;
                 }
-                if (!key.startsWith("sk-") || key.length() < 20) {
-                    layout.setError("Isso não parece uma chave. Ela começa com “sk-ant-”.");
+                if (OpenAi.isOldKey(key)) {
+                    layout.setError("Essa é uma chave da Anthropic (sk-ant-…). Agora a IA do app é o ChatGPT: crie uma chave em platform.openai.com.");
                     Ui.shake(layout);
                     return;
                 }
-                if (!prefs.setApiKey(key)) {
-                    layout.setError("Não deu para guardar a chave neste celular.");
+                // O resto (tamanho, se vale) a OpenAI confere abaixo
+                if (!key.startsWith("sk-")) {
+                    layout.setError("Isso não parece uma chave da OpenAI. Ela começa com “sk-”.");
+                    Ui.shake(layout);
                     return;
                 }
-                d.dismiss();
-                bind();
-                Ui.pill(this, "Chave salva", R.drawable.ic_check);
+                // Confere a chave na OpenAI (sem gastar tokens) antes de guardar
+                ok.setEnabled(false);
+                ok.setText("Conferindo…");
+                layout.setError(null);
+                GPT_IO.execute(() -> {
+                    String error = null;
+                    try {
+                        OpenAi.checkKey(OpenAi.http, key);
+                    } catch (OpenAi.AiException e) {
+                        error = e.getMessage();
+                    } catch (RuntimeException e) {
+                        error = "Não deu para conferir a chave agora (" + e.getClass().getSimpleName() + ").";
+                    }
+                    String err = error;
+                    runOnUiThread(() -> {
+                        if (isFinishing() || !d.isShowing()) return;
+                        ok.setEnabled(true);
+                        ok.setText("Salvar");
+                        if (err != null) {
+                            layout.setError(err);
+                            Ui.shake(layout);
+                            // Fecha o teclado para a mensagem aparecer inteira
+                            android.view.inputmethod.InputMethodManager imm = getSystemService(android.view.inputmethod.InputMethodManager.class);
+                            if (imm != null) imm.hideSoftInputFromWindow(input.getWindowToken(), 0);
+                            return;
+                        }
+                        if (!prefs.setGptKey(key)) {
+                            layout.setError("Não deu para guardar a chave neste celular.");
+                            return;
+                        }
+                        saved[0] = true;
+                        d.dismiss();
+                        if (!forTranslate) Ui.pill(this, "Chave salva", R.drawable.ic_check);
+                    });
+                });
             });
         });
         input.addTextChangedListener(new TextWatcher() {
@@ -615,6 +688,125 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
 
             @Override
             public void onTextChanged(CharSequence s, int st, int b, int c) {
+                layout.setError(null);
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+            }
+        });
+        if (d.getWindow() != null) {
+            d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        }
+        d.show();
+    }
+
+    private void openSite(String url, String name) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)));
+        } catch (android.content.ActivityNotFoundException ignored) {
+            Ui.pill(this, "Abra " + name + " no navegador");
+        }
+    }
+
+    // ---------- Consumo do ChatGPT ----------
+
+    private void bindGptUsage() {
+        Gloss.Summary sum = Gloss.summary(prefs.gptUsage(), prefs.gptBalance(), prefs.gptBalanceUsed());
+        Prefs.GptUsage u = sum.u;
+        if (u.tokens() == 0) {
+            gptUsedSub.setText("Nenhum ainda");
+        } else {
+            StringBuilder t = new StringBuilder(Gloss.count(u.tokens()))
+                    .append(" (").append(Gloss.count(u.input)).append(" de entrada · ")
+                    .append(Gloss.count(u.output)).append(" de saída) · ").append(Gloss.usd(u.cost)).append(" gastos");
+            if (u.phrases > 0) t.append(" · ").append(Gloss.count(u.phrases)).append(u.phrases == 1 ? " frase traduzida" : " frases traduzidas");
+            if (u.since > 0) t.append(" · desde ").append(new SimpleDateFormat("dd/MM/yyyy", PT_BR).format(new Date(u.since)));
+            gptUsedSub.setText(t);
+        }
+        gptBalanceValue.setText(sum.balance > 0 ? Gloss.usd(sum.balance) : "Não informado");
+        gptBalanceValue.setTextColor(Ui.color(this, sum.balance > 0 ? R.color.ink2 : R.color.muted));
+        if (sum.left < 0) {
+            gptLeftSub.setText("Informe o saldo da sua conta da OpenAI para ver quanto ainda dá para usar");
+            gptLeftSub.setTextColor(Ui.color(this, R.color.muted));
+        } else {
+            gptLeftSub.setText(Gloss.usd(sum.left) + " de " + Gloss.usd(sum.balance) + " · ≈ " + Gloss.count(sum.tokensLeft)
+                    + " tokens · ≈ " + Gloss.count(sum.phrasesLeft) + " frases traduzidas");
+            gptLeftSub.setTextColor(Ui.color(this, sum.left < 0.05 ? R.color.orange : R.color.ink2));
+        }
+    }
+
+    private void confirmResetGpt() {
+        if (prefs.gptUsage().tokens() == 0) {
+            Ui.pill(this, "Nenhum token usado ainda");
+            return;
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Zerar a contagem de tokens?")
+                .setMessage("A contagem de tokens e de dólares gastos volta a zero. O saldo que você informou continua valendo.")
+                .setPositiveButton("Zerar", (dlg, w) -> {
+                    prefs.resetGptUsage(System.currentTimeMillis());
+                    bindGptUsage();
+                    Ui.pop(gptUsedSub);
+                    Ui.pill(this, "Contagem de tokens zerada", R.drawable.ic_check);
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void showBalanceDialog() {
+        View v = LayoutInflater.from(this).inflate(R.layout.dialog_gpt_balance, null);
+        TextInputLayout layout = v.findViewById(R.id.balanceLayout);
+        TextInputEditText input = v.findViewById(R.id.balanceInput);
+        double now = prefs.gptBalance();
+        if (now > 0) {
+            String cur = Gloss.money(now);
+            input.setText(cur);
+            input.setSelection(cur.length());
+        }
+        v.findViewById(R.id.balanceLink).setOnClickListener(x ->
+                openSite("https://platform.openai.com/settings/organization/billing/overview", "platform.openai.com"));
+        MaterialAlertDialogBuilder b = new MaterialAlertDialogBuilder(this)
+                .setTitle("Saldo da conta da OpenAI")
+                .setView(v)
+                .setBackgroundInsetTop(Ui.dp(this, 12))
+                .setBackgroundInsetBottom(Ui.dp(this, 12))
+                .setPositiveButton("Salvar", null)
+                .setNegativeButton("Cancelar", null);
+        if (now > 0) b.setNeutralButton("Apagar", (d, w) -> {
+            prefs.setGptBalance(0);
+            bindGptUsage();
+            Ui.pill(this, "Saldo apagado");
+        });
+        AlertDialog d = b.create();
+        d.setOnShowListener(x -> {
+            input.requestFocus();
+            android.widget.Button ok = d.getButton(AlertDialog.BUTTON_POSITIVE);
+            input.setOnEditorActionListener((tv, action, ev) -> {
+                if (action != android.view.inputmethod.EditorInfo.IME_ACTION_DONE) return false;
+                ok.performClick();
+                return true;
+            });
+            ok.setOnClickListener(btn -> {
+                double val = Gloss.parseUsd(input.getText() == null ? "" : input.getText().toString());
+                if (val < 0) {
+                    layout.setError("Digite o valor em dólares, por exemplo 5,00");
+                    Ui.shake(layout);
+                    return;
+                }
+                prefs.setGptBalance(val);
+                d.dismiss();
+                bindGptUsage();
+                Ui.pill(this, val > 0 ? "Saldo de " + Gloss.usd(prefs.gptBalance()) + " salvo" : "Saldo apagado", R.drawable.ic_check);
+            });
+        });
+        input.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int st, int c, int a) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int st, int bf, int c) {
                 layout.setError(null);
             }
 

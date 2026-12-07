@@ -13,6 +13,12 @@ contextBridge.exposeInMainWorld("rf", {
   hasApiKey: call("ai:hasKey"),
   setApiKey: call("ai:setKey"),
   review: call("ai:review"),
+  gptTranslate: call("gpt:translate"),
+  gptCancel: call("gpt:cancel"),
+  gptMeaning: call("gpt:meaning"),
+  gptClear: call("gpt:clear"),
+  gptBalance: call("gpt:balance"),
+  gptResetUsage: call("gpt:resetUsage"),
   setPin: call("pin:set"),
   checkPin: call("pin:check"),
   disablePin: call("pin:disable"),
@@ -41,7 +47,7 @@ contextBridge.exposeInMainWorld("rf", {
   ttsDefaultFolder: call("tts:defaultFolder"),
   ttsOpenFolder: call("tts:openFolder"),
   on(channel, fn) {
-    const allowed = ["data", "sync", "send-text", "lock", "update", "tts"];
+    const allowed = ["data", "sync", "send-text", "lock", "update", "tts", "gpt"];
     if (!allowed.includes(channel)) return () => {};
     const h = (_e, payload) => fn(payload);
     ipcRenderer.on(channel, h);

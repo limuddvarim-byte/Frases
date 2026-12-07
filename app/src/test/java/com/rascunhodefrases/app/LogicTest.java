@@ -10,9 +10,6 @@ import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
 import android.text.style.UnderlineSpan;
 
-import com.anthropic.core.ObjectMappers;
-import com.anthropic.models.beta.messages.MessageCreateParams;
-
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -107,20 +104,6 @@ public class LogicTest {
         assertEquals("I never thought I'd see you again,\nnot after everything we've been through.", OcrActivity.join(lines, false));
         assertEquals("everything is fine", OcrActivity.join(Arrays.asList("every-", "thing is fine"), true));
         assertEquals("- Hi! - Hello.", OcrActivity.join(Arrays.asList("- Hi!", "- Hello."), true));
-    }
-
-    @Test
-    public void typoFixerRequestShape() throws Exception {
-        MessageCreateParams p = TypoFixer.buildParams("I dont know");
-        String body = ObjectMappers.jsonMapper().writeValueAsString(p._body());
-        assertTrue(body, body.contains("\"model\":\"claude-opus-5-5\""));
-        assertTrue(body, body.contains("\"fallbacks\":\"default\""));
-        assertTrue(body, body.contains("\"effort\":\"low\""));
-        assertTrue(body, body.contains("\"json_schema\""));
-        assertTrue(body, body.contains("<phrase>I dont know</phrase>"));
-        assertTrue(body, body.contains("\"additionalProperties\":false"));
-        assertTrue(p._headers().values("anthropic-beta").toString(), p._headers().values("anthropic-beta").toString().contains("server-side-fallback-2026-07-01"));
-        System.out.println("REQUEST BODY: " + body.substring(0, Math.min(400, body.length())) + "…");
     }
 
     @Test

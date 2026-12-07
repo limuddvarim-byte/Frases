@@ -69,6 +69,83 @@
                 android:background="@color/line2"
                 android:visibility="gone" />
 
+            <!-- ChatGPT pela API: traduzir esta frase e o meaning do negrito/sublinhado -->
+            <TextView
+                android:id="@+id/menuTranslate"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:background="@drawable/bg_menu_item"
+                android:clickable="true"
+                android:drawablePadding="12dp"
+                android:drawableTint="@color/translation"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:text="Traduzir esta frase"
+                android:textColor="@color/ink"
+                android:textSize="15sp"
+                android:visibility="gone"
+                android:drawableStart="@drawable/ic_translate" />
+            <TextView
+                android:id="@+id/menuClearTr"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:background="@drawable/bg_menu_item"
+                android:clickable="true"
+                android:drawablePadding="12dp"
+                android:drawableTint="@color/muted"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:text="Tirar a tradução"
+                android:textColor="@color/ink"
+                android:textSize="15sp"
+                android:visibility="gone"
+                android:drawableStart="@drawable/ic_close" />
+            <TextView
+                android:id="@+id/menuMeaning"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:background="@drawable/bg_menu_item"
+                android:clickable="true"
+                android:drawablePadding="12dp"
+                android:drawableTint="@color/orange"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:text="Meaning (em inglês)"
+                android:textColor="@color/ink"
+                android:textSize="15sp"
+                android:visibility="gone"
+                android:drawableStart="@drawable/ic_book" />
+            <TextView
+                android:id="@+id/menuClearMn"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:background="@drawable/bg_menu_item"
+                android:clickable="true"
+                android:drawablePadding="12dp"
+                android:drawableTint="@color/muted"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:text="Tirar o meaning"
+                android:textColor="@color/ink"
+                android:textSize="15sp"
+                android:visibility="gone"
+                android:drawableStart="@drawable/ic_close" />
+
+            <View
+                android:id="@+id/menuGptLine"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/line2"
+                android:visibility="gone" />
+
             <!-- Pedir à IA: o pedido vai em inglês, pedindo resposta em inglês -->
             <LinearLayout
                 android:id="@+id/aiReviewGroup"

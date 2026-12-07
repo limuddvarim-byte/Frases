@@ -1,0 +1,175 @@
+package com.rascunhodefrases.app;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Pedidos ao ChatGPT que rodam em segundo plano e continuam se a tela girar: traduzir as frases que
+ * ainda não têm tradução (várias por pedido, para gastar menos) e o meaning de uma frase. Guarda o
+ * resultado no banco, soma os tokens no consumo e pede uma sincronização.
+ */
+public final class GptJobs {
+    private static GptJobs instance;
+
+    public static synchronized GptJobs get(Context c) {
+        if (instance == null) instance = new GptJobs(c.getApplicationContext());
+        return instance;
+    }
+
+    public interface Listener {
+        void onTranslateProgress(int done, int total);
+
+        void onTranslateFinished(int made, int failed, int total, boolean cancelled, String error, boolean keyProblem);
+
+        void onMeaningFinished(long id, String error, boolean keyProblem);
+    }
+
+    private final Context app;
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private Listener listener;
+    private volatile boolean running, cancel;
+    private volatile int done, total;
+    private volatile long meaningFor = -1;
+
+    private GptJobs(Context app) {
+        this.app = app;
+    }
+
+    public void setListener(Listener l) {
+        listener = l;
+    }
+
+    public boolean translating() {
+        return running;
+    }
+
+    public int done() {
+        return done;
+    }
+
+    public int total() {
+        return total;
+    }
+
+    /** Frase com o meaning sendo pedido agora (-1 = nenhuma). */
+    public long meaningFor() {
+        return meaningFor;
+    }
+
+    public void cancel() {
+        cancel = true;
+    }
+
+    private OpenAi.UsageListener usage(double[] cost) {
+        Prefs prefs = Prefs.get(app);
+        return u -> {
+            if (cost != null) cost[0] = u.cost();
+            prefs.addGptUsage(u, System.currentTimeMillis());
+        };
+    }
+
+    /** Traduz as frases (com force, traduz de novo as que já têm tradução). */
+    public boolean translate(List<Phrase> phrases, boolean force) {
+        if (running) return false;
+        List<Phrase> todo = new ArrayList<>();
+        for (Phrase p : phrases) {
+            if (p.status != Phrase.ACTIVE || (!force && p.tr != null)) continue;
+            if (AiPrompts.oneLine(p.plain != null ? p.plain : SpanCodec.plain(p.content)).isEmpty()) continue;
+            todo.add(p);
+        }
+        running = true;
+        cancel = false;
+        done = 0;
+        total = todo.size();
+        String key = Prefs.get(app).gptKey();
+        io.execute(() -> {
+            int made = 0, failed = 0;
+            String error = null;
+            boolean keyProblem = false;
+            PhraseDb db = PhraseDb.get(app);
+            Prefs prefs = Prefs.get(app);
+            int size = Gpt.BATCH;
+            for (int k = 0; k < todo.size() && !cancel; ) {
+                List<Phrase> group = todo.subList(k, Math.min(todo.size(), k + size));
+                List<String> lines = new ArrayList<>();
+                for (Phrase p : group) lines.add(Gpt.lineFor(p.content));
+                double[] cost = {0};
+                List<List<Gpt.Chunk>> got;
+                try {
+                    got = Gpt.translateLines(key, lines, usage(cost));
+                } catch (OpenAi.AiException e) {
+                    // A resposta não coube: menos frases por pedido
+                    if (e.retry && size > 1) {
+                        size = Math.max(1, size / 2);
+                        continue;
+                    }
+                    error = e.getMessage();
+                    keyProblem = e.keyProblem;
+                    break;
+                } catch (RuntimeException e) {
+                    error = "Não deu para traduzir agora (" + e.getClass().getSimpleName() + ").";
+                    break;
+                }
+                int ok = 0;
+                long now = System.currentTimeMillis();
+                for (int i = 0; i < group.size(); i++) {
+                    if (got.get(i) != null) {
+                        db.setExtra(group.get(i).id, "tr", Gpt.chunksJson(got.get(i)).toString(), now);
+                        ok++;
+                    } else failed++;
+                }
+                made += ok;
+                // Para estimar quantas frases ainda dá para traduzir com o saldo
+                if (ok > 0) prefs.countTranslated(ok, cost[0]);
+                k += group.size();
+                done = k;
+                main.post(() -> {
+                    if (listener != null) listener.onTranslateProgress(done, total);
+                });
+            }
+            if (made > 0) SyncManager.get(app).request(0);
+            int m = made, f = failed;
+            String err = error;
+            boolean kp = keyProblem;
+            boolean stopped = cancel;
+            main.post(() -> {
+                running = false;
+                if (listener != null) listener.onTranslateFinished(m, f, todo.size(), stopped, err, kp);
+            });
+        });
+        return true;
+    }
+
+    /** O meaning do que está em negrito ou sublinhado na frase. */
+    public void meaning(Phrase p) {
+        meaningFor = p.id;
+        String key = Prefs.get(app).gptKey();
+        io.execute(() -> {
+            String error = null;
+            boolean keyProblem = false;
+            try {
+                List<Gpt.Meaning> m = Gpt.meaning(key, p.content, usage(null));
+                PhraseDb.get(app).setExtra(p.id, "mn", Gpt.meaningJson(m).toString(), System.currentTimeMillis());
+                SyncManager.get(app).request(0);
+            } catch (OpenAi.AiException e) {
+                error = e.getMessage();
+                keyProblem = e.keyProblem;
+            } catch (RuntimeException e) {
+                error = "Não deu para pedir o meaning agora (" + e.getClass().getSimpleName() + ").";
+            }
+            String err = error;
+            boolean kp = keyProblem;
+            main.post(() -> {
+                meaningFor = -1;
+                if (listener != null) listener.onMeaningFinished(p.id, err, kp);
+            });
+        });
+    }
+}

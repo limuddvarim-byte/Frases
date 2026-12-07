@@ -7,20 +7,20 @@ function oneLine(s) {
   return String(s).replace(/\s+/g, " ").trim();
 }
 
-/**
- * Trechos em negrito da frase, na ordem, sem espaços nas pontas.
- * @param {{text: string, styles: Array<{b: boolean}>}} rt
- */
-export function boldParts(rt) {
+const isBold = (st) => !!st?.b;
+/** Destaque que o meaning e a tradução explicam: negrito ou sublinhado. */
+const isMarked = (st) => !!(st?.b || st?.u);
+
+function partsBy(rt, on) {
   const out = [];
   let k = 0;
   while (k < rt.text.length) {
-    if (!rt.styles[k]?.b) {
+    if (!on(rt.styles[k])) {
       k++;
       continue;
     }
     let j = k;
-    while (j < rt.text.length && rt.styles[j]?.b) j++;
+    while (j < rt.text.length && on(rt.styles[j])) j++;
     const part = oneLine(rt.text.slice(k, j));
     if (part) out.push(part);
     k = j;
@@ -28,14 +28,13 @@ export function boldParts(rt) {
   return out;
 }
 
-/** A frase numa linha, com o negrito como **palavra**. */
-export function withBoldMarks(rt) {
+function withMarks(rt, on) {
   let out = "";
   let k = 0;
   while (k < rt.text.length) {
-    const b = !!rt.styles[k]?.b;
+    const b = on(rt.styles[k]);
     let j = k;
-    while (j < rt.text.length && !!rt.styles[j]?.b === b) j++;
+    while (j < rt.text.length && on(rt.styles[j]) === b) j++;
     const piece = rt.text.slice(k, j);
     if (!b) out += piece;
     else {
@@ -45,6 +44,29 @@ export function withBoldMarks(rt) {
     k = j;
   }
   return oneLine(out);
+}
+
+/**
+ * Trechos em negrito da frase, na ordem, sem espaços nas pontas.
+ * @param {{text: string, styles: Array<{b: boolean}>}} rt
+ */
+export function boldParts(rt) {
+  return partsBy(rt, isBold);
+}
+
+/** A frase numa linha, com o negrito como **palavra**. */
+export function withBoldMarks(rt) {
+  return withMarks(rt, isBold);
+}
+
+/** Trechos em negrito ou sublinhados (o que o meaning explica). */
+export function highlightParts(rt) {
+  return partsBy(rt, isMarked);
+}
+
+/** A frase numa linha, com o negrito e o sublinhado como **palavra** (para o ChatGPT pela API). */
+export function withHighlightMarks(rt) {
+  return withMarks(rt, isMarked);
 }
 
 function quoteList(parts) {

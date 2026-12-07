@@ -1,6 +1,6 @@
 # Rascunho de Frases
 
-App Android (Java) para guardar frases em inglês do dia, com editor de texto formatado, leitor de texto de imagens (OCR), correção de digitação com IA e contador de metas. Também tem **versão para computador** (Windows, Mac e Linux), e os dois ficam iguais pela **sincronização no Cloudflare**.
+App Android (Java) para guardar frases em inglês do dia, com editor de texto formatado, leitor de texto de imagens (OCR), correção de digitação, tradução e explicações em inglês com o ChatGPT, e contador de metas. Também tem **versão para computador** (Windows, Mac e Linux), e os dois ficam iguais pela **sincronização no Cloudflare**.
 
 ## Instalar e atualizar
 
@@ -29,7 +29,9 @@ A chave de assinatura está no repositório, mas criptografada (`signing/release
 
 - **Editor formatado** (fica recolhido no topo): negrito, itálico, sublinhado, tachado, cor da letra, cor de fundo (marca-texto), tamanho e "Mais cores". Selecione com o seletor do Android (uma letra, uma palavra ou o texto todo) e toque no estilo ou na cor; dá para pôr uma cor diferente em cada letra e combinar vários estilos. Sem nada selecionado, o estilo vale para o que você digitar em seguida. Depois de formatar uma seleção, o que você digitar ao lado dela volta ao estilo padrão (digitar no meio de uma palavra formatada continua com o estilo dela). A barra de formatação e o botão Salvar ficam logo acima do teclado. Tem desfazer e refazer.
 - **Câmera (OCR)**: ícone ao lado de Configurações. Tire uma foto ou escolha da galeria e toque nas linhas que quer extrair. Quando o texto é encontrado, a imagem abre em **tela cheia** (o botão no canto da imagem entra e sai da tela cheia; o Voltar também sai), já aproximada na parte com texto, e dá para ampliar com dois dedos; o botão **Lista** mostra os mesmos textos em letra grande para marcar. Se o Android fechar a tela enquanto a câmera está aberta, ou se você girar o celular, a foto e a seleção são recuperadas. Se forem legendas empilhadas, ative **Juntar linhas da legenda numa frase** para virarem uma frase só, com espaços.
-- **Correção com IA**: antes de salvar, o app pede ao Claude que corrija só os erros de digitação da frase em inglês, sem mudar gírias nem o estilo. Você escolhe quais mudanças aceitar.
+- **Correção com o ChatGPT**: antes de salvar, o app pede ao ChatGPT que corrija só os erros de digitação da frase em inglês, sem mudar gírias nem o estilo. Você escolhe quais mudanças aceitar.
+- **Traduzir** (ChatGPT, opcional): ligado em **Configurações → ChatGPT → Traduzir as frases**, aparece o botão **Traduzir** entre o alto-falante e a contagem de frases. Tocar nele traduz as frases que ainda não têm tradução: cada parte da frase ganha o português logo embaixo, alinhado com o inglês, em azul-turquesa; as expressões (gírias, phrasal verbs, expressões fixas) ficam destacadas em laranja. Tocar de novo enquanto traduz para. Para traduzir uma frase de novo ou tirar a tradução, segure a frase.
+- **Meaning** (ChatGPT): em frases com uma palavra ou expressão em **negrito** ou **sublinhada**, segure a frase e escolha **Meaning (em inglês)**. A explicação do que ela quer dizer naquela frase, em inglês simples e didático, com um exemplo, aparece embaixo da frase, em itálico cinza (a expressão em laranja).
 - **Contadores do dia**: total, aprendidas e taxa de aprendizado, comparados com a meta diária (10 por padrão, muda em Configurações).
 - **Zerar contagem**: em **Configurações → Contadores**, o botão **Zerar** de **Hoje** zera os números do dia e o de **Todos os tempos** zera tudo (e o dia junto). Nenhuma frase é apagada: os números só voltam a contar a partir daquele momento. Com a sincronização ligada, zera no computador também.
 - **Botão Apagar** em cada frase:
@@ -37,6 +39,7 @@ A chave de assinatura está no repositório, mas criptografada (`signing/release
   - **Apagar**: para frase com erro de digitação. Sai do total e não conta como aprendida.
 - **Tocar** numa frase copia ela. **Segurar** abre o menu da frase:
   - **Escutar áudio** (só com o áudio ligado, veja abaixo).
+  - **Traduzir esta frase** / **Traduzir de novo** e **Tirar a tradução** (com a tradução ligada), **Meaning (em inglês)** e **Tirar o meaning**.
   - **Revisar gramática e pontuação**: escolha **ChatGPT**, **Claude** ou **Gemini**. A frase vai com um pedido em inglês para a IA corrigir erros de gramática, ortografia e pontuação (se houver), mantendo o seu jeito de escrever, e explicar cada mudança. A resposta vem em inglês.
   - **Significado do negrito** (só em frases com negrito): pede à IA o significado da expressão em negrito naquele contexto. Se a expressão estiver errada ou incompleta (por exemplo, faltou uma palavra ou a preposição está errada), a IA corrige e mostra a expressão completa e a frase corrigida, com mais 2 exemplos. Pedido e resposta em inglês.
   - **Informações**: a data e a hora em que a frase foi adicionada.
@@ -64,14 +67,14 @@ Para atualizar, é só instalar a versão nova por cima: as frases continuam. O 
 - **Copiar para o ChatGPT**: ao clicar numa frase com palavras em **negrito**, o app copia assim: `I **really** mean it`. O ChatGPT (e outros chats) mostra essas palavras em negrito. Para colar no Word, Google Docs ou e-mail com a formatação completa (cores, sublinhado), escolha **Configurações → Copiar frases → Com formatação**. O "Copiar" do botão direito segue a mesma escolha.
 - **Enviar frase p/ app**: copie um texto em qualquer programa e aperte **Ctrl+Alt+F** (no Mac, **Cmd+Option+F**): o app aparece com a frase no editor. O atalho muda em Configurações.
 - **Leitor de texto (OCR)**: cole uma imagem (**Ctrl+V**), arraste um arquivo de imagem para a janela ou abra pelo botão da câmera. Também tem zoom e a lista em letra grande.
-- **Menu da frase**: abre com o botão direito ou segurando o clique sobre a frase. **Revisar gramática e pontuação** e **Significado do negrito** abrem o ChatGPT ou o Claude no navegador já com o pedido; o Gemini abre vazio: cole o pedido com **Ctrl+V** (no Mac, **Cmd+V**) e envie.
+- **Menu da frase**: abre com o botão direito ou segurando o clique sobre a frase. Os itens **Traduzir** e **Meaning**, e o botão **Traduzir** ao lado da contagem, funcionam como no celular. **Revisar gramática e pontuação** e **Significado do negrito** abrem o ChatGPT ou o Claude no navegador já com o pedido; o Gemini abre vazio: cole o pedido com **Ctrl+V** (no Mac, **Cmd+V**) e envie.
 - **Atalhos**: **Ctrl+Enter** salva, **Ctrl+B / I / U** formatam, **Ctrl+Z / Ctrl+Y** desfazem e refazem.
 - **Janela**: o botão de tela dividida põe o app na metade direita da tela; o alfinete deixa o app sempre por cima das outras janelas.
 - **Iniciar com o Windows**: em **Configurações → Janela**. O app abre minimizado quando você liga o computador, e o atalho **Ctrl+Alt+F** já fica funcionando. No Mac a opção se chama **Abrir ao ligar o Mac**.
 
 ## Sincronizar celular e computador (Cloudflare)
 
-As frases, a meta diária e o "zerar contagem" ficam iguais no celular e no computador. A chave da IA, o PIN e as outras configurações continuam separadas em cada aparelho.
+As frases (com a tradução e o meaning), a meta diária e o "zerar contagem" ficam iguais no celular e no computador. A chave da OpenAI, o consumo de tokens, o PIN e as outras configurações continuam separados em cada aparelho.
 
 O servidor do app, `https://rascunho-sync.limuddvarim.workers.dev`, **já vem preenchido** nos dois apps. Para ligar, só falta um código:
 
@@ -91,14 +94,23 @@ O código do servidor fica na pasta `cloudflare/` e roda na conta do Cloudflare 
 
 **Usar outro servidor (opcional):** publique o mesmo código em outra conta do Cloudflare (token com o modelo **Edit Cloudflare Workers** e o Account ID nos dois segredos acima; depois **Actions → Publicar sincronização no Cloudflare → Run workflow**) e cole o endereço novo em **Endereço do servidor** nos dois apps. Para voltar ao servidor do app, apague o campo (vazio volta ao padrão) ou use **Usar o padrão**.
 
-## Chave da IA
+## ChatGPT (API da OpenAI)
 
-A correção usa a API da Anthropic (modelo Claude Opus 5.5).
+A correção de digitação, a tradução e o meaning usam o ChatGPT pela API da OpenAI, **sempre com o modelo `gpt-6-luna`** (o mais barato da OpenAI), sem raciocínio extra e com respostas curtas em JSON, para gastar o mínimo de tokens. A tradução manda até 8 frases por pedido (as instruções vão uma vez só). Pela estimativa do app, uma frase traduzida custa em torno de US$ 0,0001 ou menos.
 
-1. Crie uma chave em [console.anthropic.com](https://console.anthropic.com) → **API Keys**. O uso é cobrado na sua conta da Anthropic.
-2. No app, vá em **Configurações → Correção com IA → Chave da API de IA** e cole a chave.
+1. Crie uma chave em [platform.openai.com](https://platform.openai.com/api-keys) → **API keys**. A conta precisa ter créditos (**Billing**); o uso é cobrado pela OpenAI.
+2. No app: **Configurações → ChatGPT (API da OpenAI) → Chave da API da OpenAI**, cole a chave e salve. O app confere a chave na OpenAI (sem gastar tokens) antes de guardar. A chave da Anthropic das versões antigas não serve mais.
+3. Ligue o que quiser: **Sugerir correções antes de salvar** e **Traduzir as frases**.
 
-A chave fica guardada no celular, criptografada pelo Android Keystore. Ela só é enviada para `api.anthropic.com`, junto com a frase que está sendo corrigida. Sem chave, o app salva as frases normalmente, sem correção.
+A chave fica guardada criptografada no aparelho (no celular, pelo Android Keystore) e só é enviada para `api.openai.com`, junto com a frase. Sem chave, o app funciona normalmente, sem correção, tradução nem meaning.
+
+### Consumo do ChatGPT
+
+Em **Configurações → Consumo do ChatGPT**:
+
+- **Tokens usados**: os tokens de entrada e de saída gastos neste aparelho, quanto custaram em dólares (preço do `gpt-6-luna`: US$ 0,10 por milhão de tokens de entrada e US$ 0,50 por milhão de saída) e quantas frases foram traduzidas. **Zerar** recomeça a contagem.
+- **Saldo da conta da OpenAI**: a OpenAI não informa o saldo pela API. Copie o valor de **Credit balance** em [platform.openai.com → Billing](https://platform.openai.com/settings/organization/billing/overview) e salve aqui.
+- **Dá para usar**: o saldo menos o que o app gastou desde que você salvou o saldo, e quantos tokens e frases traduzidas ainda cabem nele (pela média do que você já gastou).
 
 ## Áudio das frases (ElevenLabs)
 
@@ -123,7 +135,7 @@ Cada frase gasta créditos do ElevenLabs só na primeira vez (o ElevenLabs cobra
 
 > **Plano grátis do ElevenLabs:** as vozes da **Biblioteca** não funcionam pela API no plano grátis; use as vozes de **Suas vozes** ou um plano pago. Quando os créditos acabam, o app avisa e para de baixar.
 
-A chave do ElevenLabs fica guardada criptografada no aparelho (no celular, pelo Android Keystore), separada da chave da Anthropic, e só é enviada para `api.elevenlabs.io`.
+A chave do ElevenLabs fica guardada criptografada no aparelho (no celular, pelo Android Keystore), separada da chave da OpenAI, e só é enviada para `api.elevenlabs.io`.
 
 ## Dica: legendas de streaming
 

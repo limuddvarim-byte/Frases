@@ -20,7 +20,7 @@
             style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Cole a chave aqui (sk-ant-…)"
+            android:hint="Cole a chave aqui (sk-…)"
             app:boxCornerRadiusBottomEnd="12dp"
             app:boxCornerRadiusBottomStart="12dp"
             app:boxCornerRadiusTopEnd="12dp"
@@ -46,7 +46,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:lineSpacingMultiplier="1.2"
-            android:text="A revisão usa o Claude, da Anthropic. A chave fica guardada só neste celular, criptografada."
+            android:text="A revisão, a tradução e o meaning usam o ChatGPT (modelo gpt-6-luna) pela API da OpenAI. A chave fica guardada só neste celular, criptografada."
             android:textColor="@color/ink2"
             android:textSize="13sp" />
 
@@ -56,8 +56,20 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:lineSpacingMultiplier="1.2"
-            android:text="Crie a chave em console.anthropic.com → API Keys. O uso é cobrado pela Anthropic na sua conta."
+            android:text="Crie a chave em platform.openai.com → API keys. A conta precisa ter créditos (Billing): o uso é cobrado pela OpenAI e aparece em Consumo do ChatGPT."
             android:textColor="@color/muted"
             android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/apiKeyLink"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:minHeight="40dp"
+            android:text="Abrir as chaves no site da OpenAI"
+            android:textColor="@color/blue"
+            android:textSize="13sp" />
     </LinearLayout>
 </ScrollView>

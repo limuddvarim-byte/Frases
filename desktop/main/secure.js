@@ -85,7 +85,7 @@ export class Secure {
     return { ok: false, waitMs, attempts: this.d.failed };
   }
 
-  // ---------- Chaves (IA da Anthropic e ElevenLabs) ----------
+  // ---------- Chaves (ChatGPT/OpenAI e ElevenLabs) ----------
 
   secret(name) {
     if (!this.d[name]) return null;
@@ -115,6 +115,7 @@ export class Secure {
     this.save();
   }
 
+  /** Chave da Anthropic, das versões antigas (a revisão agora usa o ChatGPT). */
   apiKey() {
     return this.secret("apiKey");
   }
@@ -126,6 +127,23 @@ export class Secure {
 
   setApiKey(key) {
     this.setSecret("apiKey", key);
+  }
+
+  /** Chave da API da OpenAI (ChatGPT: revisão, tradução e meaning). */
+  gptKey() {
+    return this.secret("openaiKey");
+  }
+
+  hasGptKey() {
+    const k = this.gptKey();
+    return !!(k && k.trim());
+  }
+
+  setGptKey(key) {
+    // A chave antiga da Anthropic não serve mais: sai junto
+    delete this.d.apiKey;
+    delete this.d.apiKeyEnc;
+    this.setSecret("openaiKey", key);
   }
 
   /** Chave da API do ElevenLabs (áudio das frases). */

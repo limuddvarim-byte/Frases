@@ -94,6 +94,118 @@ public class ScreenshotTest {
         }
     }
 
+    private static String bold(String text, String... words) {
+        SpannableStringBuilder sb = new SpannableStringBuilder(text);
+        for (String w : words) {
+            int a = text.indexOf(w);
+            sb.setSpan(new StyleSpan(Typeface.BOLD), a, a + w.length(), Spanned.SPAN_EXCLUSIVE_INCLUSIVE);
+            sb.setSpan(new ForegroundColorSpan(0xFFC2410C), a, a + w.length(), Spanned.SPAN_EXCLUSIVE_INCLUSIVE);
+        }
+        return SpanCodec.encode(sb);
+    }
+
+    private static void scrollTo(android.app.Activity a, int rowId) {
+        View card = (View) a.findViewById(rowId).getParent();
+        ((androidx.core.widget.NestedScrollView) a.findViewById(R.id.scroll)).scrollTo(0, card.getTop() - 140);
+        idle();
+    }
+
+    /** ChatGPT de mentira: botão Traduzir, tradução embaixo de cada parte, meaning e o consumo. */
+    @Test
+    public void chatGpt() throws Exception {
+        Context ctx = ApplicationProvider.getApplicationContext();
+        Prefs prefs = Prefs.get(ctx);
+        prefs.setAnimations(false);
+        prefs.setLastUpdateCheck(System.currentTimeMillis());
+        prefs.setDraft(null);
+        AiAudioTest.useTestKey();
+        FakeOpenAi fake = new FakeOpenAi();
+        fake.delayMs = 150;
+        OpenAi.Http real = OpenAi.http;
+        OpenAi.http = fake;
+        // Com o áudio ligado também: o botão Traduzir fica entre o alto-falante e a contagem
+        PhraseAudio.get(ctx).http = new FakeEleven();
+        prefs.setElevenKey(FakeEleven.KEY);
+        prefs.setTtsVoice("voz-sarah", "Sarah");
+        prefs.setTtsEnabled(true);
+        prefs.setGptKey(FakeOpenAi.KEY);
+        prefs.setTranslateEnabled(true);
+        prefs.resetGptUsage(System.currentTimeMillis());
+        prefs.setGptBalance(5);
+        // Só as frases deste teste na lista (as outras voltam no fim)
+        PhraseDb db = PhraseDb.get(ctx);
+        java.util.List<Long> hidden = new java.util.ArrayList<>();
+        long now = System.currentTimeMillis();
+        for (Phrase p : db.active()) {
+            hidden.add(p.id);
+            db.setStatus(p.id, Phrase.DELETED, now);
+        }
+        java.util.List<Long> mine = new java.util.ArrayList<>();
+        mine.add(db.insert(bold("It's not rocket science, you know.", "rocket science"), "It's not rocket science, you know.", now - 2000));
+        mine.add(db.insert(SpanCodec.encode("I don't know what you're talking about."), "I don't know what you're talking about.", now - 1000));
+        mine.add(db.insert(bold("I gotta take off now, see ya!", "take off"), "I gotta take off now, see ya!", now));
+        try {
+            try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+                sc.onActivity(a -> {
+                    try {
+                        idle();
+                        save(a.getWindow().getDecorView(), "12_botao_traduzir");
+                        a.findViewById(R.id.btnTranslate).performClick();
+                        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200));
+                        save(a.getWindow().getDecorView(), "12b_traduzindo");
+                        AiAudioTest.waitFor(() -> !GptJobs.get(a).translating());
+                        idle();
+                        save(a.getWindow().getDecorView(), "13_traducao");
+                        RecyclerView list = a.findViewById(R.id.list);
+                        RecyclerView.ViewHolder vh = list.findViewHolderForAdapterPosition(1);
+                        vh.itemView.findViewById(R.id.card).performLongClick();
+                        idle();
+                        Dialog menu = ShadowDialog.getLatestDialog();
+                        save(menu.getWindow().getDecorView(), "14_menu_meaning");
+                        menu.findViewById(R.id.menuMeaning).performClick();
+                        idle();
+                        AiAudioTest.waitFor(() -> GptJobs.get(a).meaningFor() < 0 && fake.count("/v1/responses") >= 2);
+                        idle();
+                        save(a.getWindow().getDecorView(), "15_meaning");
+                    } catch (Exception e) {
+                        throw new RuntimeException(e);
+                    }
+                });
+            }
+            try (ActivityScenario<SettingsActivity> sc = ActivityScenario.launch(SettingsActivity.class)) {
+                sc.onActivity(a -> {
+                    try {
+                        idle();
+                        scrollTo(a, R.id.rowAi);
+                        save(a.getWindow().getDecorView(), "16_chatgpt_config");
+                        scrollTo(a, R.id.rowGptUsed);
+                        save(a.getWindow().getDecorView(), "17_consumo_chatgpt");
+                        a.findViewById(R.id.rowGptBalance).performClick();
+                        idle();
+                        save(ShadowDialog.getLatestDialog().getWindow().getDecorView(), "18_saldo_openai");
+                        ShadowDialog.getLatestDialog().dismiss();
+                        idle();
+                        a.findViewById(R.id.rowApiKey).performClick();
+                        idle();
+                        save(ShadowDialog.getLatestDialog().getWindow().getDecorView(), "19_chave_openai");
+                        ShadowDialog.getLatestDialog().dismiss();
+                        idle();
+                    } catch (Exception e) {
+                        throw new RuntimeException(e);
+                    }
+                });
+            }
+        } finally {
+            OpenAi.http = real;
+            prefs.setGptKey(null);
+            prefs.setGptBalance(0);
+            prefs.resetGptUsage(0);
+            long t = System.currentTimeMillis();
+            for (long id : mine) db.setStatus(id, Phrase.DELETED, t);
+            for (long id : hidden) db.setStatus(id, Phrase.ACTIVE, t);
+        }
+    }
+
     @Test
     public void screens() throws Exception {
         Context ctx = ApplicationProvider.getApplicationContext();

@@ -56,7 +56,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
-public class MainActivity extends AppCompatActivity implements PhraseAdapter.Callbacks, SyncManager.Listener, PhraseAudio.BatchListener {
+public class MainActivity extends AppCompatActivity implements PhraseAdapter.Callbacks, SyncManager.Listener, PhraseAudio.BatchListener, GptJobs.Listener {
     public static final String EXTRA_OCR_TEXT = "ocr_text";
     /** Texto enviado pelo menu de copiar e colar de outro app ("Enviar frase p/ app"). */
     public static final String EXTRA_EDITOR_TEXT = "editor_text";
@@ -89,6 +89,9 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
     private PhraseAudio audio;
     private ImageButton btnTts;
     private TextView ttsProgress;
+    private GptJobs gpt;
+    private ImageButton btnTranslate;
+    private TextView trProgress;
     private ActivityResultLauncher<Intent> ocrLauncher;
     private ActivityResultLauncher<Intent> reviewLauncher;
     private ActivityResultLauncher<Uri> folderLauncher;
@@ -102,6 +105,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         prefs = Prefs.get(this);
         sync = SyncManager.get(this);
         audio = PhraseAudio.get(this);
+        gpt = GptJobs.get(this);
         Ui.edgeToEdge(this, findViewById(R.id.root));
 
         list = findViewById(R.id.list);
@@ -119,6 +123,9 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         btnTts = header.findViewById(R.id.btnTts);
         ttsProgress = header.findViewById(R.id.ttsProgress);
         btnTts.setOnClickListener(v -> onTtsAll());
+        btnTranslate = header.findViewById(R.id.btnTranslate);
+        trProgress = header.findViewById(R.id.trProgress);
+        btnTranslate.setOnClickListener(v -> onTranslateAll());
         emptyText = header.findViewById(R.id.emptyText);
         editorCard = header.findViewById(R.id.editorCard);
         editorHeader = header.findViewById(R.id.editorHeader);
@@ -264,6 +271,9 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         audio.setBatchListener(this);
         audio.refresh(null);
         bindTts();
+        gpt.setListener(this);
+        adapter.setShowTranslation(prefs.translateOn());
+        bindTranslate();
     }
 
     @Override
@@ -273,6 +283,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         handler.removeCallbacks(syncTick);
         sync.removeListener(this);
         audio.setBatchListener(null);
+        gpt.setListener(null);
         audio.stop();
         prefs.setDraft(editor.isEmpty() ? null : SpanCodec.encode(editor.content()));
     }
@@ -376,6 +387,117 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         listCount.setText(n == 1 ? "1 frase" : n + " frases");
         emptyText.setVisibility(n == 0 ? View.VISIBLE : View.GONE);
         bindTts();
+        bindTranslate();
+    }
+
+    // ---------- ChatGPT: tradução embaixo das partes e meaning ----------
+
+    /** Botão Traduzir entre a contagem de frases e o alto-falante: só com a tradução ligada. */
+    private void bindTranslate() {
+        if (btnTranslate == null) return;
+        boolean on = prefs.translateOn();
+        btnTranslate.setVisibility(on ? View.VISIBLE : View.GONE);
+        boolean busy = on && gpt.translating();
+        trProgress.setVisibility(busy ? View.VISIBLE : View.GONE);
+        if (!on) return;
+        int missing = 0, n = 0;
+        for (Phrase p : adapter.items()) {
+            n++;
+            if (p.tr == null) missing++;
+        }
+        boolean done = !busy && n > 0 && missing == 0;
+        btnTranslate.setImageResource(busy ? R.drawable.ic_stop : R.drawable.ic_translate);
+        int pad = Ui.dp(this, busy ? 10 : 8);
+        btnTranslate.setPadding(pad, pad, pad, pad);
+        btnTranslate.setImageTintList(ColorStateList.valueOf(Ui.color(this, busy || done ? R.color.translation : R.color.muted)));
+        trProgress.setText(busy && gpt.total() > 0 ? gpt.done() + "/" + gpt.total() : "…");
+        btnTranslate.setContentDescription(busy ? "Traduzindo: " + gpt.done() + " de " + gpt.total() + ". Toque para parar"
+                : missing > 0 ? (missing == 1 ? "Traduzir a frase que ainda não tem tradução" : "Traduzir as " + missing + " frases que ainda não têm tradução")
+                : "Todas as frases já têm tradução");
+    }
+
+    private void onTranslateAll() {
+        if (gpt.translating()) {
+            gpt.cancel();
+            return;
+        }
+        List<Phrase> items = adapter.items();
+        if (items.isEmpty()) {
+            Ui.pill(this, "Nenhuma frase na lista", R.drawable.ic_translate);
+            return;
+        }
+        boolean any = false;
+        for (Phrase p : items) any |= p.tr == null;
+        if (!any) {
+            Ui.pill(this, "Todas as frases já têm tradução · para traduzir uma de novo, segure a frase", R.drawable.ic_translate);
+            return;
+        }
+        if (Ui.animationsOn(this)) Ui.pop(btnTranslate);
+        gpt.translate(items, false);
+        bindTranslate();
+    }
+
+    private void translateOne(Phrase p) {
+        if (gpt.translating()) {
+            Ui.pill(this, "Espere terminar a tradução que está andando", R.drawable.ic_translate);
+            return;
+        }
+        List<Phrase> one = new ArrayList<>();
+        one.add(p);
+        gpt.translate(one, true);
+        bindTranslate();
+    }
+
+    private void askMeaning(Phrase p) {
+        Ui.pill(this, "Pedindo o meaning ao ChatGPT…", R.drawable.ic_book);
+        gpt.meaning(p);
+    }
+
+    private void clearExtra(Phrase p, String which) {
+        db.setExtra(p.id, which, null, System.currentTimeMillis());
+        sync.request(0);
+        adapter.replaceAll(db.active());
+        bindTranslate();
+        Ui.pill(this, "tr".equals(which) ? "Tradução tirada" : "Meaning tirado", R.drawable.ic_check);
+    }
+
+    /** Erro do ChatGPT: se for a chave ou os créditos, oferece abrir as configurações. */
+    private void gptError(String title, String error, boolean keyProblem) {
+        if (keyProblem) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(title)
+                    .setMessage(error)
+                    .setPositiveButton("Configurar", (d, w) -> startActivity(new Intent(this, SettingsActivity.class).putExtra(SettingsActivity.EXTRA_OPEN_API_KEY, true)))
+                    .setNegativeButton("Agora não", null)
+                    .show();
+        } else Ui.pill(this, error, R.drawable.ic_translate);
+    }
+
+    @Override
+    public void onTranslateProgress(int done, int total) {
+        bindTranslate();
+    }
+
+    @Override
+    public void onTranslateFinished(int made, int failed, int total, boolean cancelled, String error, boolean keyProblem) {
+        adapter.replaceAll(db.active());
+        bindTranslate();
+        String n = made == 1 ? "1 frase traduzida" : made + " frases traduzidas";
+        if (error != null) gptError("Tradução", made > 0 ? error + "\n\n" + n + " antes disso." : error, keyProblem);
+        else if (cancelled) Ui.pill(this, "Parado: " + n, R.drawable.ic_translate);
+        else if (made == 0) Ui.pill(this, "O ChatGPT não mandou a tradução. Tente de novo.", R.drawable.ic_translate);
+        else if (failed > 0) Ui.pill(this, n + " · " + failed + " sem resposta, toque em Traduzir de novo", R.drawable.ic_translate);
+        else Ui.pill(this, made == 1 ? "Frase traduzida" : n, R.drawable.ic_translate);
+    }
+
+    @Override
+    public void onMeaningFinished(long id, String error, boolean keyProblem) {
+        if (error != null) {
+            gptError("Meaning", error, keyProblem);
+            return;
+        }
+        adapter.replaceAll(db.active());
+        Ui.pill(this, "Meaning embaixo da frase", R.drawable.ic_book);
     }
 
     // ---------- Áudio das frases (ElevenLabs) ----------
@@ -810,7 +932,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         String json = SpanCodec.encode(content);
         if (!prefs.aiEnabled()) {
             savePhrase(json, false);
-        } else if (prefs.hasApiKey()) {
+        } else if (prefs.hasGptKey()) {
             Intent i = new Intent(this, ReviewActivity.class);
             i.putExtra(ReviewActivity.EXTRA_CONTENT, json);
             reviewLauncher.launch(i);
@@ -904,6 +1026,25 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         v.findViewById(R.id.menuListen).setVisibility(tts ? View.VISIBLE : View.GONE);
         v.findViewById(R.id.menuListenLine).setVisibility(tts ? View.VISIBLE : View.GONE);
         v.findViewById(R.id.menuListen).setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> playPhrase(p, card)));
+        // ChatGPT pela API: traduzir esta frase e o meaning (com negrito ou sublinhado)
+        boolean tr = prefs.translateOn();
+        boolean marked = !AiPrompts.highlightParts(p.content).isEmpty();
+        TextView menuTranslate = v.findViewById(R.id.menuTranslate);
+        TextView menuMeaning = v.findViewById(R.id.menuMeaning);
+        menuTranslate.setVisibility(tr ? View.VISIBLE : View.GONE);
+        menuTranslate.setText(p.tr != null ? "Traduzir de novo" : "Traduzir esta frase");
+        menuTranslate.setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> translateOne(p)));
+        v.findViewById(R.id.menuClearTr).setVisibility(tr && p.tr != null ? View.VISIBLE : View.GONE);
+        v.findViewById(R.id.menuClearTr).setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> clearExtra(p, "tr")));
+        menuMeaning.setVisibility(marked ? View.VISIBLE : View.GONE);
+        menuMeaning.setText(p.mn != null ? "Meaning de novo" : "Meaning (em inglês)");
+        menuMeaning.setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> {
+            if (!prefs.hasGptKey()) gptError("Meaning", "Coloque a chave da API da OpenAI nas configurações para ver o meaning.", true);
+            else askMeaning(p);
+        }));
+        v.findViewById(R.id.menuClearMn).setVisibility(p.mn != null ? View.VISIBLE : View.GONE);
+        v.findViewById(R.id.menuClearMn).setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> clearExtra(p, "mn")));
+        v.findViewById(R.id.menuGptLine).setVisibility(tr || marked || p.mn != null ? View.VISIBLE : View.GONE);
         String review = AiPrompts.reviewPrompt(p.content);
         int[] reviewIds = {R.id.aiReviewChatgpt, R.id.aiReviewClaude, R.id.aiReviewGemini};
         int[] meaningIds = {R.id.aiMeaningChatgpt, R.id.aiMeaningClaude, R.id.aiMeaningGemini};

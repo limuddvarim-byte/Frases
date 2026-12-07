@@ -333,6 +333,30 @@
             android:textColor="@color/muted"
             android:textSize="12sp" />
 
+        <!-- Só com a tradução do ChatGPT ligada: traduz as frases que ainda não têm tradução -->
+        <TextView
+            android:id="@+id/trProgress"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:fontFamily="@font/inter_semibold"
+            android:textColor="@color/translation"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
+        <ImageButton
+            android:id="@+id/btnTranslate"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/bg_icon_button"
+            android:contentDescription="Traduzir as frases"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_translate"
+            android:visibility="gone"
+            app:tint="@color/muted" />
+
         <!-- Só com o áudio do ElevenLabs ligado: baixa o áudio de todas as frases -->
         <TextView
             android:id="@+id/ttsProgress"

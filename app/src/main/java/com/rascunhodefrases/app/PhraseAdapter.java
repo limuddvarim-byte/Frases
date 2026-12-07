@@ -29,10 +29,22 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
     private final List<Phrase> items = new ArrayList<>();
     private final Map<Long, CharSequence> cache = new HashMap<>();
     private final Callbacks cb;
+    /** Tradução do ChatGPT ligada: mostra o português embaixo de cada parte. */
+    private boolean showTr;
 
     public PhraseAdapter(Callbacks cb) {
         this.cb = cb;
         setHasStableIds(true);
+    }
+
+    public void setShowTranslation(boolean on) {
+        if (on == showTr) return;
+        showTr = on;
+        notifyDataSetChanged();
+    }
+
+    private static boolean same(String a, String b) {
+        return a == null ? b == null : a.equals(b);
     }
 
     public void setItems(List<Phrase> list) {
@@ -62,7 +74,8 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
 
             @Override
             public boolean areContentsTheSame(int o, int n) {
-                return old.get(o).content.equals(next.get(n).content);
+                Phrase a = old.get(o), b = next.get(n);
+                return a.content.equals(b.content) && same(a.tr, b.tr) && same(a.mn, b.mn);
             }
         });
         for (Phrase p : next) {
@@ -136,8 +149,24 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
             h.card.setForeground(null);
             h.card.setTag(R.id.tag_speaking, null);
         }
-        h.text.setText(display(p));
-        h.card.setContentDescription(display(p) + ". Toque para copiar, segure para mais opções.");
+        CharSequence rich = display(p);
+        List<Gpt.Chunk> tr = showTr ? Gpt.chunksFrom(p.tr) : null;
+        List<Gloss.Part> parts = tr == null ? null : Gloss.align(rich.toString(), tr);
+        if (parts != null) {
+            h.text.setVisibility(View.GONE);
+            h.gloss.setVisibility(View.VISIBLE);
+            h.gloss.show(rich, parts);
+        } else {
+            h.gloss.setVisibility(View.GONE);
+            h.gloss.removeAllViews();
+            h.text.setVisibility(View.VISIBLE);
+            h.text.setText(tr == null ? rich : Gloss.withFullTranslation(h.text.getContext(), rich, tr));
+        }
+        List<Gpt.Meaning> mn = Gpt.meaningFrom(p.mn);
+        h.meaning.setVisibility(mn == null ? View.GONE : View.VISIBLE);
+        h.meaning.setText(mn == null ? "" : Gloss.meaningText(h.meaning.getContext(), mn));
+        String extra = (tr != null ? ". Tradução: " + Gloss.fullTranslation(tr) : "") + (mn != null ? ". Meaning: " + h.meaning.getText() : "");
+        h.card.setContentDescription(rich + extra + ". Toque para copiar, segure para mais opções.");
         h.card.setOnClickListener(v -> cb.onCopy(p, h.card));
         h.card.setOnLongClickListener(v -> {
             cb.onMenu(p, h.card);
@@ -149,13 +178,16 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
 
     static final class VH extends RecyclerView.ViewHolder {
         final View card;
-        final TextView text;
+        final TextView text, meaning;
+        final Gloss.FlowView gloss;
         final MaterialButton delete;
 
         VH(View v) {
             super(v);
             card = v.findViewById(R.id.card);
             text = v.findViewById(R.id.phraseText);
+            gloss = v.findViewById(R.id.glossView);
+            meaning = v.findViewById(R.id.meaningText);
             delete = v.findViewById(R.id.btnDelete);
         }
     }

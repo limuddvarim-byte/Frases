@@ -50,31 +50,45 @@ public final class AiPrompts {
     private static final class Rich {
         final String text;
         final boolean[] bold;
+        /** Negrito ou sublinhado: o que a tradução e o meaning do ChatGPT destacam. */
+        final boolean[] marked;
 
         Rich(String json) {
             String t = "";
-            boolean[] b = new boolean[0];
+            boolean[] b = new boolean[0], m = new boolean[0];
             try {
                 JSONObject o = new JSONObject(json == null ? "" : json);
                 t = o.optString("t", "");
                 b = new boolean[t.length()];
+                m = new boolean[t.length()];
                 JSONArray arr = o.optJSONArray("s");
                 for (int i = 0; arr != null && i < arr.length(); i++) {
                     JSONArray e = arr.optJSONArray(i);
                     if (e == null || e.length() < 3) continue;
                     String kind = e.optString(0);
-                    if (!"b".equals(kind) && !"bi".equals(kind)) continue;
+                    boolean isBold = "b".equals(kind) || "bi".equals(kind);
+                    if (!isBold && !"u".equals(kind)) continue;
                     int a = Math.max(0, Math.min(t.length(), e.optInt(1)));
                     int z = Math.max(0, Math.min(t.length(), e.optInt(2)));
-                    for (int k = a; k < z; k++) b[k] = true;
+                    for (int k = a; k < z; k++) {
+                        if (isBold) b[k] = true;
+                        m[k] = true;
+                    }
                 }
             } catch (JSONException ex) {
                 t = json == null ? "" : json;
                 b = new boolean[t.length()];
+                m = new boolean[t.length()];
             }
             text = t;
             bold = b;
+            marked = m;
         }
+    }
+
+    /** O texto da frase, sem formatação. */
+    public static String plainText(String json) {
+        return new Rich(json).text;
     }
 
     /**
@@ -107,16 +121,26 @@ public final class AiPrompts {
     /** Trechos em negrito da frase, na ordem, sem espaços nas pontas. */
     public static List<String> boldParts(String json) {
         Rich r = new Rich(json);
+        return partsBy(r.text, r.bold);
+    }
+
+    /** Trechos em negrito ou sublinhados (o que o meaning explica). */
+    public static List<String> highlightParts(String json) {
+        Rich r = new Rich(json);
+        return partsBy(r.text, r.marked);
+    }
+
+    private static List<String> partsBy(String text, boolean[] on) {
         List<String> out = new ArrayList<>();
-        int k = 0, n = r.text.length();
+        int k = 0, n = text.length();
         while (k < n) {
-            if (!r.bold[k]) {
+            if (!on[k]) {
                 k++;
                 continue;
             }
             int j = k;
-            while (j < n && r.bold[j]) j++;
-            String part = oneLine(r.text.substring(k, j));
+            while (j < n && on[j]) j++;
+            String part = oneLine(text.substring(k, j));
             if (!part.isEmpty()) out.add(part);
             k = j;
         }
@@ -130,13 +154,23 @@ public final class AiPrompts {
     /** A frase numa linha, com o negrito como **palavra**. */
     public static String withBoldMarks(String json) {
         Rich r = new Rich(json);
+        return withMarks(r.text, r.bold);
+    }
+
+    /** A frase numa linha, com o negrito e o sublinhado como **palavra** (para o ChatGPT pela API). */
+    public static String withHighlightMarks(String json) {
+        Rich r = new Rich(json);
+        return withMarks(r.text, r.marked);
+    }
+
+    private static String withMarks(String text, boolean[] on) {
         StringBuilder out = new StringBuilder();
-        int k = 0, n = r.text.length();
+        int k = 0, n = text.length();
         while (k < n) {
-            boolean b = r.bold[k];
+            boolean b = on[k];
             int j = k;
-            while (j < n && r.bold[j] == b) j++;
-            String piece = r.text.substring(k, j);
+            while (j < n && on[j] == b) j++;
+            String piece = text.substring(k, j);
             if (!b) {
                 out.append(piece);
             } else {

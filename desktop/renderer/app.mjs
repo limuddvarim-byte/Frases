@@ -8,7 +8,8 @@ import * as wd from "./lib/worddiff.mjs";
 import { counters, allTime, activeList, todayLabel, weekdayOf, LEARNED, DELETED } from "./lib/stats.mjs";
 import { join } from "./lib/textjoin.mjs";
 import { icon } from "./lib/icons.mjs";
-import { reviewPrompt, meaningPrompt, boldParts, AI_TARGETS } from "./lib/prompts.mjs";
+import { reviewPrompt, meaningPrompt, boldParts, highlightParts, AI_TARGETS } from "./lib/prompts.mjs";
+import { glossHtml, meaningHtml, usageSummary, fmtCount, fmtUsd } from "./lib/gloss.mjs";
 import { Editor } from "./editor.mjs";
 
 const rf = window.rf;
@@ -22,6 +23,7 @@ const S = {
   version: "",
   platform: "",
   hasApiKey: false,
+  gpt: { model: "", price: { input: 0, cached: 0, output: 0 } },
   tts: { hasKey: false },
   lock: { enabled: false, hasPin: false },
   locked: false,
@@ -470,6 +472,9 @@ function buildMain() {
       renderList(false);
     }
   });
+  // Traduzir (só com a tradução do ChatGPT ligada): traduz as frases que ainda não têm tradução
+  ui.trBtn = h("button", { class: "icon-btn tr-btn", type: "button", hidden: true, onclick: () => onTranslateAll() }, ic("translate", 20));
+  ui.trProg = h("span", { class: "tts-prog tr-prog", hidden: true });
   // Alto-falante (só com o áudio do ElevenLabs ligado): baixa o áudio de todas as frases
   ui.ttsBtn = h("button", { class: "icon-btn tts-btn", type: "button", hidden: true, onclick: () => onTtsAll() }, ic("speaker", 20));
   ui.ttsProg = h("span", { class: "tts-prog", hidden: true });
@@ -483,6 +488,8 @@ function buildMain() {
       { class: "list-head" },
       h("h2", { text: "Frases" }),
       ui.listCount,
+      ui.trBtn,
+      ui.trProg,
       ui.ttsBtn,
       ui.ttsProg,
       h("span", { class: "spacer" }),
@@ -798,7 +805,7 @@ async function onSave() {
   if (!S.hasApiKey) {
     const v = await ask({
       title: "Revisão com IA sem chave",
-      text: "Para a IA sugerir correções, coloque a sua chave da API nas configurações. Quer salvar a frase sem revisar agora?",
+      text: "Para o ChatGPT sugerir correções, coloque a sua chave da API da OpenAI nas configurações. Quer salvar a frase sem revisar agora?",
       buttons: [
         { label: "Cancelar", value: null, cls: "ghost" },
         { label: "Configurar", value: "cfg", cls: "secondary" },
@@ -858,10 +865,7 @@ function renderList(animate) {
     if (isNew) {
       el = makeCard(p);
       cards.set(p.id, el);
-    } else if (el._content !== p.content) {
-      el._content = p.content;
-      el.querySelector(".text").innerHTML = richHtml(p.content);
-    }
+    } else fillCard(el, p);
     el._p = p;
     while (ref && ref.classList.contains("exiting")) ref = ref.nextElementSibling;
     if (el !== ref) ui.list.insertBefore(el, ref);
@@ -887,19 +891,34 @@ function renderList(animate) {
   } else ui.empty.hidden = true;
 }
 
+/** O texto da frase (com a tradução embaixo de cada parte, se houver) e o meaning em itálico. */
+function fillCard(card, p) {
+  const tr = trOn() && p.tr ? p.tr : null;
+  const key = JSON.stringify([p.content, tr, p.mn || null]);
+  if (card._key === key) return;
+  card._key = key;
+  const text = card.querySelector(".text");
+  text.classList.toggle("gloss", !!tr);
+  text.innerHTML = tr ? glossHtml(p.content, tr) : richHtml(p.content);
+  const mn = card.querySelector(".meaning");
+  mn.hidden = !p.mn;
+  mn.innerHTML = p.mn ? meaningHtml(p.mn) : "";
+}
+
 function makeCard(p) {
-  const text = h("div", { class: "text", html: richHtml(p.content) });
+  const text = h("div", { class: "text" });
+  const meaning = h("div", { class: "meaning", lang: "en", hidden: true });
   const del = h("button", { class: "del", type: "button", text: "Apagar", title: "Marcar como aprendida ou apagar (Delete)" });
   const card = h(
     "article",
     { class: "card", tabindex: "0", role: "listitem", title: "Clique para copiar · botão direito para mais opções" },
-    text,
+    h("div", { class: "body" }, text, meaning),
     h("span", { class: "copied" }, ic("check", 15), "Copiada"),
     h("span", { class: "speaking" }, ic("speaker", 15), "Tocando"),
     del,
   );
-  card._content = p.content;
   card._p = p;
+  fillCard(card, p);
   card.addEventListener("click", (e) => {
     if (card._longPress) {
       card._longPress = false;
@@ -968,9 +987,14 @@ function phraseMenu(p, card, x, y) {
     icon: iconName,
     chips: AI_TARGETS.map((t) => ({ label: t.name, action: () => askAi(t, prompt) })),
   });
+  const marked = highlightParts(rt).length > 0;
   openMenu(x, y, [
     { label: "Copiar", icon: "copy", action: () => copyPhrase(p, card) },
     ttsOn() ? { label: "Escutar áudio", icon: "speaker", action: () => playPhrase(p, card) } : null,
+    trOn() ? { label: p.tr ? "Traduzir de novo" : "Traduzir esta frase", icon: "translate", action: () => translateOne(p, card) } : null,
+    trOn() && p.tr ? { label: "Tirar a tradução", icon: "close", action: () => clearExtra(p, "tr") } : null,
+    marked ? { label: p.mn ? "Meaning de novo" : "Meaning (em inglês)", icon: "book", action: () => askMeaning(p, card) } : null,
+    p.mn ? { label: "Tirar o meaning", icon: "close", action: () => clearExtra(p, "mn") } : null,
     "sep",
     aiGroup("Revisar gramática e pontuação", "sparkle", reviewPrompt(rt)),
     boldParts(rt).length ? aiGroup("Significado do negrito", "book", meaningPrompt(rt)) : null,
@@ -992,6 +1016,92 @@ async function askAi(target, prompt) {
       : `Abrindo o ${target.name}: cole o pedido com ${MOD()}+V e envie`,
     "chat",
   );
+}
+
+// ---------- ChatGPT: tradução embaixo das partes e meaning ----------
+
+const trOn = () => !!(S.settings.translateEnabled && S.hasApiKey);
+let trProgress = null;
+
+function renderTranslate() {
+  if (!ui.trBtn) return;
+  const on = trOn();
+  ui.trBtn.hidden = !on;
+  ui.trProg.hidden = !on || !trProgress;
+  if (!on) return;
+  const busy = !!trProgress;
+  const list = activeList(S.phrases);
+  const missing = list.filter((p) => !p.tr).length;
+  ui.trBtn.replaceChildren(ic(busy ? "stop" : "translate", busy ? 16 : 20));
+  ui.trBtn.classList.toggle("busy", busy);
+  ui.trBtn.classList.toggle("done", !busy && list.length > 0 && missing === 0);
+  ui.trProg.textContent = busy && trProgress.total ? `${trProgress.done}/${trProgress.total}` : busy ? "…" : "";
+  const title = busy
+    ? `Traduzindo: ${trProgress.done} de ${trProgress.total} (clique para parar)`
+    : missing
+      ? `Traduzir ${missing === 1 ? "a frase que ainda não tem tradução" : `as ${missing} frases que ainda não têm tradução`} (ChatGPT)`
+      : "Todas as frases já têm tradução";
+  ui.trBtn.title = title;
+  ui.trBtn.setAttribute("aria-label", title);
+}
+
+/** Erro do ChatGPT: avisa e, se for a chave ou os créditos, abre as configurações. */
+function gptError(r, what) {
+  pill(r.made ? `${r.error} (${r.made} ${r.made === 1 ? "frase traduzida" : "frases traduzidas"} antes)` : r.error || `Não deu para ${what} agora`, "translate");
+  if (r.keyProblem) openSettings("ai");
+}
+
+async function runTranslate(ids, force = false) {
+  trProgress = { done: 0, total: 0 };
+  renderTranslate();
+  const r = await rf.gptTranslate(ids, force);
+  if (r?.busy) return null;
+  trProgress = null;
+  renderTranslate();
+  return r;
+}
+
+async function onTranslateAll() {
+  if (trProgress) {
+    rf.gptCancel();
+    return;
+  }
+  const list = activeList(S.phrases);
+  if (!list.length) return pill("Nenhuma frase na lista", "translate");
+  const ids = list.filter((p) => !p.tr).map((p) => p.id);
+  if (!ids.length) return pill("Todas as frases já têm tradução · para traduzir uma de novo: botão direito nela", "translate");
+  const r = await runTranslate(ids);
+  if (!r) return;
+  if (r.error) gptError(r, "traduzir");
+  else if (r.cancelled) pill(`Parado: ${r.made} ${r.made === 1 ? "frase traduzida" : "frases traduzidas"}`, "translate");
+  else if (r.failed) pill(`${r.made} ${r.made === 1 ? "frase traduzida" : "frases traduzidas"} · ${r.failed} sem resposta, clique em Traduzir de novo`, "translate");
+  else pill(r.made === 1 ? "Frase traduzida" : `${r.made} frases traduzidas`, "translate");
+}
+
+async function translateOne(p, card) {
+  if (trProgress) return pill("Espere terminar a tradução que está andando", "translate");
+  card?.classList.add("loading-audio");
+  const r = await runTranslate([p.id], true);
+  card?.classList.remove("loading-audio");
+  if (!r) return;
+  if (r.error) gptError(r, "traduzir");
+  else if (!r.made) pill("O ChatGPT não mandou a tradução. Tente de novo.", "translate");
+  else pill("Frase traduzida", "translate");
+}
+
+async function askMeaning(p, card) {
+  card?.classList.add("loading-audio");
+  const slow = setTimeout(() => pill("Pedindo o meaning ao ChatGPT…", "book"), 350);
+  const r = await rf.gptMeaning(p.id);
+  clearTimeout(slow);
+  card?.classList.remove("loading-audio");
+  if (r?.error) return gptError(r, "pedir o meaning");
+  pill("Meaning embaixo da frase", "book");
+}
+
+async function clearExtra(p, which) {
+  await rf.gptClear(p.id, which);
+  pill(which === "tr" ? "Tradução tirada" : "Meaning tirado", "check");
 }
 
 // ---------- Áudio das frases (ElevenLabs) ----------
@@ -1221,6 +1331,7 @@ function showInfo(p) {
 function refreshAll(animate) {
   refreshCounters();
   renderList(animate);
+  renderTranslate();
   if (ttsOn()) scheduleTtsCheck();
 }
 
@@ -1276,6 +1387,10 @@ async function setSettings(patch) {
   if (ui.aiSwitch) ui.aiSwitch.input.checked = !!S.settings.aiEnabled;
   if ("dailyGoal" in patch) refreshCounters();
   if ("ttsEnabled" in patch) renderTts(true);
+  if ("translateEnabled" in patch) {
+    renderTranslate();
+    renderList(false);
+  }
   return r;
 }
 
@@ -1722,13 +1837,111 @@ function openSettings(focusKey = null, openKey = false) {
     h("div", { class: "s-card" }, row("lock", "", "Bloquear o app", "Pede um PIN de 4 números ao abrir", lockSwitch), changePin, lockNowRow, afterRow),
   );
 
-  // IA
-  const keyRow = row("key", "gray", "Chave da API de IA", S.hasApiKey ? "Configurada" : "Não configurada", ic("chevron_right", 20), { onclick: () => apiKeyDialog() });
+  // ChatGPT (API da OpenAI): revisão, tradução e meaning
+  const keyRow = row("key", "gray", "Chave da API da OpenAI", S.hasApiKey ? "Configurada" : "Não configurada", ic("chevron_right", 20), {
+    onclick: async () => {
+      await apiKeyDialog();
+      renderGptRows();
+    },
+  });
   const aiSw = toggle(S.settings.aiEnabled, (v) => setSettings({ aiEnabled: v }), "Sugerir correções antes de salvar");
+  const trSw = toggle(trOn(), async (v) => {
+    trSw.input.checked = false;
+    if (v && !S.hasApiKey && !(await apiKeyDialog())) return renderGptRows();
+    await setSettings({ translateEnabled: v });
+    renderGptRows();
+    pill(trOn() ? "Tradução ligada: o botão Traduzir fica ao lado da contagem de frases" : "Tradução desligada", "translate");
+  }, "Traduzir as frases");
+  const renderGptRows = () => {
+    keyRow.sub.textContent = S.hasApiKey ? "Configurada" : "Não configurada";
+    aiSw.input.checked = !!S.settings.aiEnabled;
+    trSw.input.checked = trOn();
+  };
   section(
     "ai",
-    "Correção com IA",
-    h("div", { class: "s-card" }, row("sparkle", "", "Sugerir correções antes de salvar", "Só erros de digitação, frases em inglês", aiSw), keyRow),
+    "ChatGPT (API da OpenAI)",
+    h(
+      "div",
+      { class: "s-card" },
+      row("sparkle", "", "Sugerir correções antes de salvar", "Só erros de digitação, frases em inglês", aiSw),
+      row("translate", "", "Traduzir as frases", "Botão Traduzir ao lado da contagem: a tradução fica embaixo de cada parte da frase", trSw),
+      keyRow,
+    ),
+    h("p", {
+      class: "s-note",
+      text: `Sempre o modelo ${S.gpt.model}, com respostas curtas para gastar poucos tokens. Meaning: clique com o botão direito numa frase com uma palavra em negrito ou sublinhado e escolha “Meaning”: a explicação em inglês fica embaixo da frase, em itálico.`,
+    }),
+  );
+
+  // Consumo do ChatGPT: tokens usados e quanto ainda dá para usar com o saldo da conta
+  const usedRow = row("bolt", "teal", "Tokens usados", "", null);
+  const resetUsage = h("button", { class: "btn secondary small", type: "button", text: "Zerar" });
+  resetUsage.onclick = async () => {
+    const v = await ask({
+      title: "Zerar a contagem de tokens?",
+      text: "A contagem de tokens e de dólares gastos volta a zero. O saldo que você informou continua valendo.",
+      buttons: [
+        { label: "Cancelar", value: false, cls: "ghost" },
+        { label: "Zerar", value: true, cls: "danger" },
+      ],
+    });
+    if (!v) return;
+    S.settings = await rf.gptResetUsage();
+    renderUsage();
+    pill("Contagem de tokens zerada", "refresh");
+  };
+  usedRow.append(resetUsage);
+  const balIn = h("input", { class: "input", type: "number", min: "0", step: "0.01", placeholder: "Ex.: 5,00", "aria-label": "Saldo da conta em dólares", style: "width:120px" });
+  const balSave = h("button", { class: "btn primary small", type: "button", text: "Salvar" });
+  balSave.onclick = async () => {
+    const v = Number(String(balIn.value).replace(",", "."));
+    if (!(v >= 0)) return replay(balIn, "shake");
+    S.settings = await rf.gptBalance(v);
+    renderUsage();
+    pill(v ? `Saldo de ${fmtUsd(v)} salvo` : "Saldo apagado", "check");
+  };
+  balIn.addEventListener("keydown", (e) => e.key === "Enter" && balSave.click());
+  const leftRow = row("target", "gray", "Dá para usar", "", null);
+  const renderUsage = () => {
+    const u = usageSummary(S.settings, S.gpt.price);
+    usedRow.sub.textContent = u.tokens
+      ? `${fmtCount(u.tokens)} (${fmtCount(u.input)} de entrada · ${fmtCount(u.output)} de saída) · ${fmtUsd(u.cost)} gastos`
+        + (u.phrases ? ` · ${fmtCount(u.phrases)} ${u.phrases === 1 ? "frase traduzida" : "frases traduzidas"}` : "")
+        + (u.since ? ` · desde ${new Date(u.since).toLocaleDateString("pt-BR")}` : "")
+      : "Nenhum ainda";
+    if (document.activeElement !== balIn) balIn.value = u.balance ? String(u.balance) : "";
+    leftRow.sub.textContent = u.left == null
+      ? "Informe o saldo da sua conta da OpenAI para ver quanto ainda dá para usar"
+      : `${fmtUsd(u.left)} de ${fmtUsd(u.balance)} · ≈ ${fmtCount(u.tokensLeft)} tokens · ≈ ${fmtCount(u.phrasesLeft)} frases traduzidas`;
+    leftRow.classList.toggle("warn", u.left != null && u.left < 0.05);
+  };
+  renderUsage();
+  section(
+    "usage",
+    "Consumo do ChatGPT",
+    h(
+      "div",
+      { class: "s-card" },
+      usedRow,
+      h(
+        "div",
+        { class: "field" },
+        h("label", { text: "Saldo da conta da OpenAI (US$)" }),
+        h(
+          "div",
+          { class: "inline" },
+          balIn,
+          balSave,
+          h("span", { style: "flex:1" }),
+          h("button", { class: "btn ghost small", type: "button", text: "Ver o saldo no site", onclick: () => rf.openExternal("https://platform.openai.com/settings/organization/billing/overview") }),
+        ),
+      ),
+      leftRow,
+    ),
+    h("p", {
+      class: "s-note",
+      text: `Conta os tokens usados neste computador. Preço do ${S.gpt.model}: US$ ${S.gpt.price.input.toLocaleString("pt-BR", { minimumFractionDigits: 2 })} por milhão de tokens de entrada e US$ ${S.gpt.price.output.toLocaleString("pt-BR", { minimumFractionDigits: 2 })} por milhão de saída. A OpenAI não informa o saldo pela API: copie o valor de “Credit balance” no site e salve aqui; o app desconta o que gastar daqui em diante.`,
+    }),
   );
 
   // Áudio das frases (ElevenLabs)
@@ -1990,8 +2203,8 @@ function openSettings(focusKey = null, openKey = false) {
       renderCounts();
       renderCopy();
       if (document.activeElement !== goalN) goalN.textContent = String(S.settings.dailyGoal || 10);
-      keyRow.sub.textContent = S.hasApiKey ? "Configurada" : "Não configurada";
-      aiSw.input.checked = !!S.settings.aiEnabled;
+      renderGptRows();
+      renderUsage();
       renderTtsRows();
     },
   };
@@ -2005,38 +2218,60 @@ async function reloadSyncState() {
   renderSyncButton();
 }
 
+/** Chave da API da OpenAI (ChatGPT). Conferida antes de salvar. Devolve true se ficou salva. */
 function apiKeyDialog() {
-  const d = dialog({ label: "Chave da API de IA" });
-  const input = h("input", { class: "input mono", type: "password", placeholder: "sk-ant-…", autocomplete: "off", spellcheck: "false" });
-  const save = h("button", { class: "btn primary", type: "button", text: "Salvar" });
-  const remove = h("button", { class: "btn ghost", type: "button", text: "Remover chave" });
-  remove.hidden = !S.hasApiKey;
-  save.onclick = async () => {
-    const v = input.value.trim();
-    if (!v) {
-      replay(input, "shake");
-      return;
-    }
-    S.hasApiKey = await rf.setApiKey(v);
-    d.close();
-    settingsUI?.refresh();
-    pill("Chave salva", "check");
-  };
-  remove.onclick = async () => {
-    S.hasApiKey = await rf.setApiKey("");
-    d.close();
-    settingsUI?.refresh();
-    pill("Chave removida");
-  };
-  input.addEventListener("keydown", (e) => e.key === "Enter" && save.click());
-  d.box.append(
-    h("h3", { text: "Chave da API de IA" }),
-    h("p", { text: "A revisão usa a sua chave da API da Anthropic. Ela fica guardada só neste computador, protegida pelo sistema." }),
-    input,
-    h("p", { style: "margin-top:10px;font-size:13px" }, h("a", { href: "#", text: "Criar uma chave em console.anthropic.com", onclick: (e) => (e.preventDefault(), rf.openExternal("https://console.anthropic.com/settings/keys")) })),
-    h("div", { class: "actions-row" }, remove, h("span", { style: "flex:1" }), h("button", { class: "btn ghost", type: "button", text: "Cancelar", onclick: () => d.close() }), save),
-  );
-  setTimeout(() => input.focus(), 50);
+  return new Promise((resolve) => {
+    let ok = false;
+    const d = dialog({ label: "Chave da API da OpenAI", onClose: () => resolve(ok) });
+    const input = h("input", { class: "input mono", type: "password", placeholder: "sk-…", autocomplete: "off", spellcheck: "false", "aria-label": "Chave da API da OpenAI" });
+    const err = h("p", { class: "s-note warn", style: "margin:8px 0 0", hidden: true });
+    const save = h("button", { class: "btn primary", type: "button", text: "Salvar" });
+    const remove = h("button", { class: "btn ghost", type: "button", text: "Remover chave" });
+    remove.hidden = !S.hasApiKey;
+    save.onclick = async () => {
+      const v = input.value.trim();
+      if (!v) return replay(input, "shake");
+      save.disabled = true;
+      save.textContent = "Conferindo…";
+      const r = await rf.setApiKey(v);
+      save.disabled = false;
+      save.textContent = "Salvar";
+      if (!r?.ok) {
+        err.textContent = r?.error || "Não deu para conferir a chave.";
+        err.hidden = false;
+        replay(input, "shake");
+        return;
+      }
+      S.hasApiKey = true;
+      if (r.settings) S.settings = r.settings;
+      ok = true;
+      d.close();
+      settingsUI?.refresh();
+      renderTranslate();
+      pill("Chave da OpenAI salva", "check");
+    };
+    remove.onclick = async () => {
+      const r = await rf.setApiKey("");
+      S.hasApiKey = false;
+      if (r?.settings) S.settings = r.settings;
+      d.close();
+      settingsUI?.refresh();
+      renderTranslate();
+      renderList(false);
+      pill("Chave da OpenAI removida");
+    };
+    input.addEventListener("keydown", (e) => e.key === "Enter" && save.click());
+    d.box.append(
+      h("h3", { text: "Chave da API da OpenAI" }),
+      h("p", { text: `A revisão, a tradução e o meaning usam o ChatGPT (modelo ${S.gpt.model}) com a sua chave da API da OpenAI. Ela fica guardada só neste computador, protegida pelo sistema.` }),
+      input,
+      err,
+      h("p", { style: "margin-top:10px;font-size:13px" }, h("a", { href: "#", text: "Criar uma chave em platform.openai.com (API keys)", onclick: (e) => (e.preventDefault(), rf.openExternal("https://platform.openai.com/api-keys")) })),
+      h("p", { class: "s-note", style: "margin:4px 0 0", text: "A conta precisa ter créditos (Billing). Cada uso gasta poucos tokens; o consumo aparece nas configurações." }),
+      h("div", { class: "actions-row" }, remove, h("span", { style: "flex:1" }), h("button", { class: "btn ghost", type: "button", text: "Cancelar", onclick: () => d.close() }), save),
+    );
+    setTimeout(() => input.focus(), 50);
+  });
 }
 
 /** Chave da API do ElevenLabs. Conferida antes de salvar. Devolve true se ficou salva. */
@@ -2899,6 +3134,7 @@ async function boot() {
   renderSyncButton();
   refreshCounters();
   renderList("boot");
+  renderTranslate();
   renderTts(true);
   if (S.draft) {
     editor.setContent(S.draft);
@@ -2940,6 +3176,11 @@ async function boot() {
     }
     if (ocrUI) topLayer()?.close();
     putTextInEditor(text);
+  });
+  rf.on("gpt", (d) => {
+    if (!trProgress) return;
+    if (d.done >= 0) trProgress = d;
+    renderTranslate();
   });
   rf.on("tts", (d) => {
     if (!ttsProgress) return;

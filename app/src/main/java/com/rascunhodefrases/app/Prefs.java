@@ -229,25 +229,114 @@ public final class Prefs {
         s.edit().putBoolean("ai_enabled", v).apply();
     }
 
-    public String apiKey() {
-        String enc = secure.getString("api_key", null);
+    // ChatGPT (API da OpenAI): chave (criptografada, fora dos backups), tradução e consumo de tokens
+
+    /** Chave da API da OpenAI. A chave da Anthropic das versões antigas ("api_key") não vale mais. */
+    public String gptKey() {
+        String enc = secure.getString("openai_key", null);
         return enc == null ? null : SecretStore.decrypt(enc);
     }
 
-    public boolean hasApiKey() {
-        String k = apiKey();
+    public boolean hasGptKey() {
+        String k = gptKey();
         return k != null && !k.trim().isEmpty();
     }
 
-    public boolean setApiKey(String key) {
+    /** Chave vazia apaga a chave e desliga a tradução. Também apaga a chave antiga da Anthropic. */
+    public boolean setGptKey(String key) {
         if (key == null || key.trim().isEmpty()) {
-            secure.edit().remove("api_key").apply();
+            secure.edit().remove("openai_key").remove("api_key").apply();
+            s.edit().putBoolean("translate_enabled", false).apply();
             return true;
         }
         String enc = SecretStore.encrypt(key.trim());
         if (enc == null) return false;
-        secure.edit().putString("api_key", enc).apply();
+        secure.edit().putString("openai_key", enc).remove("api_key").apply();
         return true;
+    }
+
+    /** Botão "Traduzir" na lista (só com a chave). */
+    public boolean translateEnabled() {
+        return s.getBoolean("translate_enabled", false);
+    }
+
+    public void setTranslateEnabled(boolean v) {
+        s.edit().putBoolean("translate_enabled", v && hasGptKey()).apply();
+    }
+
+    public boolean translateOn() {
+        return translateEnabled() && hasGptKey();
+    }
+
+    /** Consumo do ChatGPT neste celular: tokens, dólares (preço do gpt-6-luna) e frases traduzidas. */
+    public static final class GptUsage {
+        public final long input, cached, output, calls, phrases, since;
+        public final double cost, phrasesCost;
+
+        GptUsage(long input, long cached, long output, double cost, long calls, long phrases, double phrasesCost, long since) {
+            this.input = input;
+            this.cached = cached;
+            this.output = output;
+            this.cost = cost;
+            this.calls = calls;
+            this.phrases = phrases;
+            this.phrasesCost = phrasesCost;
+            this.since = since;
+        }
+
+        public long tokens() {
+            return input + output;
+        }
+    }
+
+    private double dbl(String k) {
+        return Double.longBitsToDouble(s.getLong(k, Double.doubleToLongBits(0)));
+    }
+
+    public GptUsage gptUsage() {
+        return new GptUsage(s.getLong("gpt_in", 0), s.getLong("gpt_cached", 0), s.getLong("gpt_out", 0), dbl("gpt_cost"),
+                s.getLong("gpt_calls", 0), s.getLong("gpt_phrases", 0), dbl("gpt_phrases_cost"), s.getLong("gpt_since", 0));
+    }
+
+    /** Soma os tokens de um pedido (e desconta do saldo informado). */
+    public synchronized void addGptUsage(OpenAi.Usage u, long now) {
+        double cost = u.cost();
+        SharedPreferences.Editor e = s.edit()
+                .putLong("gpt_in", s.getLong("gpt_in", 0) + u.input)
+                .putLong("gpt_cached", s.getLong("gpt_cached", 0) + u.cached)
+                .putLong("gpt_out", s.getLong("gpt_out", 0) + u.output)
+                .putLong("gpt_cost", Double.doubleToLongBits(dbl("gpt_cost") + cost))
+                .putLong("gpt_calls", s.getLong("gpt_calls", 0) + 1);
+        if (s.getLong("gpt_since", 0) == 0) e.putLong("gpt_since", now);
+        if (gptBalance() > 0) e.putLong("gpt_balance_used", Double.doubleToLongBits(dbl("gpt_balance_used") + cost));
+        e.apply();
+    }
+
+    /** Frases traduzidas e quanto custaram (para estimar quantas mais o saldo traduz). */
+    public synchronized void countTranslated(int phrases, double cost) {
+        s.edit().putLong("gpt_phrases", s.getLong("gpt_phrases", 0) + phrases)
+                .putLong("gpt_phrases_cost", Double.doubleToLongBits(dbl("gpt_phrases_cost") + cost)).apply();
+    }
+
+    /** Zera a contagem de tokens (o saldo informado continua valendo). */
+    public synchronized void resetGptUsage(long now) {
+        s.edit().remove("gpt_in").remove("gpt_cached").remove("gpt_out").remove("gpt_cost").remove("gpt_calls")
+                .remove("gpt_phrases").remove("gpt_phrases_cost").putLong("gpt_since", now).apply();
+    }
+
+    /** Saldo da conta da OpenAI em dólares, como aparece no site (0 = não informado). */
+    public double gptBalance() {
+        return dbl("gpt_balance");
+    }
+
+    /** Quanto foi gasto desde que o saldo foi informado. */
+    public double gptBalanceUsed() {
+        return dbl("gpt_balance_used");
+    }
+
+    public synchronized void setGptBalance(double dollars) {
+        double v = Math.round(Math.max(0, Math.min(100000, dollars)) * 100) / 100.0;
+        s.edit().putLong("gpt_balance", Double.doubleToLongBits(v)).putLong("gpt_balance_used", Double.doubleToLongBits(0)).apply();
     }
 
     // Áudio das frases (ElevenLabs): ligado, voz escolhida e a chave (criptografada, fora dos backups)

@@ -7,6 +7,7 @@ import { Store, ACTIVE, LEARNED, DELETED } from "./store.js";
 import { Secure } from "./secure.js";
 import { syncOnce, newCode, normalizeUrl, codeOk, formatCode, SyncError, DEFAULT_SYNC_URL } from "./sync.js";
 import * as ai from "./ai.js";
+import * as openai from "./openai.js";
 import * as ocr from "./ocr.js";
 import * as updates from "./updates.js";
 import * as tts from "./tts.js";
@@ -42,6 +43,9 @@ let audioCache = null;
 let legacyAudioDir = null;
 let ttsFetch = fetch;
 let ttsBatch = null;
+// ChatGPT (API da OpenAI)
+let gptFetch = fetch;
+let gptBatch = null;
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -69,7 +73,8 @@ function publicState() {
     version: app.getVersion(),
     // RF_TEST_PLATFORM: só para os testes da tela mostrarem as opções do Windows
     platform: process.env.RF_TEST_PLATFORM || process.platform,
-    hasApiKey: secure.hasApiKey(),
+    hasApiKey: secure.hasGptKey(),
+    gpt: { model: openai.MODEL, price: openai.PRICE },
     tts: { hasKey: secure.hasElevenKey(), ...audioFolderState() },
     lock: { enabled: secure.lockEnabled(), hasPin: secure.hasPin() },
     locked,
@@ -342,7 +347,7 @@ function openExternal(url) {
   try {
     const u = new URL(url);
     const ok = [
-      "github.com", "console.anthropic.com", "dash.cloudflare.com", "objects.githubusercontent.com", "elevenlabs.io",
+      "github.com", "platform.openai.com", "dash.cloudflare.com", "objects.githubusercontent.com", "elevenlabs.io",
       // Revisar a frase ou pedir o significado do negrito numa IA
       "chatgpt.com", "claude.ai", "gemini.google.com",
     ];
@@ -358,6 +363,7 @@ function openExternal(url) {
 // ---------- IPC ----------
 
 function handlers() {
+  const settingsOut = () => ({ ...store.settings, window: undefined });
   ipcMain.handle("state", () => publicState());
 
   ipcMain.handle("phrase:add", (_e, content, plain) => {
@@ -383,6 +389,7 @@ function handlers() {
     if (s.alwaysOnTop !== before.alwaysOnTop && win) win.setAlwaysOnTop(!!s.alwaysOnTop);
     if (s.startAtLogin !== before.startAtLogin) applyStartAtLogin(app, s.startAtLogin);
     if (s.ttsEnabled && !secure.hasElevenKey()) store.setSettings({ ttsEnabled: false });
+    if (s.translateEnabled && !secure.hasGptKey()) store.setSettings({ translateEnabled: false });
     let shortcutOk = true;
     if (s.shortcut !== before.shortcut) shortcutOk = registerShortcut();
     if (s.dailyGoal !== before.dailyGoal) scheduleSync();
@@ -397,26 +404,139 @@ function handlers() {
 
   ipcMain.handle("draft:set", (_e, json) => store.setDraft(json ? String(json) : null));
 
-  ipcMain.handle("ai:hasKey", () => secure.hasApiKey());
-  ipcMain.handle("ai:setKey", (_e, key) => {
-    secure.setApiKey(key);
-    return secure.hasApiKey();
+  // ---------- ChatGPT (API da OpenAI): revisão, tradução e meaning ----------
+
+  const gptFail = (e) => ({ error: e?.message || "Não deu para falar com a OpenAI agora.", keyProblem: !!e?.keyProblem });
+  const phraseOut = (p) => {
+    if (!p) return null;
+    const { dirty, ...rest } = p;
+    return rest;
+  };
+  // Cada pedido soma os tokens gastos no consumo (configurações → Consumo do ChatGPT)
+  const gptOpts = () => ({
+    fetchImpl: gptFetch,
+    onUsage: (u) => store.addGptUsage(u, openai.costOf(u)),
+  });
+
+  ipcMain.handle("ai:hasKey", () => secure.hasGptKey());
+  ipcMain.handle("ai:setKey", async (_e, rawKey) => {
+    const key = openai.cleanKey(rawKey);
+    if (!key) {
+      secure.setGptKey("");
+      store.setSettings({ translateEnabled: false });
+      return { ok: true, hasKey: false, settings: settingsOut() };
+    }
+    if (openai.isOldKey(key)) return { ok: false, error: "Essa é uma chave da Anthropic (sk-ant-…). Agora a IA do app é o ChatGPT: crie uma chave em platform.openai.com." };
+    try {
+      // Confere a chave e o acesso ao modelo sem gastar tokens
+      await openai.checkKey(key, gptFetch);
+      secure.setGptKey(key);
+      return { ok: true, hasKey: true, settings: settingsOut() };
+    } catch (e) {
+      return { ok: false, ...gptFail(e) };
+    }
   });
   ipcMain.handle("ai:review", async (_e, phrase) => {
-    const key = secure.apiKey();
-    if (!key) return { error: "Coloque a chave da API nas configurações para usar a correção com IA.", keyProblem: true };
+    const key = secure.gptKey();
+    if (!key) return { error: "Coloque a chave da API da OpenAI nas configurações para usar a correção com IA.", keyProblem: true };
     try {
-      // Só nos testes automáticos: resposta pronta, sem chamar a internet
-      if (process.env.RF_FAKE_AI) return JSON.parse(process.env.RF_FAKE_AI);
-      return await ai.review(key, String(phrase));
+      return await ai.review(key, String(phrase), gptOpts());
     } catch (e) {
-      return { error: e.message || "Não deu para revisar agora.", keyProblem: !!e.keyProblem };
+      return gptFail(e);
     }
+  });
+
+  // Traduz as frases que ainda não têm tradução, várias por pedido, avisando o progresso
+  ipcMain.handle("gpt:translate", async (_e, rawIds, force) => {
+    if (gptBatch) return { busy: true };
+    const key = secure.gptKey();
+    if (!key) return { error: "Coloque a chave da API da OpenAI nas configurações para traduzir.", keyProblem: true };
+    const ids = [...new Set((Array.isArray(rawIds) ? rawIds : []).map(String))];
+    const todo = ids.map((id) => store.find(id)).filter((p) => p && p.status === ACTIVE && (force || !p.tr) && String(p.plain || "").trim());
+    const batch = (gptBatch = { cancel: false });
+    let made = 0, failed = 0;
+    send("gpt", { done: 0, total: todo.length });
+    try {
+      let size = ai.BATCH;
+      for (let k = 0; k < todo.length && !batch.cancel;) {
+        const group = todo.slice(k, k + size);
+        const lines = group.map((p) => ai.lineFor(p.content));
+        let got, cost = 0;
+        try {
+          const opts = gptOpts();
+          const count = opts.onUsage;
+          opts.onUsage = (u) => {
+            cost = openai.costOf(u);
+            count(u);
+          };
+          got = await ai.translateLines(key, lines, opts);
+        } catch (e) {
+          // A resposta não coube: menos frases por pedido
+          if (e?.retry && size > 1) {
+            size = Math.max(1, Math.floor(size / 2));
+            continue;
+          }
+          throw e;
+        }
+        let ok = 0;
+        group.forEach((p, i) => {
+          if (got[i]) {
+            store.setExtras(p.id, { tr: got[i] });
+            ok++;
+          } else failed++;
+        });
+        made += ok;
+        // Para estimar quantas frases ainda dá para traduzir com o saldo
+        if (ok) store.countTranslated(ok, cost);
+        k += group.length;
+        send("gpt", { done: k, total: todo.length });
+      }
+      if (made) scheduleSync();
+      return { made, failed, total: todo.length, cancelled: batch.cancel };
+    } catch (e) {
+      if (made) scheduleSync();
+      return { made, failed, total: todo.length, ...gptFail(e) };
+    } finally {
+      gptBatch = null;
+      send("gpt", { done: -1, total: 0 });
+    }
+  });
+  ipcMain.handle("gpt:cancel", () => {
+    if (gptBatch) gptBatch.cancel = true;
+    return true;
+  });
+  ipcMain.handle("gpt:meaning", async (_e, id) => {
+    const key = secure.gptKey();
+    if (!key) return { error: "Coloque a chave da API da OpenAI nas configurações para ver o meaning.", keyProblem: true };
+    const p = store.find(String(id));
+    if (!p) return { error: "Frase não encontrada." };
+    try {
+      const mn = await ai.meaning(key, p.content, gptOpts());
+      const out = phraseOut(store.setExtras(p.id, { mn }));
+      scheduleSync();
+      return { ok: true, phrase: out };
+    } catch (e) {
+      return gptFail(e);
+    }
+  });
+  // Tira a tradução ("tr") ou o meaning ("mn") de uma frase
+  ipcMain.handle("gpt:clear", (_e, id, which) => {
+    if (which !== "tr" && which !== "mn") return null;
+    const out = phraseOut(store.setExtras(String(id), { [which]: null }));
+    scheduleSync();
+    return out;
+  });
+  ipcMain.handle("gpt:balance", (_e, dollars) => {
+    store.setGptBalance(dollars);
+    return settingsOut();
+  });
+  ipcMain.handle("gpt:resetUsage", () => {
+    store.resetGptUsage();
+    return settingsOut();
   });
 
   // ---------- Áudio das frases (ElevenLabs) ----------
 
-  const settingsOut = () => ({ ...store.settings, window: undefined });
   const fail = (e) => ({ error: e?.message || "Não deu para falar com o ElevenLabs agora.", keyProblem: !!e?.keyProblem, folderProblem: !!e?.folderProblem });
 
   ipcMain.handle("tts:setKey", async (_e, rawKey) => {
@@ -658,10 +778,17 @@ app.whenReady().then(async () => {
   // Antes os áudios ficavam aqui, com um código no nome: vão para a pasta escolhida aos poucos
   legacyAudioDir = path.join(dir, "audio");
   audioCache = new tts.AudioCache(audioDir(), legacyAudioDir);
-  // Só nos testes automáticos: um ElevenLabs de mentira, sem internet
+  // Só nos testes automáticos: um ElevenLabs e uma OpenAI de mentira, sem internet
   if (process.env.RF_FAKE_TTS) {
     try {
       ttsFetch = (await import("../test/fake-eleven.mjs")).fakeElevenFetch;
+    } catch {
+      // app empacotado: não tem a pasta de testes
+    }
+  }
+  if (process.env.RF_FAKE_GPT) {
+    try {
+      gptFetch = (await import("../test/fake-openai.mjs")).fakeOpenAiFetch;
     } catch {
       // app empacotado: não tem a pasta de testes
     }

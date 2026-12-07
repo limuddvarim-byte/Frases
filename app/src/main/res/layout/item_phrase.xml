@@ -18,14 +18,43 @@
     android:paddingBottom="10dp"
     android:stateListAnimator="@animator/press_scale_soft">
 
-    <TextView
-        android:id="@+id/phraseText"
+    <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
-        android:lineSpacingMultiplier="1.12"
-        android:textColor="@color/ink"
-        android:textSize="16sp" />
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/phraseText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:lineSpacingMultiplier="1.12"
+            android:textColor="@color/ink"
+            android:textSize="16sp" />
+
+        <!-- Tradução do ChatGPT: cada parte da frase com o português logo embaixo -->
+        <view
+            class="com.rascunhodefrases.app.Gloss$FlowView"
+            android:id="@+id/glossView"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:visibility="gone" />
+
+        <!-- Meaning: explicação em inglês do negrito/sublinhado, em itálico -->
+        <TextView
+            android:id="@+id/meaningText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_meaning"
+            android:lineSpacingMultiplier="1.12"
+            android:paddingStart="10dp"
+            android:textColor="@color/meaning"
+            android:textIsSelectable="false"
+            android:textSize="13.5sp"
+            android:textStyle="italic"
+            android:visibility="gone" />
+    </LinearLayout>
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnDelete"

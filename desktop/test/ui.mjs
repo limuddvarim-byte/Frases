@@ -10,6 +10,7 @@ import path from "node:path";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { FAKE_KEY, NO_VOICES_KEY } from "./fake-eleven.mjs";
+import { FAKE_KEY as GPT_KEY } from "./fake-openai.mjs";
 import { audioFileName, isAudioFile } from "../main/tts.js";
 
 const require = createRequire(import.meta.url);
@@ -26,14 +27,6 @@ const SHOTS = process.env.SHOTS || path.join(ROOT, "test", "shots");
 const SCALE = process.env.SCALE || "1";
 fs.mkdirSync(SHOTS, { recursive: true });
 
-const FAKE_AI = {
-  corrected: "I don't know what you're talking about.",
-  fixes: [
-    { original: "dont", fixed: "don't", kind: "apostrophe" },
-    { original: "your", fixed: "you're", kind: "spelling" },
-  ],
-};
-
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), "rf-ui-"));
 // Pastas dos áudios: a padrão (no lugar da pasta Música) e a "escolhida" na janela de escolher pasta
 const AUDIO_DEFAULT = path.join(userData, "Música", "Rascunho de Frases");
@@ -43,7 +36,7 @@ const app = await pw._electron.launch({
   executablePath: process.env.APP_BIN || electronPath,
   args: [...(process.env.APP_BIN ? [] : [ROOT]), "--no-sandbox", `--force-device-scale-factor=${SCALE}`],
   // RF_TEST_PLATFORM: a tela se comporta como no Windows (mostra "Iniciar com o Windows"); não mexe no sistema
-  env: { ...process.env, RF_USER_DATA: userData, RF_NO_UPDATES: "1", RF_FAKE_AI: JSON.stringify(FAKE_AI), RF_TEST_PLATFORM: "win32", RF_FAKE_TTS: "1", RF_NO_EXTERNAL: "1", RF_AUDIO_DEFAULT: AUDIO_DEFAULT, RF_PICK_FOLDER: AUDIO_PICKED },
+  env: { ...process.env, RF_USER_DATA: userData, RF_NO_UPDATES: "1", RF_FAKE_GPT: "1", RF_TEST_PLATFORM: "win32", RF_FAKE_TTS: "1", RF_NO_EXTERNAL: "1", RF_AUDIO_DEFAULT: AUDIO_DEFAULT, RF_PICK_FOLDER: AUDIO_PICKED },
 });
 const page = await app.firstWindow();
 const errors = [];
@@ -151,7 +144,8 @@ try {
     await page.click(".card .text", { button: "right" });
     await page.waitForSelector(".menu");
     await shot("menu_da_frase");
-    assert.deepEqual(await page.locator(".menu > button").allInnerTexts(), ["Copiar", "Informações", "Frase aprendida", "Apagar…"]);
+    // "really" está em negrito: aparece o Meaning (explicação em inglês pelo ChatGPT)
+    assert.deepEqual(await page.locator(".menu > button").allInnerTexts(), ["Copiar", "Meaning (em inglês)", "Informações", "Frase aprendida", "Apagar…"]);
     // Pedidos para a IA: revisar, e o significado do negrito (a frase tem "really" em negrito)
     assert.deepEqual(await page.locator(".menu .menu-label").allInnerTexts(), ["Revisar gramática e pontuação", "Significado do negrito"]);
     assert.deepEqual(await page.locator(".menu .menu-group").first().locator("button").allInnerTexts(), ["ChatGPT", "Claude", "Gemini"]);
@@ -213,11 +207,19 @@ try {
     await shot("lista_e_contadores");
   });
 
-  await step("revisão com IA (resposta de teste)", async () => {
+  await step("revisão com o ChatGPT (OpenAI de teste)", async () => {
     await page.click('.icon-btn[aria-label^="Configurações"]');
-    await page.click('.s-row:has-text("Chave da API de IA")');
+    await page.click('.s-row:has-text("Chave da API da OpenAI")');
+    // Chave da Anthropic (de versões antigas): não serve mais
     await page.fill('.dialog input[type="password"]', "sk-ant-teste");
     await page.click('.dialog .btn:has-text("Salvar")');
+    await page.waitForSelector('.dialog .s-note.warn:has-text("chave da Anthropic")');
+    await page.fill('.dialog input[type="password"]', "sk-errada");
+    await page.click('.dialog .btn:has-text("Salvar")');
+    await page.waitForSelector('.dialog .s-note.warn:has-text("não aceitou a chave")');
+    await page.fill('.dialog input[type="password"]', ` ${GPT_KEY}\n`);
+    await page.click('.dialog .btn:has-text("Salvar")');
+    await page.waitForSelector(".dialog", { state: "detached" });
     await page.keyboard.press("Escape");
     await page.waitForTimeout(400);
     await page.click(".ai-row .switch");
@@ -367,6 +369,78 @@ try {
     await page.keyboard.press("Escape");
     await page.waitForSelector(".tts-btn", { state: "hidden" });
     await page.evaluate(() => window.rf.setSettings({ ttsEnabled: true }));
+  });
+
+  await step("ChatGPT: traduzir as frases, meaning do negrito e consumo de tokens", async () => {
+    assert.equal(await page.locator(".tr-btn").isVisible(), false, "sem a tradução ligada, nada de botão Traduzir");
+    await page.click('.icon-btn[aria-label^="Configurações"]');
+    const row = page.locator('.s-row:has-text("Traduzir as frases")');
+    await row.scrollIntoViewIfNeeded();
+    await row.locator(".switch").click();
+    await page.waitForSelector('.pill:has-text("Tradução ligada")');
+    assert.equal((await state()).settings.translateEnabled, true);
+    await page.locator('.s-section h3:text-is("ChatGPT (API da OpenAI)")').scrollIntoViewIfNeeded();
+    await shot("configuracoes_chatgpt");
+    await page.keyboard.press("Escape");
+    // O botão Traduzir fica entre a contagem de frases e o alto-falante
+    await page.waitForSelector(".tr-btn:not([hidden])");
+    const order = await page.evaluate(() => [...document.querySelector(".list-head").children].filter((e) => !e.hidden).map((e) => e.className.split(" ").find((c) => ["list-count", "tr-btn", "tts-btn"].includes(c))).filter(Boolean));
+    assert.deepEqual(order, ["list-count", "tr-btn", "tts-btn"]);
+    await page.click(".tr-btn");
+    await page.waitForSelector('.pill:has-text("4 frases traduzidas")', { timeout: 8000 });
+    await page.waitForSelector(".tr-btn.done");
+    const card = page.locator('.card:has-text("talking about")');
+    assert.deepEqual(await card.locator(".gp").allInnerTexts(), ["Eu não sei", "do que você está falando."]);
+    assert.equal(await card.locator(".gx .gp").innerText(), "do que você está falando.", "a expressão fica destacada");
+    // A tradução de cada parte fica logo abaixo do inglês, alinhada à esquerda com ele
+    const [en, pt] = await Promise.all([card.locator(".g").nth(1).locator(".ge").boundingBox(), card.locator(".g").nth(1).locator(".gp").boundingBox()]);
+    assert.ok(Math.abs(en.x - pt.x) < 1 && pt.y > en.y, "português embaixo do inglês");
+    // Uma frase nova com uma expressão em negrito
+    await page.click(".textbox");
+    await page.keyboard.type("I gotta take off now, see ya!");
+    await selectInEditor("take off");
+    await page.keyboard.press("Control+b");
+    await page.keyboard.press("Control+Enter");
+    await page.waitForFunction(() => document.querySelectorAll(".card:not(.exiting)").length === 5, null, { timeout: 8000 });
+    await page.waitForSelector(".tr-btn:not(.done)");
+    await page.click(".tr-btn");
+    await page.waitForSelector('.pill:has-text("Frase traduzida")', { timeout: 8000 });
+    const fresh = page.locator('.card:has-text("take off")');
+    assert.equal(await fresh.locator(".gx .gp").first().innerText(), "ir embora");
+    // Botão direito → Meaning: explicação em inglês, em itálico, embaixo da frase
+    await fresh.locator(".text").click({ button: "right" });
+    const items = await page.locator(".menu > button").allInnerTexts();
+    assert.ok(items.includes("Traduzir de novo") && items.includes("Tirar a tradução") && items.includes("Meaning (em inglês)"));
+    await page.click('.menu button:has-text("Meaning (em inglês)")');
+    await fresh.locator(".meaning:not([hidden])").waitFor();
+    assert.match(await fresh.locator(".meaning").innerText(), /^take off: To leave a place, often quickly\..*Example: “It's late, so I'm going to take off\.”/s);
+    assert.equal(await fresh.locator(".meaning").evaluate((e) => getComputedStyle(e).fontStyle), "italic");
+    await fresh.scrollIntoViewIfNeeded();
+    await shot("traducao_e_meaning");
+    // Consumo: tokens usados e quanto ainda dá para usar com o saldo informado
+    await page.click('.icon-btn[aria-label^="Configurações"]');
+    const used = page.locator('.s-row:has(b:text-is("Tokens usados"))');
+    await used.scrollIntoViewIfNeeded();
+    assert.match(await used.innerText(), /de entrada · .* de saída\) · US\$ 0,0\d+ gastos · 5 frases traduzidas/);
+    await page.fill('input[aria-label="Saldo da conta em dólares"]', "5");
+    await page.click('.s-section:has-text("Consumo do ChatGPT") .btn:has-text("Salvar")');
+    await page.waitForSelector('.pill:has-text("Saldo de US$ 5,00 salvo")');
+    assert.match(await text('.s-row:has(b:text-is("Dá para usar"))'), /US\$ 5,00 de US\$ 5,00 · ≈ .* tokens · ≈ .* frases traduzidas/);
+    await shot("consumo_chatgpt");
+    await page.keyboard.press("Escape");
+    const st = await state();
+    assert.ok(st.settings.gptUsage.calls >= 4, "revisões, traduções e meaning contados");
+    assert.equal(st.phrases.find((p) => p.plain.startsWith("I gotta")).mn[0].w, "take off");
+    // Tirar o meaning
+    await fresh.locator(".text").click({ button: "right" });
+    await page.click('.menu button:has-text("Tirar o meaning")');
+    await fresh.locator(".meaning").waitFor({ state: "hidden" });
+    // Tradução desligada: some o botão e a tradução embaixo das frases
+    await page.evaluate(() => window.rf.setSettings({ translateEnabled: false }));
+    await page.click('.icon-btn[aria-label^="Configurações"]');
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".tr-btn", { state: "hidden" });
+    assert.equal(await page.locator(".card .g").count(), 0);
   });
 
   await step("ler texto de uma imagem (OCR, sem internet)", async () => {

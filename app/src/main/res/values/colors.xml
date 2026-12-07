@@ -26,6 +26,10 @@
     <color name="orange_border">#F3C9B3</color>
     <color name="orange_bg">#FFF6F1</color>
     <color name="orange_mark">#FFE8DC</color>
+    <!-- Tradução do ChatGPT (azul-turquesa) e o meaning (cinza, em itálico) -->
+    <color name="translation">#0E7490</color>
+    <color name="translation_tint">#E3F4F8</color>
+    <color name="meaning">#6B7280</color>
     <color name="purple">#7C3AED</color>
     <color name="pink">#BE185D</color>
     <color name="brown">#8A5A2B</color>

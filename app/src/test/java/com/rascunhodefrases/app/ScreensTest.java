@@ -1226,6 +1226,138 @@ public class ScreensTest {
     }
 
     @Test
+    public void chatGptKeyTranslateMeaningAndUsage() {
+        AiAudioTest.useTestKey();
+        FakeOpenAi fake = new FakeOpenAi();
+        OpenAi.Http real = OpenAi.http;
+        OpenAi.http = fake;
+        Prefs prefs = Prefs.get(ctx);
+        prefs.setGptKey(null);
+        prefs.setGptBalance(0);
+        prefs.resetGptUsage(0);
+        long[] made = {-1};
+        try {
+            try (ActivityScenario<SettingsActivity> sc = ActivityScenario.launch(SettingsActivity.class)) {
+                sc.onActivity(a -> {
+                    com.google.android.material.materialswitch.MaterialSwitch sw = a.findViewById(R.id.switchTranslate);
+                    assertTrue(!sw.isChecked());
+                    assertEquals("Nenhum ainda", ((TextView) a.findViewById(R.id.gptUsedSub)).getText().toString());
+                    // Ligar a tradução sem chave pede a chave; desistir deixa desligada
+                    a.findViewById(R.id.rowTranslate).performClick();
+                    idle();
+                    AlertDialog d = (AlertDialog) ShadowDialog.getLatestDialog();
+                    d.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
+                    idle();
+                    assertTrue(!sw.isChecked());
+                    assertTrue(!prefs.translateOn());
+
+                    a.findViewById(R.id.rowTranslate).performClick();
+                    idle();
+                    AlertDialog keyDialog = (AlertDialog) ShadowDialog.getLatestDialog();
+                    com.google.android.material.textfield.TextInputLayout layout = keyDialog.findViewById(R.id.apiKeyLayout);
+                    TextView input = keyDialog.findViewById(R.id.apiKeyInput);
+                    // Chave da Anthropic (das versões antigas): não serve
+                    input.setText("sk-ant-api03-abcdefghijklmnopqrstuvwxyz");
+                    keyDialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+                    idle();
+                    assertTrue(layout.getError().toString().contains("Anthropic"));
+                    // Chave errada: a OpenAI recusa (conferida sem gastar tokens)
+                    input.setText("sk-proj-chave-errada-1234567890");
+                    keyDialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+                    AiAudioTest.waitFor(() -> layout.getError() != null);
+                    assertTrue(layout.getError().toString().contains("não aceitou a chave"));
+                    assertTrue(!prefs.hasGptKey());
+                    input.setText(" \u200B" + FakeOpenAi.KEY + "\n");
+                    keyDialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+                    AiAudioTest.waitFor(() -> !keyDialog.isShowing());
+                    idle();
+                    assertEquals(FakeOpenAi.KEY, prefs.gptKey());
+                    assertTrue(prefs.translateOn());
+                    assertTrue(sw.isChecked());
+                    assertEquals("Configurada", ((TextView) a.findViewById(R.id.apiKeyValue)).getText().toString());
+                    assertEquals(0, fake.count("/v1/responses"));
+                });
+            }
+
+            long now = System.currentTimeMillis();
+            android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder("I gotta take off now, see ya!");
+            sb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 8, 16, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            long id = PhraseDb.get(ctx).insert(SpanCodec.encode(sb), sb.toString(), now + 60_000);
+            made[0] = id;
+            try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+                sc.onActivity(a -> {
+                    idle();
+                    View btn = a.findViewById(R.id.btnTranslate);
+                    assertEquals(View.VISIBLE, btn.getVisibility());
+                    btn.performClick();
+                    AiAudioTest.waitFor(() -> !GptJobs.get(a).translating());
+                    idle();
+                    for (Phrase p : PhraseDb.get(a).active()) assertNotNull("todas as frases ganham tradução", p.tr);
+                    Phrase mine = PhraseDb.get(a).find(id);
+                    assertEquals("ir embora", Gpt.chunksFrom(mine.tr).get(1).p);
+                    RecyclerView list = a.findViewById(R.id.list);
+                    View card = cardAt(list, 1);
+                    assertEquals(View.VISIBLE, card.findViewById(R.id.glossView).getVisibility());
+
+                    // Meaning do negrito: em itálico, embaixo da frase
+                    card.performLongClick();
+                    idle();
+                    android.app.Dialog menu = ShadowDialog.getLatestDialog();
+                    TextView mm = menu.findViewById(R.id.menuMeaning);
+                    assertEquals(View.VISIBLE, mm.getVisibility());
+                    mm.performClick();
+                    idle();
+                    AiAudioTest.waitFor(() -> PhraseDb.get(a).find(id).mn != null && GptJobs.get(a).meaningFor() < 0);
+                    idle();
+                    assertEquals("take off", Gpt.meaningFrom(PhraseDb.get(a).find(id).mn).get(0).w);
+                    TextView meaning = cardAt(list, 1).findViewById(R.id.meaningText);
+                    assertEquals(View.VISIBLE, meaning.getVisibility());
+                    assertTrue(meaning.getText().toString().startsWith("take off: To leave a place"));
+                    // Itálico na explicação inteira
+                    Spanned mt = (Spanned) meaning.getText();
+                    boolean italic = false;
+                    for (StyleSpan st : mt.getSpans(0, mt.length(), StyleSpan.class)) {
+                        italic |= st.getStyle() == Typeface.ITALIC && mt.getSpanStart(st) == 0 && mt.getSpanEnd(st) == mt.length();
+                    }
+                    assertTrue(italic);
+                });
+            }
+
+            try (ActivityScenario<SettingsActivity> sc = ActivityScenario.launch(SettingsActivity.class)) {
+                sc.onActivity(a -> {
+                    TextView used = a.findViewById(R.id.gptUsedSub);
+                    assertTrue(used.getText().toString(), used.getText().toString().contains("de entrada"));
+                    assertTrue(used.getText().toString().contains("frases traduzidas") || used.getText().toString().contains("frase traduzida"));
+                    // Saldo informado: mostra quanto ainda dá para usar
+                    a.findViewById(R.id.rowGptBalance).performClick();
+                    idle();
+                    AlertDialog bd = (AlertDialog) ShadowDialog.getLatestDialog();
+                    ((TextView) bd.findViewById(R.id.balanceInput)).setText("5,50");
+                    bd.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+                    idle();
+                    assertEquals(5.5, prefs.gptBalance(), 1e-9);
+                    assertEquals("US$ 5,50", ((TextView) a.findViewById(R.id.gptBalanceValue)).getText().toString());
+                    assertTrue(((TextView) a.findViewById(R.id.gptLeftSub)).getText().toString().startsWith("US$ 5,50 de US$ 5,50 · ≈ "));
+                    // Zerar a contagem de tokens
+                    a.findViewById(R.id.btnResetGpt).performClick();
+                    idle();
+                    ((AlertDialog) ShadowDialog.getLatestDialog()).getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+                    idle();
+                    assertEquals("Nenhum ainda", used.getText().toString());
+                    assertEquals(5.5, prefs.gptBalance(), 1e-9);
+                });
+            }
+        } finally {
+            OpenAi.http = real;
+            prefs.setGptKey(null);
+            prefs.setGptBalance(0);
+            prefs.resetGptUsage(0);
+            // A frase do teste não conta nos outros testes
+            if (made[0] > 0) PhraseDb.get(ctx).setStatus(made[0], Phrase.DELETED, System.currentTimeMillis());
+        }
+    }
+
+    @Test
     public void otherScreensOpen() {
         try (ActivityScenario<SettingsActivity> sc = ActivityScenario.launch(SettingsActivity.class)) {
             sc.onActivity(a -> {

@@ -538,7 +538,7 @@
 
         <TextView
             style="@style/Rascunho.SettingsSection"
-            android:text="Correção com IA" />
+            android:text="ChatGPT (API da OpenAI)" />
 
         <LinearLayout
             style="@style/Rascunho.SettingsCard">
@@ -578,6 +578,40 @@
             <View style="@style/Rascunho.SettingsDivider" />
 
             <LinearLayout
+                android:id="@+id/rowTranslate"
+                style="@style/Rascunho.SettingsRow">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Text.RowTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Traduzir as frases" />
+
+                    <TextView
+                        style="@style/Text.RowSub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Botão Traduzir ao lado da contagem: a tradução fica embaixo de cada parte da frase" />
+                </LinearLayout>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchTranslate"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:contentDescription="Traduzir as frases" />
+            </LinearLayout>
+
+            <View style="@style/Rascunho.SettingsDivider" />
+
+            <LinearLayout
                 android:id="@+id/rowApiKey"
                 style="@style/Rascunho.SettingsRow">
 
@@ -586,7 +620,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Chave da API de IA" />
+                    android:text="Chave da API da OpenAI" />
 
                 <TextView
                     android:id="@+id/apiKeyValue"
@@ -605,6 +639,140 @@
                     android:src="@drawable/ic_chevron_right"
                     app:tint="@color/faint" />
             </LinearLayout>
+
+            <TextView
+                android:id="@+id/gptNote"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:lineSpacingMultiplier="1.15"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="14dp"
+                android:text="Sempre o modelo gpt-6-luna, com respostas curtas para gastar poucos tokens. Meaning: segure uma frase com uma palavra em negrito ou sublinhado e escolha Meaning: a explicação em inglês fica embaixo da frase, em itálico."
+                android:textColor="@color/muted"
+                android:textSize="12sp" />
+
+        </LinearLayout>
+
+        <TextView
+            style="@style/Rascunho.SettingsSection"
+            android:text="Consumo do ChatGPT" />
+
+        <LinearLayout
+            android:id="@+id/usageCard"
+            style="@style/Rascunho.SettingsCard">
+
+            <LinearLayout
+                android:id="@+id/rowGptUsed"
+                style="@style/Rascunho.SettingsRow"
+                android:clickable="false"
+                android:focusable="false">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Text.RowTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Tokens usados" />
+
+                    <TextView
+                        android:id="@+id/gptUsedSub"
+                        style="@style/Text.RowSub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Nenhum ainda" />
+                </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnResetGpt"
+                    style="@style/Widget.Rascunho.Button.Pill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:contentDescription="Zerar a contagem de tokens"
+                    android:stateListAnimator="@animator/press_scale"
+                    android:text="Zerar"
+                    app:icon="@drawable/ic_counter_reset"
+                    app:iconPadding="6dp"
+                    app:iconSize="16dp"
+                    app:iconTint="@color/ink" />
+            </LinearLayout>
+
+            <View style="@style/Rascunho.SettingsDivider" />
+
+            <LinearLayout
+                android:id="@+id/rowGptBalance"
+                style="@style/Rascunho.SettingsRow">
+
+                <TextView
+                    style="@style/Text.RowTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Saldo da conta da OpenAI" />
+
+                <TextView
+                    android:id="@+id/gptBalanceValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="Não informado"
+                    android:textColor="@color/muted"
+                    android:textSize="14sp" />
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginStart="4dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_chevron_right"
+                    app:tint="@color/faint" />
+            </LinearLayout>
+
+            <View style="@style/Rascunho.SettingsDivider" />
+
+            <LinearLayout
+                android:id="@+id/rowGptLeft"
+                style="@style/Rascunho.SettingsRow">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Text.RowTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Dá para usar" />
+
+                    <TextView
+                        android:id="@+id/gptLeftSub"
+                        style="@style/Text.RowSub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Informe o saldo da sua conta da OpenAI para ver quanto ainda dá para usar" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/gptUsageNote"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:lineSpacingMultiplier="1.15"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="14dp"
+                android:textColor="@color/muted"
+                android:textSize="12sp" />
 
         </LinearLayout>
 
