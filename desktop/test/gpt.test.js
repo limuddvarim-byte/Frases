@@ -119,6 +119,15 @@ test("tradução natural: os pedaços juntos têm de formar a tradução inteira
   // As instruções pedem a frase inteira primeiro e mostram exemplos
   assert.match(ai.TRANSLATE_PROMPT, /first write in "t" the translation of the whole line/);
   assert.match(ai.TRANSLATE_PROMPT, /Never translate word by word/);
+  // Cada pedaço traduz só as suas palavras ("before" = "antes" no pedaço "before.", não "literalmente")
+  assert.match(ai.TRANSLATE_PROMPT, /Each "p" translates only the words of its own chunk/);
+  assert.match(ai.TRANSLATE_PROMPT, /"They had literally" = "Eles literalmente tinham"/);
+  const surra = [
+    { e: "They had literally", p: "Eles literalmente tinham", x: 0 },
+    { e: "beat the pants off me", p: "me dado uma surra daquelas", x: 1 },
+    { e: "before.", p: "antes.", x: 0 },
+  ];
+  assert.deepEqual(ai.chunksForLine("They had literally beat the pants off me before.", "Eles literalmente tinham me dado uma surra daquelas antes.", surra), surra);
   assert.deepEqual(ai.TRANSLATE_SCHEMA.properties.l.items.required, ["i", "t", "c"]);
   assert.equal(ai.cleanChunks("x"), null);
   assert.equal(ai.cleanMeaning([{ w: "", d: "x" }]), null);
@@ -278,4 +287,4 @@ test("chave da OpenAI separada; a chave antiga da Anthropic sai ao salvar", () =
 });
 
 /** Resumo das instruções (o mesmo no teste do Android). */
-const GPT_PROMPTS_HASH = "c0d5ece4b7e40e41";
+const GPT_PROMPTS_HASH = "d2a0529d2177f300";
