@@ -486,4 +486,57 @@ public class GptTest {
         assertTrue(prefs.gptUsage().calls >= 4);
         assertEquals(5, prefs.gptUsage().phrases);
     }
+
+    @Test
+    public void translateJobNeverResendsAPhraseAlreadyTranslatedInTheDatabase() throws Exception {
+        PhraseDb db = PhraseDb.get(ctx);
+        prefs.setGptKey(FakeOpenAi.KEY);
+        String tag = UUID.randomUUID().toString().substring(0, 6);
+        List<Phrase> stale = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            String t = "Stale phrase " + i + " " + tag;
+            long id = db.insert(rich(t), t, 2000 + i);
+            made.add(id);
+            stale.add(db.find(id));
+        }
+        // Traduzida enquanto a tela estava parada: a lista na tela ainda mostra sem tradução
+        String old = "[{\"e\":\"Stale phrase 0 " + tag + "\",\"p\":\"Frase velha\",\"x\":0}]";
+        db.setExtra(stale.get(0).id, "tr", old, System.currentTimeMillis());
+        assertNull(stale.get(0).tr);
+        fake.calls.clear();
+        GptJobs jobs = GptJobs.get(ctx);
+        int[] result = {-1, -1, -1};
+        jobs.setListener(new GptJobs.Listener() {
+            @Override
+            public void onTranslateProgress(int done, int total) {
+            }
+
+            @Override
+            public void onTranslateFinished(int made, int failed, int total, boolean cancelled, String error, boolean keyProblem) {
+                result[0] = made;
+                result[1] = failed;
+                result[2] = total;
+            }
+
+            @Override
+            public void onMeaningFinished(long id, String error, boolean keyProblem) {
+            }
+        });
+        assertTrue(jobs.translate(stale, false));
+        AiAudioTest.waitFor(() -> result[0] >= 0);
+        jobs.setListener(null);
+        assertEquals(2, result[0]);
+        assertEquals(2, result[2]);
+        int sent = 0;
+        for (FakeOpenAi.Call c : fake.calls) {
+            if (!c.path.equals("/v1/responses")) continue;
+            sent++;
+            String body = c.body.toString();
+            assertFalse(body.contains("Stale phrase 0 " + tag));
+            assertTrue(body.contains("Stale phrase 1 " + tag));
+        }
+        assertEquals(1, sent);
+        // A tradução que já existia ficou como estava
+        assertEquals(old, db.find(stale.get(0).id).tr);
+    }
 }

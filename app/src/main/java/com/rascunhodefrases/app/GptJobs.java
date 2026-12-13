@@ -79,8 +79,11 @@ public final class GptJobs {
     public boolean translate(List<Phrase> phrases, boolean force) {
         if (running) return false;
         List<Phrase> todo = new ArrayList<>();
-        for (Phrase p : phrases) {
-            if (p.status != Phrase.ACTIVE || (!force && p.tr != null)) continue;
+        PhraseDb store = PhraseDb.get(app);
+        for (Phrase shown : phrases) {
+            // Do banco, não da tela: a lista na tela pode estar desatualizada
+            Phrase p = store.find(shown.id);
+            if (p == null || p.status != Phrase.ACTIVE || (!force && p.tr != null)) continue;
             if (AiPrompts.oneLine(p.plain != null ? p.plain : SpanCodec.plain(p.content)).isEmpty()) continue;
             todo.add(p);
         }
@@ -97,7 +100,19 @@ public final class GptJobs {
             Prefs prefs = Prefs.get(app);
             int size = Gpt.BATCH;
             for (int k = 0; k < todo.size() && !cancel; ) {
-                List<Phrase> group = todo.subList(k, Math.min(todo.size(), k + size));
+                int span = Math.min(size, todo.size() - k);
+                // Lê de novo antes de mandar: a frase pode ter sido traduzida (ou apagada) no meio do
+                // caminho, por exemplo pela sincronização. Assim nada já traduzido vai de novo ao ChatGPT.
+                List<Phrase> group = new ArrayList<>();
+                for (Phrase p : todo.subList(k, k + span)) {
+                    Phrase now = db.find(p.id);
+                    if (now != null && now.status == Phrase.ACTIVE && (force || now.tr == null)) group.add(now);
+                }
+                if (group.isEmpty()) {
+                    k += span;
+                    done = k;
+                    continue;
+                }
                 List<String> lines = new ArrayList<>();
                 for (Phrase p : group) lines.add(Gpt.lineFor(p.content));
                 double[] cost = {0};
@@ -128,7 +143,7 @@ public final class GptJobs {
                 made += ok;
                 // Para estimar quantas frases ainda dá para traduzir com o saldo
                 if (ok > 0) prefs.countTranslated(ok, cost[0]);
-                k += group.size();
+                k += span;
                 done = k;
                 main.post(() -> {
                     if (listener != null) listener.onTranslateProgress(done, total);

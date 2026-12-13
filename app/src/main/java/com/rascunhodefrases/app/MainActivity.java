@@ -273,6 +273,9 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         bindTts();
         gpt.setListener(this);
         adapter.setShowTranslation(prefs.translateOn());
+        // A tradução (ou o meaning) pode ter terminado com o app fechado: a lista vem do banco de novo,
+        // senão as frases traduzidas apareceriam sem tradução e iriam de novo para o ChatGPT
+        adapter.replaceAll(db.active());
         bindTranslate();
     }
 

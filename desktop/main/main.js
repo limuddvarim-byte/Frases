@@ -459,7 +459,18 @@ function handlers() {
     try {
       let size = ai.BATCH;
       for (let k = 0; k < todo.length && !batch.cancel;) {
-        const group = todo.slice(k, k + size);
+        const span = Math.min(size, todo.length - k);
+        // Lê de novo antes de mandar: a frase pode ter sido traduzida (ou apagada) no meio do caminho,
+        // por exemplo pela sincronização com o celular. Assim nada já traduzido vai de novo ao ChatGPT.
+        const group = todo
+          .slice(k, k + span)
+          .map((p) => store.find(p.id))
+          .filter((p) => p && p.status === ACTIVE && (force || !p.tr));
+        if (!group.length) {
+          k += span;
+          send("gpt", { done: k, total: todo.length });
+          continue;
+        }
         const lines = group.map((p) => ai.lineFor(p.content));
         let got, cost = 0;
         try {
@@ -488,7 +499,7 @@ function handlers() {
         made += ok;
         // Para estimar quantas frases ainda dá para traduzir com o saldo
         if (ok) store.countTranslated(ok, cost);
-        k += group.length;
+        k += span;
         send("gpt", { done: k, total: todo.length });
       }
       if (made) scheduleSync();
