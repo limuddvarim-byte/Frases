@@ -1,4 +1,4 @@
-// Tradução embaixo de cada parte da frase (em azul-turquesa, com as expressões em laranja), o
+// Tradução embaixo de cada parte da frase (no azul do app, com as expressões em laranja), o
 // meaning em itálico e as contas do consumo do ChatGPT. As mesmas regras do app Android (Gloss.java).
 import { RichText, escapeHtml } from "./richtext.mjs";
 

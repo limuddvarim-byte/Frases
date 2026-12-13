@@ -18,7 +18,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Tradução embaixo de cada parte da frase (em azul-turquesa, com as expressões em laranja), o meaning
+ * Tradução embaixo de cada parte da frase (no azul do app, com as expressões em laranja), o meaning
  * em itálico e as contas do consumo do ChatGPT. As mesmas regras do app de computador
  * (desktop/renderer/lib/gloss.mjs).
  */
@@ -168,7 +168,7 @@ public final class Gloss {
         return sb;
     }
 
-    /** A frase (com a formatação) e, na linha de baixo, a tradução inteira em azul-turquesa. */
+    /** A frase (com a formatação) e, na linha de baixo, a tradução inteira no azul do app. */
     public static CharSequence withFullTranslation(Context c, CharSequence rich, List<Gpt.Chunk> chunks) {
         String all = fullTranslation(chunks);
         if (all.isEmpty()) return rich;
@@ -201,7 +201,7 @@ public final class Gloss {
         public void show(CharSequence rich, List<Part> parts) {
             removeAllViews();
             Context c = getContext();
-            int teal = Ui.color(c, R.color.translation), orange = Ui.color(c, R.color.orange), ink = Ui.color(c, R.color.ink);
+            int blue = Ui.color(c, R.color.translation), orange = Ui.color(c, R.color.orange), ink = Ui.color(c, R.color.ink);
             for (Part s : parts) {
                 int a = s.start, b = s.end;
                 while (a < b && AiPrompts.isSpace(rich.charAt(a))) a++;
@@ -216,7 +216,8 @@ public final class Gloss {
                 en.setLineSpacing(0, 1.05f);
                 TextView pt = new TextView(c);
                 pt.setText(s.p.trim().isEmpty() ? " " : s.p.trim());
-                pt.setTextColor(s.x ? orange : teal);
+                // Phrasal verbs, idioms e outras expressões em laranja; o resto no azul do app
+                pt.setTextColor(s.x ? orange : blue);
                 pt.setTextSize(13);
                 pt.setTypeface(androidx.core.content.res.ResourcesCompat.getFont(c, s.x ? R.font.inter_bold : R.font.inter_medium));
                 pt.setPadding(0, Ui.dp(c, 1), 0, 0);

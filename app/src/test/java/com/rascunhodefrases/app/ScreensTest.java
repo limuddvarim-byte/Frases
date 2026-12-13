@@ -1314,6 +1314,21 @@ public class ScreensTest {
                     RecyclerView list = a.findViewById(R.id.list);
                     View card = cardAt(list, 1);
                     assertEquals(View.VISIBLE, card.findViewById(R.id.glossView).getVisibility());
+                    // Cores: a expressão ("take off" = "ir embora") em laranja, o resto no azul do app
+                    android.view.ViewGroup flow = card.findViewById(R.id.glossView);
+                    int orange = Ui.color(a, R.color.orange), blue = Ui.color(a, R.color.blue), seen = 0;
+                    for (int g = 0; g < flow.getChildCount(); g++) {
+                        TextView pt = (TextView) ((android.view.ViewGroup) flow.getChildAt(g)).getChildAt(1);
+                        String w = pt.getText().toString();
+                        if (w.equals("ir embora")) {
+                            assertEquals("expressão em laranja", orange, pt.getCurrentTextColor());
+                            seen++;
+                        } else if (w.equals("Eu tenho que") || w.equals("agora,")) {
+                            assertEquals("o resto no azul do app", blue, pt.getCurrentTextColor());
+                            seen++;
+                        }
+                    }
+                    assertEquals(3, seen);
 
                     // Meaning do negrito: em itálico, embaixo da frase
                     card.performLongClick();

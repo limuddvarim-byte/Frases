@@ -26,8 +26,9 @@
   --orange-dark: #9a3412;
   --orange-tint: #fff1e8;
   --orange-mark: #ffe8dc;
-  --tr: #0e7490;
-  --tr-tint: #e3f4f8;
+  /* Tradução linha a linha: o azul do app (as expressões ficam em laranja) */
+  --tr: var(--blue);
+  --tr-tint: var(--blue-tint);
   --purple: #7c3aed;
   --pink: #be185d;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);

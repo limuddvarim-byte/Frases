@@ -401,6 +401,10 @@ try {
     const card = page.locator('.card:has-text("talking about")');
     assert.deepEqual(await card.locator(".gp").allInnerTexts(), ["Eu não sei", "do que você está falando."]);
     assert.equal(await card.locator(".gx .gp").innerText(), "do que você está falando.", "a expressão fica destacada");
+    // Cores: a expressão em laranja, o resto no azul do app
+    const colorOf = (loc) => loc.evaluate((el) => getComputedStyle(el).color);
+    assert.equal(await colorOf(card.locator(".gx .gp")), "rgb(194, 65, 12)", "expressão em laranja");
+    assert.equal(await colorOf(card.locator(".g:not(.gx) .gp").first()), "rgb(37, 87, 214)", "o resto no azul do app");
     // A tradução de cada parte fica logo abaixo do inglês, alinhada à esquerda com ele
     const [en, pt] = await Promise.all([card.locator(".g").nth(1).locator(".ge").boundingBox(), card.locator(".g").nth(1).locator(".gp").boundingBox()]);
     assert.ok(Math.abs(en.x - pt.x) < 1 && pt.y > en.y, "português embaixo do inglês");
