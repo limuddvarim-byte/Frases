@@ -53,6 +53,34 @@ function respond(body) {
       return { i: Number(m[1]), t: c.map((k) => k.p).join(" "), c };
     });
     out = { l };
+  } else if (name === "gloss_notes") {
+    // Identificador de expressões: explica as partes que são expressões, no idioma pedido
+    const pt = /deeper explanation in Brazilian Portuguese/.test(String(body.instructions || ""));
+    const l = input.split("\n").map((line) => /^(\d+)\. (.*)$/.exec(line)).filter(Boolean).map((m) => {
+      const c = gloss(m[2]);
+      const n = c.filter((k) => k.x).map((k) => {
+        const w = k.e.replace(/[.,!?]+$/, "");
+        if (w.toLowerCase() === "take off") {
+          return { w, d: pt ? "Ir embora de um lugar, geralmente rápido. É informal e muito comum na fala." : "To leave a place, often quickly. It is informal and very common in speech." };
+        }
+        return { w, d: pt ? `Explicação em português de "${w}".` : `"${w}" explained in simple English.` };
+      });
+      return { i: Number(m[1]), t: c.map((k) => k.p).join(" "), c, n };
+    });
+    out = { l };
+  } else if (name === "context") {
+    // Entender significado: a parte entre [[ e ]], no idioma pedido
+    const pt = /Explain in Brazilian Portuguese/.test(String(body.instructions || ""));
+    const sel = /\[\[(.+?)\]\]/.exec(input)?.[1] || "";
+    out = sel.toLowerCase() === "take off"
+      ? {
+          s: sel,
+          d: pt
+            ? "“Take off” é um phrasal verb: aqui quer dizer ir embora. Quando vir “take off” falando de uma pessoa, pense em sair de um lugar."
+            : "“Take off” is a phrasal verb: here it means to leave. When you see “take off” about a person, think of leaving a place.",
+          ex: "We took off right after lunch.",
+        }
+      : { s: sel, d: pt ? `Explicação em português de “${sel}” nesta frase.` : `“${sel}” explained in simple English.`, ex: `An example with “${sel}”.` };
   } else if (name === "meaning") {
     const parts = [...(/Explain: (.*)$/m.exec(input)?.[1] || "").matchAll(/\*\*(.+?)\*\*/g)].map((m) => m[1]);
     out = {

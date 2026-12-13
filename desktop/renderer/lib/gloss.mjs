@@ -74,7 +74,7 @@ export function glossHtml(content, chunks) {
   const parts = alignChunks(rt.text, chunks);
   if (!parts) {
     const all = fullTranslation(chunks);
-    return `<span class="gl-text">${rt.toHTML()}</span>${all ? `<span class="gl-full">${escapeHtml(all)}</span>` : ""}`;
+    return `<span class="gl-text" data-s="0">${rt.toHTML()}</span>${all ? `<span class="gl-full">${escapeHtml(all)}</span>` : ""}`;
   }
   let html = "";
   for (const s of parts) {
@@ -85,9 +85,15 @@ export function glossHtml(content, chunks) {
     if (a === b) continue;
     const en = rt.slice(a, b).toHTML();
     const pt = escapeHtml(s.p.trim());
-    html += `<span class="g${s.x ? " gx" : ""}"><span class="ge">${en}</span><span class="gp">${pt || "&nbsp;"}</span></span>`;
+    // data-s: onde o inglês desta parte começa na frase (para o Selecionador de contexto)
+    html += `<span class="g${s.x ? " gx" : ""}"><span class="ge" data-s="${a}">${en}</span><span class="gp">${pt || "&nbsp;"}</span></span>`;
   }
   return html;
+}
+
+/** HTML das explicações do Identificador de expressões (cinza-claro e itálico, embaixo da tradução). */
+export function notesHtml(nt) {
+  return (nt || []).map((n) => `<div class="nt-item"><b class="nt-w">${escapeHtml(n.w)}</b>: ${escapeHtml(n.d)}</div>`).join("");
 }
 
 /** HTML do meaning: a expressão e a explicação em inglês, em itálico. */

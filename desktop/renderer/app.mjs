@@ -9,7 +9,7 @@ import { counters, allTime, activeList, todayLabel, weekdayOf, LEARNED, DELETED 
 import { join } from "./lib/textjoin.mjs";
 import { icon } from "./lib/icons.mjs";
 import { reviewPrompt, meaningPrompt, boldParts, highlightParts, AI_TARGETS } from "./lib/prompts.mjs";
-import { glossHtml, meaningHtml, usageSummary, fmtCount, fmtUsd } from "./lib/gloss.mjs";
+import { glossHtml, meaningHtml, notesHtml, usageSummary, fmtCount, fmtUsd } from "./lib/gloss.mjs";
 import { Editor } from "./editor.mjs";
 
 const rf = window.rf;
@@ -479,6 +479,7 @@ function buildMain() {
   ui.ttsBtn = h("button", { class: "icon-btn tts-btn", type: "button", hidden: true, onclick: () => onTtsAll() }, ic("speaker", 20));
   ui.ttsProg = h("span", { class: "tts-prog", hidden: true });
   ui.list = h("div", { class: "list", role: "list" });
+  watchSelection();
   ui.empty = h("div", { class: "empty" });
   const right = h(
     "section",
@@ -848,6 +849,7 @@ function visibleList() {
 }
 
 function renderList(animate) {
+  applyCtxClass();
   const { list, total } = visibleList();
   const doAnim = animate && anim();
   const keep = new Set(list.map((p) => p.id));
@@ -894,12 +896,19 @@ function renderList(animate) {
 /** O texto da frase (com a tradução embaixo de cada parte, se houver) e o meaning em itálico. */
 function fillCard(card, p) {
   const tr = trOn() && p.tr ? p.tr : null;
-  const key = JSON.stringify([p.content, tr, p.mn || null]);
+  // Identificador de expressões: as explicações ficam embaixo da tradução
+  const nt = tr && exprOn() && Array.isArray(p.nt) && p.nt.length ? p.nt : null;
+  const key = JSON.stringify([p.content, tr, p.mn || null, nt]);
   if (card._key === key) return;
   card._key = key;
   const text = card.querySelector(".text");
   text.classList.toggle("gloss", !!tr);
+  text.dataset.s = "0";
   text.innerHTML = tr ? glossHtml(p.content, tr) : richHtml(p.content);
+  const notes = card.querySelector(".notes");
+  notes.hidden = !nt;
+  notes.lang = S.settings.exprLang === "en" ? "en" : "pt-BR";
+  notes.innerHTML = nt ? notesHtml(nt) : "";
   const mn = card.querySelector(".meaning");
   mn.hidden = !p.mn;
   mn.innerHTML = p.mn ? meaningHtml(p.mn) : "";
@@ -907,12 +916,13 @@ function fillCard(card, p) {
 
 function makeCard(p) {
   const text = h("div", { class: "text" });
+  const notes = h("div", { class: "notes", hidden: true });
   const meaning = h("div", { class: "meaning", lang: "en", hidden: true });
   const del = h("button", { class: "del", type: "button", text: "Apagar", title: "Marcar como aprendida ou apagar (Delete)" });
   const card = h(
     "article",
     { class: "card", tabindex: "0", role: "listitem", title: "Clique para copiar · botão direito para mais opções" },
-    h("div", { class: "body" }, text, meaning),
+    h("div", { class: "body" }, text, notes, meaning),
     h("span", { class: "copied" }, ic("check", 15), "Copiada"),
     h("span", { class: "speaking" }, ic("speaker", 15), "Tocando"),
     del,
@@ -982,6 +992,8 @@ function makeCard(p) {
 function phraseMenu(p, card, x, y) {
   // Um "Copiar" só: o jeito de copiar (ChatGPT ou com formatação) fica em Configurações → Copiar frases
   const rt = RichText.decode(p.content);
+  // Selecionador de contexto: com um pedaço da frase selecionado, "Entender significado" vem primeiro
+  const sel = ctxOn() ? selectionInCard() : null;
   const aiGroup = (label, iconName, prompt) => ({
     label,
     icon: iconName,
@@ -989,6 +1001,7 @@ function phraseMenu(p, card, x, y) {
   });
   const marked = highlightParts(rt).length > 0;
   openMenu(x, y, [
+    sel && sel.card === card ? { label: "Entender significado", icon: "book", action: () => understandSel(sel) } : null,
     { label: "Copiar", icon: "copy", action: () => copyPhrase(p, card) },
     ttsOn() ? { label: "Escutar áudio", icon: "speaker", action: () => playPhrase(p, card) } : null,
     trOn() ? { label: p.tr ? "Refazer a tradução linha a linha" : "Tradução linha a linha", icon: "translate", action: () => translateOne(p, card) } : null,
@@ -1006,6 +1019,151 @@ function phraseMenu(p, card, x, y) {
   ].filter(Boolean));
 }
 
+// ---------- Selecionador de contexto ("Entender significado") ----------
+
+/** Com o Selecionador ligado, o texto das frases pode ser selecionado (o português embaixo, não). */
+function applyCtxClass() {
+  document.body.classList.toggle("ctx-on", ctxOn());
+  if (!ctxOn()) hideCtxBtn();
+}
+
+/** Um ponto da seleção como (nó de texto, posição), mesmo quando a seleção para entre elementos. */
+function textPoint(node, offset) {
+  if (node.nodeType === Node.TEXT_NODE) return [node, offset];
+  const kids = node.childNodes;
+  if (offset < kids.length) {
+    const t = document.createTreeWalker(kids[offset], NodeFilter.SHOW_TEXT).nextNode();
+    if (t) return [t, 0];
+  }
+  for (let k = Math.min(offset, kids.length) - 1; k >= 0; k--) {
+    const w = document.createTreeWalker(kids[k], NodeFilter.SHOW_TEXT);
+    let last = null;
+    for (let t = w.nextNode(); t; t = w.nextNode()) last = t;
+    if (kids[k].nodeType === Node.TEXT_NODE) last = kids[k];
+    if (last) return [last, last.length];
+  }
+  return [node, offset];
+}
+
+/** Onde um ponto da seleção fica no texto da frase (as partes em inglês têm data-s = onde começam). */
+function plainOffset(node, offset) {
+  const [n, o] = textPoint(node, offset);
+  const el = n.nodeType === Node.TEXT_NODE ? n.parentElement : n;
+  if (!el) return null;
+  // No português (embaixo de uma parte, ou a tradução inteira): conta como o fim do inglês dessa parte
+  const pt = el.closest(".gp, .gl-full");
+  if (pt) {
+    const en = pt.classList.contains("gp") ? pt.parentElement.querySelector(".ge") : pt.parentElement.querySelector(".gl-text");
+    return en ? Number(en.dataset.s) + en.textContent.length : null;
+  }
+  const base = el.closest("[data-s]");
+  if (!base) return null;
+  const r = document.createRange();
+  r.selectNodeContents(base);
+  try {
+    r.setEnd(n, o);
+  } catch {
+    return null;
+  }
+  return Number(base.dataset.s) + r.toString().length;
+}
+
+/** A seleção atual, se estiver dentro do texto de uma frase: {card, p, start, end, rect}. */
+function selectionInCard() {
+  const sel = getSelection();
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+  const r = sel.getRangeAt(0);
+  const box = r.commonAncestorContainer.nodeType === Node.TEXT_NODE ? r.commonAncestorContainer.parentElement : r.commonAncestorContainer;
+  const text = box?.closest?.(".card .text");
+  if (!text) return null;
+  const card = text.closest(".card");
+  const start = plainOffset(r.startContainer, r.startOffset);
+  const end = plainOffset(r.endContainer, r.endOffset);
+  if (start == null || end == null || end <= start || !card?._p) return null;
+  const plain = RichText.decode(card._p.content).text;
+  if (!/[\p{L}\p{N}]/u.test(plain.slice(start, end))) return null;
+  return { card, p: card._p, start, end, rect: r.getBoundingClientRect(), text: plain.slice(start, end).trim() };
+}
+
+let ctxBtn = null;
+function hideCtxBtn() {
+  ctxBtn?.remove();
+  ctxBtn = null;
+}
+
+/** O botão "Entender significado" logo acima do que foi selecionado. */
+function showCtxBtn(sel) {
+  hideCtxBtn();
+  ctxBtn = h("button", { class: "ctx-btn", type: "button", title: "Explicar o que foi selecionado" }, ic("book", 16), "Entender significado");
+  // Sem tirar a seleção ao clicar
+  ctxBtn.addEventListener("mousedown", (e) => e.preventDefault());
+  ctxBtn.addEventListener("click", () => {
+    hideCtxBtn();
+    understandSel(sel);
+  });
+  document.body.append(ctxBtn);
+  const w = ctxBtn.offsetWidth, ht = ctxBtn.offsetHeight;
+  const x = Math.min(Math.max(8, sel.rect.left + sel.rect.width / 2 - w / 2), innerWidth - w - 8);
+  let y = sel.rect.top - ht - 8;
+  if (y < 8) y = sel.rect.bottom + 8;
+  ctxBtn.style.left = `${x}px`;
+  ctxBtn.style.top = `${y}px`;
+}
+
+function watchSelection() {
+  const check = () =>
+    setTimeout(() => {
+      if (!ctxOn()) return hideCtxBtn();
+      const sel = selectionInCard();
+      if (sel) showCtxBtn(sel);
+      else hideCtxBtn();
+    }, 0);
+  document.addEventListener("mouseup", (e) => {
+    if (!e.target.closest?.(".ctx-btn")) check();
+  });
+  document.addEventListener("keyup", (e) => {
+    if (e.shiftKey || e.key === "Shift") check();
+  });
+  document.addEventListener("selectionchange", () => {
+    if (ctxBtn && getSelection()?.isCollapsed) hideCtxBtn();
+  });
+  document.addEventListener("scroll", hideCtxBtn, { capture: true, passive: true });
+  addEventListener("resize", hideCtxBtn);
+}
+
+/** Pop-up quadrado com a explicação da parte selecionada (cinza-claro e itálico). */
+async function understandSel(sel) {
+  hideCtxBtn();
+  const lang = S.settings.ctxLang === "en" ? "en" : "pt-BR";
+  const d = dialog({ label: "Entender significado", cls: "ctx-dialog" });
+  const body = h("div", { class: "ctx-body", lang }, h("div", { class: "ctx-wait" }, h("span", { class: "spinner" }), "Explicando…"));
+  const closeBtn = h("button", { class: "btn secondary", type: "button", text: "Fechar", onclick: () => d.close() });
+  d.box.append(
+    h("div", { class: "ctx-head" }, ic("book", 18), h("h3", { text: "Entender significado" })),
+    h("div", { class: "ctx-sel", lang: "en", text: `“${sel.text}”` }),
+    body,
+    h("div", { class: "actions-row" }, closeBtn),
+  );
+  closeBtn.focus();
+  const r = await rf.gptUnderstand(sel.p.id, sel.start, sel.end);
+  if (d.layer.closed) return;
+  if (r?.ok) {
+    body.replaceChildren(
+      h("p", { class: "ctx-d", text: r.d }),
+      r.ex ? h("p", { class: "ctx-ex", lang: "en", text: `Example: “${r.ex}”` }) : null,
+    );
+  } else {
+    body.replaceChildren(h("p", { class: "ctx-err", text: r?.error || "Não deu para explicar agora. Tente de novo." }));
+    if (r?.keyProblem) {
+      closeBtn.textContent = "Ver a chave";
+      closeBtn.onclick = () => {
+        d.close();
+        apiKeyDialog();
+      };
+    }
+  }
+}
+
 /** Abre o ChatGPT, o Claude ou o Gemini com o pedido (em inglês) e deixa o pedido copiado para colar. */
 async function askAi(target, prompt) {
   await rf.copy({ text: prompt });
@@ -1021,6 +1179,10 @@ async function askAi(target, prompt) {
 // ---------- ChatGPT: tradução embaixo das partes e meaning ----------
 
 const trOn = () => !!(S.settings.translateEnabled && S.hasApiKey);
+/** Identificador de expressões: explicações embaixo da tradução linha a linha. */
+const exprOn = () => trOn() && !!S.settings.exprEnabled;
+/** Selecionador de contexto: selecionar parte da frase e "Entender significado". */
+const ctxOn = () => !!(S.settings.ctxEnabled && S.hasApiKey);
 let trProgress = null;
 
 function renderTranslate() {
@@ -1401,10 +1563,11 @@ async function setSettings(patch) {
   if (ui.aiSwitch) ui.aiSwitch.input.checked = !!S.settings.aiEnabled;
   if ("dailyGoal" in patch) refreshCounters();
   if ("ttsEnabled" in patch) renderTts(true);
-  if ("translateEnabled" in patch) {
+  if ("translateEnabled" in patch || "exprEnabled" in patch || "ctxEnabled" in patch || "exprLang" in patch) {
     renderTranslate();
     renderList(false);
   }
+  applyCtxClass();
   return r;
 }
 
@@ -1866,10 +2029,67 @@ function openSettings(focusKey = null, openKey = false) {
     renderGptRows();
     pill(trOn() ? "Tradução linha a linha ligada: o botão fica ao lado da contagem de frases" : "Tradução linha a linha desligada", "translate");
   }, "Tradução linha a linha");
+  // Identificador de expressões e Selecionador de contexto: só um dos dois ligado
+  const exprSw = toggle(exprOn(), async (v) => {
+    exprSw.input.checked = false;
+    if (v && !S.hasApiKey && !(await apiKeyDialog())) return renderGptRows();
+    const hadCtx = !!S.settings.ctxEnabled;
+    await setSettings({ exprEnabled: v });
+    renderGptRows();
+    pill(
+      !v ? "Identificador de expressões desligado"
+        : hadCtx ? "Identificador de expressões ligado · o Selecionador de contexto foi desligado"
+          : "Identificador de expressões ligado: as explicações vêm com a tradução linha a linha",
+      "book",
+    );
+  }, "Identificador de expressões");
+  const ctxSw = toggle(ctxOn(), async (v) => {
+    ctxSw.input.checked = false;
+    if (v && !S.hasApiKey && !(await apiKeyDialog())) return renderGptRows();
+    const hadExpr = !!S.settings.exprEnabled;
+    await setSettings({ ctxEnabled: v });
+    renderGptRows();
+    pill(
+      !v ? "Selecionador de contexto desligado"
+        : hadExpr ? "Selecionador de contexto ligado · o Identificador de expressões foi desligado"
+          : "Selecionador de contexto ligado: selecione parte de uma frase",
+      "highlighter",
+    );
+  }, "Selecionador de contexto");
+  const langField = (key, label) => {
+    const seg = h("div", { class: "segment", role: "radiogroup", "aria-label": label });
+    const render = () =>
+      seg.replaceChildren(
+        ...[["pt", "Português (Brasil)"], ["en", "Inglês"]].map(([v, t]) => {
+          const on = (S.settings[key] === "en" ? "en" : "pt") === v;
+          return h("button", {
+            type: "button",
+            role: "radio",
+            "aria-checked": String(on),
+            class: on ? "sel" : "",
+            text: t,
+            onclick: async () => {
+              await setSettings({ [key]: v });
+              render();
+            },
+          });
+        }),
+      );
+    render();
+    const f = h("div", { class: "field" }, h("label", { text: label }), seg);
+    f.render = render;
+    return f;
+  };
+  const exprLang = langField("exprLang", "Explicações do Identificador em");
+  const ctxLang = langField("ctxLang", "Explicações do Selecionador em");
   const renderGptRows = () => {
     keyRow.sub.textContent = S.hasApiKey ? "Configurada" : "Não configurada";
     aiSw.input.checked = !!S.settings.aiEnabled;
     trSw.input.checked = trOn();
+    exprSw.input.checked = exprOn();
+    ctxSw.input.checked = ctxOn();
+    exprLang.classList.toggle("disabled", !exprOn());
+    ctxLang.classList.toggle("disabled", !ctxOn());
   };
   section(
     "ai",
@@ -1879,11 +2099,15 @@ function openSettings(focusKey = null, openKey = false) {
       { class: "s-card" },
       row("sparkle", "", "Sugerir correções antes de salvar", "Só erros de digitação, frases em inglês", aiSw),
       row("translate", "", "Tradução linha a linha", "Botão ao lado da contagem: o português fica embaixo de cada parte da frase", trSw),
+      row("book", "", "Identificador de expressões", "Embaixo da tradução linha a linha, a explicação de cada expressão e phrasal verb, em cinza e itálico", exprSw),
+      exprLang,
+      row("highlighter", "", "Selecionador de contexto", "Selecione uma palavra, letra ou parte da frase e clique em “Entender significado”", ctxSw),
+      ctxLang,
       keyRow,
     ),
     h("p", {
       class: "s-note",
-      text: `Sempre o modelo ${S.gpt.model}, com respostas curtas para gastar poucos tokens. Meaning: clique com o botão direito numa frase com uma palavra em negrito ou sublinhado e escolha “Meaning”: a explicação em inglês fica embaixo da frase, em itálico.`,
+      text: `Sempre o modelo ${S.gpt.model}, com respostas curtas para gastar poucos tokens. Meaning: clique com o botão direito numa frase com uma palavra em negrito ou sublinhado e escolha “Meaning”: a explicação em inglês fica embaixo da frase, em itálico. O Identificador de expressões e o Selecionador de contexto não funcionam juntos: ligar um desliga o outro. As explicações do Identificador vêm nas próximas traduções (para uma frase já traduzida: botão direito → Refazer a tradução linha a linha).`,
     }),
   );
 

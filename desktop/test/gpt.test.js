@@ -11,7 +11,7 @@ import * as ai from "../main/ai.js";
 import { Store } from "../main/store.js";
 import { Secure } from "../main/secure.js";
 import { RichText } from "../renderer/lib/richtext.mjs";
-import { alignChunks, glossHtml, meaningHtml, fullTranslation, usageSummary, fmtCount, fmtUsd } from "../renderer/lib/gloss.mjs";
+import { alignChunks, glossHtml, meaningHtml, notesHtml, fullTranslation, usageSummary, fmtCount, fmtUsd } from "../renderer/lib/gloss.mjs";
 import { FAKE_KEY, fakeOpenAiFetch, calls } from "./fake-openai.mjs";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "rf-gpt-"));
@@ -186,7 +186,7 @@ test("tradução alinhada embaixo de cada parte, com a formatação do inglês",
   assert.deepEqual(parts.map((p) => [p.start, p.end]), [[0, 8], [8, 17], [17, 22], [22, 29]]);
   const html = glossHtml(c, chunks);
   assert.equal((html.match(/class="g /g) || []).length + (html.match(/class="g"/g) || []).length, 4);
-  assert.match(html, /<span class="g gx"><span class="ge"><span style="font-weight:700">take off<\/span><\/span><span class="gp">ir embora<\/span><\/span>/);
+  assert.match(html, /<span class="g gx"><span class="ge" data-s="8"><span style="font-weight:700">take off<\/span><\/span><span class="gp">ir embora<\/span><\/span>/);
   // Aspas trocadas pelo ChatGPT ainda batem
   assert.ok(alignChunks("Don’t do that", [{ e: "Don't", p: "Não", x: 0 }, { e: "do that", p: "faça isso", x: 0 }]));
   // Faltou um pedaço: a tradução vai inteira embaixo da frase
@@ -288,3 +288,120 @@ test("chave da OpenAI separada; a chave antiga da Anthropic sai ao salvar", () =
 
 /** Resumo das instruções (o mesmo no teste do Android). */
 const GPT_PROMPTS_HASH = "d2a0529d2177f300";
+
+// ---------- Identificador de expressões e Selecionador de contexto ----------
+
+/** Resumo das instruções novas (o mesmo no teste do Android). */
+const EXPLAIN_PROMPTS_HASH = "d448c6e425234795";
+
+test("explicações: instruções iguais às do Android, e a tradução continua com as mesmas instruções", () => {
+  const hash = crypto
+    .createHash("sha256")
+    .update([ai.notesPrompt("pt"), ai.notesPrompt("en"), ai.contextPrompt("pt"), ai.contextPrompt("en")].join("\n---\n"))
+    .digest("hex")
+    .slice(0, 16);
+  assert.equal(hash, EXPLAIN_PROMPTS_HASH);
+  // O pedido com o Identificador começa com as instruções da tradução, sem mudar nada
+  for (const lang of ["pt", "en"]) assert.ok(ai.notesPrompt(lang).startsWith(ai.TRANSLATE_PROMPT + "\n"));
+  assert.match(ai.notesPrompt("pt"), /deeper explanation in Brazilian Portuguese/);
+  assert.match(ai.notesPrompt("en"), /deeper explanation in simple English/);
+  assert.match(ai.contextPrompt("pt"), /Explain in Brazilian Portuguese/);
+  assert.match(ai.contextPrompt("en"), /Explain in simple English/);
+  assert.equal(ai.explainLang("en"), "en");
+  assert.equal(ai.explainLang("xx"), "pt");
+  // Os formatos seguem o modo estrito; a tradução vem antes das explicações
+  const check = (s, where) => {
+    if (s.type === "object") {
+      assert.equal(s.additionalProperties, false, `${where}: additionalProperties`);
+      assert.deepEqual([...s.required].sort(), Object.keys(s.properties).sort(), `${where}: todos obrigatórios`);
+      for (const [k, v] of Object.entries(s.properties)) check(v, `${where}.${k}`);
+    } else if (s.type === "array") check(s.items, `${where}[]`);
+  };
+  check(ai.TRANSLATE_NOTES_SCHEMA, "tradução com explicações");
+  check(ai.CONTEXT_SCHEMA, "entender significado");
+  assert.deepEqual(Object.keys(ai.TRANSLATE_NOTES_SCHEMA.properties.l.items.properties), ["i", "t", "c", "n"]);
+  const r = openai.buildRequest(ai.contextAsk("pt"), "x", ai.CONTEXT_LIMIT);
+  assert.equal(r.model, "gpt-6-luna");
+  assert.deepEqual(r.reasoning, { effort: "none" });
+  assert.ok(ai.CONTEXT_LIMIT <= 600);
+  assert.ok(ai.translateNotesLimit(["I gotta take off now, see ya!"]) < 700);
+});
+
+test("Identificador de expressões: a tradução vem com as explicações, em português ou em inglês", async () => {
+  const lines = ["I gotta **take off** now, see ya!", "Hello there"];
+  const pt = await ai.translateLinesNotes(FAKE_KEY, lines, "pt", opts());
+  assert.equal(pt[0].c[1].p, "ir embora");
+  assert.deepEqual(pt[0].n.map((n) => n.w), ["take off", "see ya"]);
+  assert.match(pt[0].n[0].d, /^Ir embora de um lugar/);
+  assert.deepEqual(pt[1].n, [], "sem expressão, sem explicação");
+  const last = calls.at(-1).body;
+  assert.equal(last.text.format.name, "gloss_notes");
+  assert.equal(last.model, "gpt-6-luna");
+  const en = await ai.translateLinesNotes(FAKE_KEY, lines.slice(0, 1), "en", opts());
+  assert.match(en[0].n[0].d, /^To leave a place/);
+  // Respostas estranhas: explicações vazias saem, a tradução fica
+  const got = ai.parseTranslationNotes({ l: [{ i: 1, t: "Vá", c: [{ e: "Go", p: "Vá", x: 0 }], n: [{ w: "", d: "x" }, { w: "**Go**", d: "Ir." }] }] }, ["Go"]);
+  assert.deepEqual(got[0], { c: [{ e: "Go", p: "Vá", x: 0 }], n: [{ w: "Go", d: "Ir." }] });
+  assert.deepEqual(ai.parseTranslationNotes({ l: [{ i: 1, t: "Vá", c: [{ e: "Go", p: "Vá", x: 0 }], n: "lixo" }] }, ["Go"])[0].n, []);
+  assert.equal(ai.cleanNotes("lixo"), null);
+  assert.deepEqual(ai.cleanNotes([]), []);
+});
+
+test("Selecionador de contexto: a parte selecionada vai marcada entre [[ ]] e volta explicada", async () => {
+  assert.deepEqual(ai.contextInput("I'd have gone there.", 2, 3), { input: "Sentence: I'[[d]] have gone there.", sel: "d" });
+  assert.deepEqual(ai.contextInput("I gotta take off now", 7, 17), { input: "Sentence: I gotta [[take off]] now", sel: "take off" });
+  assert.equal(ai.contextInput("Hello  world", 5, 7), null, "só espaço não dá para explicar");
+  // A palavra repetida: vale a que foi selecionada
+  assert.equal(ai.contextInput("go and go", 7, 9).input, "Sentence: go and [[go]]");
+  const pt = await ai.understand(FAKE_KEY, "I gotta take off now, see ya!", 8, 16, "pt", opts());
+  assert.equal(pt.s, "take off");
+  assert.match(pt.d, /phrasal verb: aqui quer dizer ir embora/);
+  assert.equal(pt.ex, "We took off right after lunch.");
+  assert.equal(calls.at(-1).body.text.format.name, "context");
+  assert.equal(calls.at(-1).body.input, "Sentence: I gotta [[take off]] now, see ya!");
+  const en = await ai.understand(FAKE_KEY, "I gotta take off now, see ya!", 8, 16, "en", opts());
+  assert.match(en.d, /here it means to leave/);
+  await assert.rejects(ai.understand(FAKE_KEY, "Hi there", 2, 3, "pt", opts()), /Selecione uma palavra/);
+});
+
+test("store: explicações do Identificador sincronizadas; os dois recursos não ficam ligados juntos", () => {
+  let t = 1000;
+  const st = new Store(tmp(), { now: () => ++t });
+  const p = st.add(content("Go"), "Go");
+  st.markClean(st.dirtyRecords());
+  st.setExtras(p.id, { tr: [{ e: "Go", p: "Vá", x: 1 }], nt: [{ w: "Go", d: "Ir." }] });
+  let rec = st.dirtyRecords().find((r) => r.id === p.id);
+  assert.deepEqual(rec.data.nt, [{ w: "Go", d: "Ir." }]);
+  st.markClean([rec]);
+  st.setExtras(p.id, { tr: null, nt: null });
+  rec = st.dirtyRecords().find((r) => r.id === p.id);
+  assert.equal(rec.data.nt, null);
+  // Do outro aparelho: vêm as explicações; do app antigo (sem o campo), ficam as daqui
+  st.applyRemote([{ id: p.id, kind: "phrase", modified: 99999, data: { content: p.content, plain: "Go", created: p.created, status: 0, statusAt: 0, tr: [{ e: "Go", p: "Vá", x: 1 }], nt: [{ w: "Go", d: "Ir embora." }] } }]);
+  assert.equal(st.find(p.id).nt[0].d, "Ir embora.");
+  st.applyRemote([{ id: p.id, kind: "phrase", modified: 100000, data: { content: p.content, plain: "Go", created: p.created, status: 0, statusAt: 0, tr: [{ e: "Go", p: "Vá", x: 1 }] } }]);
+  assert.equal(st.find(p.id).nt[0].d, "Ir embora.");
+  // Configurações: ligar um desliga o outro; o Identificador liga a tradução; idioma só pt ou en
+  assert.equal(st.settings.exprEnabled, false);
+  assert.equal(st.settings.exprLang, "pt");
+  st.setSettings({ exprEnabled: true });
+  assert.equal(st.settings.translateEnabled, true);
+  st.setSettings({ ctxEnabled: true });
+  assert.equal(st.settings.ctxEnabled, true);
+  assert.equal(st.settings.exprEnabled, false);
+  st.setSettings({ exprEnabled: true });
+  assert.equal(st.settings.ctxEnabled, false);
+  st.setSettings({ translateEnabled: false });
+  assert.equal(st.settings.exprEnabled, false, "sem tradução, sem Identificador");
+  st.setSettings({ exprLang: "en", ctxLang: "fr" });
+  assert.equal(st.settings.exprLang, "en");
+  assert.equal(st.settings.ctxLang, "pt");
+});
+
+test("explicações em HTML: cinza e itálico pelo CSS, sem HTML vindo da resposta", () => {
+  assert.equal(notesHtml([{ w: "take off", d: "Ir <b>embora</b>." }]), '<div class="nt-item"><b class="nt-w">take off</b>: Ir &lt;b&gt;embora&lt;/b&gt;.</div>');
+  // Cada parte em inglês diz onde começa na frase (para a seleção)
+  const html = glossHtml(content("I gotta take off now"), [{ e: "I gotta", p: "Eu tenho que", x: 0 }, { e: "take off now", p: "ir embora agora", x: 1 }]);
+  assert.match(html, /<span class="ge" data-s="0"><span>I gotta<\/span><\/span>/);
+  assert.match(html, /<span class="ge" data-s="8"><span>take off now<\/span><\/span>/);
+});

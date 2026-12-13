@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { DEFAULT_SYNC_URL } from "./sync.js";
-import { cleanChunks, cleanMeaning } from "./ai.js";
+import { cleanChunks, cleanMeaning, cleanNotes, explainLang } from "./ai.js";
 
 export const ACTIVE = 0, LEARNED = 1, DELETED = 2;
 
@@ -32,6 +32,13 @@ const DEFAULT_SETTINGS = {
   ttsAudioDir: "",
   // ChatGPT (API da OpenAI): botão "Traduzir" na lista
   translateEnabled: false,
+  // Identificador de expressões (explicações embaixo da tradução) e Selecionador de contexto
+  // ("Entender significado" ao selecionar parte da frase): só um dos dois fica ligado.
+  // Idioma das explicações: "pt" (português do Brasil) ou "en" (inglês)
+  exprEnabled: false,
+  exprLang: "pt",
+  ctxEnabled: false,
+  ctxLang: "pt",
   // Consumo do ChatGPT neste computador: tokens e dólares (preço do gpt-6-luna)
   gptUsage: null,
   // Saldo da conta da OpenAI informado pelo usuário (US$) e quanto foi gasto desde então
@@ -65,8 +72,10 @@ function extrasOf(d) {
   const out = {};
   const tr = cleanChunks(d?.tr);
   const mn = cleanMeaning(d?.mn);
+  const nt = cleanNotes(d?.nt);
   if (tr) out.tr = tr;
   if (mn) out.mn = mn;
+  if (nt) out.nt = nt;
   return out;
 }
 
@@ -161,14 +170,15 @@ export class Store {
   }
 
   /**
-   * Tradução ({tr}) ou meaning ({mn}) de uma frase; null apaga. Vai para o celular pela sincronização.
+   * Tradução ({tr}), meaning ({mn}) ou explicações do Identificador de expressões ({nt}) de uma frase;
+   * null apaga. Vai para o celular pela sincronização.
    */
   setExtras(id, patch) {
     const p = this.find(id);
     if (!p) return null;
-    for (const k of ["tr", "mn"]) {
+    for (const k of ["tr", "mn", "nt"]) {
       if (!(k in patch)) continue;
-      const v = k === "tr" ? cleanChunks(patch[k]) : cleanMeaning(patch[k]);
+      const v = k === "tr" ? cleanChunks(patch[k]) : k === "mn" ? cleanMeaning(patch[k]) : patch[k] == null ? null : cleanNotes(patch[k]);
       if (v) p[k] = v;
       else delete p[k];
     }
@@ -240,6 +250,21 @@ export class Store {
       else if (k === "copyMode") s.copyMode = v === "rich" ? "rich" : "chat";
       else if (OWN.has(k)) continue; // só pelos próprios métodos
       else if (k === "ttsEnabled") s.ttsEnabled = !!v && !!s.ttsVoiceId;
+      else if (k === "exprLang" || k === "ctxLang") s[k] = explainLang(v);
+      else if (k === "exprEnabled") {
+        s.exprEnabled = !!v;
+        // Não dá para usar junto com o Selecionador de contexto; e as explicações vêm com a tradução
+        if (s.exprEnabled) {
+          s.ctxEnabled = false;
+          s.translateEnabled = true;
+        }
+      } else if (k === "ctxEnabled") {
+        s.ctxEnabled = !!v;
+        if (s.ctxEnabled) s.exprEnabled = false;
+      } else if (k === "translateEnabled") {
+        s.translateEnabled = !!v;
+        if (!s.translateEnabled) s.exprEnabled = false;
+      }
       else s[k] = v;
     }
     this.changed("settings");
@@ -332,7 +357,7 @@ export class Store {
   dirtyRecords() {
     const out = this.data.phrases.filter((p) => p.dirty).map((p) => {
       // tr e mn vão sempre (null = sem): assim apagar a tradução também chega no outro aparelho
-      const data = { content: p.content, plain: p.plain, created: p.created, status: p.status, statusAt: p.statusAt, tr: p.tr || null, mn: p.mn || null };
+      const data = { content: p.content, plain: p.plain, created: p.created, status: p.status, statusAt: p.statusAt, tr: p.tr || null, mn: p.mn || null, nt: p.nt || null };
       return { id: p.id, kind: "phrase", modified: p.modified, data };
     });
     const s = this.data.settings;
@@ -382,11 +407,14 @@ export class Store {
           if (p.content === next.content) {
             if (!next.tr && p.tr && !("tr" in d)) next.tr = p.tr;
             if (!next.mn && p.mn && !("mn" in d)) next.mn = p.mn;
+            if (!next.nt && p.nt && !("nt" in d)) next.nt = p.nt;
           }
           const same = p.content === next.content && p.status === next.status && p.statusAt === next.statusAt && p.created === next.created
-            && JSON.stringify(p.tr || null) === JSON.stringify(next.tr || null) && JSON.stringify(p.mn || null) === JSON.stringify(next.mn || null);
+            && JSON.stringify(p.tr || null) === JSON.stringify(next.tr || null) && JSON.stringify(p.mn || null) === JSON.stringify(next.mn || null)
+            && JSON.stringify(p.nt || null) === JSON.stringify(next.nt || null);
           delete p.tr;
           delete p.mn;
+          delete p.nt;
           Object.assign(p, next);
           if (!same) changedPhrases++;
         }

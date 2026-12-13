@@ -13,6 +13,7 @@ import * as updates from "./updates.js";
 import * as tts from "./tts.js";
 import { applyStartAtLogin, openedAtLogin } from "./startup.js";
 import { cleanSent } from "../renderer/lib/textjoin.mjs";
+import { RichText } from "../renderer/lib/richtext.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, "..");
@@ -455,6 +456,8 @@ function handlers() {
     const todo = ids.map((id) => store.find(id)).filter((p) => p && p.status === ACTIVE && (force || !p.tr) && String(p.plain || "").trim());
     const batch = (gptBatch = { cancel: false });
     let made = 0, failed = 0;
+    // Identificador de expressões ligado: as explicações vêm junto, no idioma escolhido
+    const notes = store.settings.exprEnabled ? ai.explainLang(store.settings.exprLang) : null;
     send("gpt", { done: 0, total: todo.length });
     try {
       let size = ai.BATCH;
@@ -480,7 +483,7 @@ function handlers() {
             cost = openai.costOf(u);
             count(u);
           };
-          got = await ai.translateLines(key, lines, opts);
+          got = notes ? await ai.translateLinesNotes(key, lines, notes, opts) : await ai.translateLines(key, lines, opts);
         } catch (e) {
           // A resposta não coube: menos frases por pedido
           if (e?.retry && size > 1) {
@@ -492,7 +495,7 @@ function handlers() {
         let ok = 0;
         group.forEach((p, i) => {
           if (got[i]) {
-            store.setExtras(p.id, { tr: got[i] });
+            store.setExtras(p.id, notes ? { tr: got[i].c, nt: got[i].n } : { tr: got[i] });
             ok++;
           } else failed++;
         });
@@ -530,10 +533,24 @@ function handlers() {
       return gptFail(e);
     }
   });
-  // Tira a tradução ("tr") ou o meaning ("mn") de uma frase
+  // "Entender significado" (Selecionador de contexto): a parte selecionada da frase, explicada
+  ipcMain.handle("gpt:understand", async (_e, id, start, end) => {
+    const key = secure.gptKey();
+    if (!key) return { error: "Coloque a chave da API da OpenAI nas configurações para entender o significado.", keyProblem: true };
+    const p = store.find(String(id));
+    if (!p) return { error: "Frase não encontrada." };
+    try {
+      const text = RichText.decode(p.content).text;
+      const got = await ai.understand(key, text, start, end, store.settings.ctxLang, gptOpts());
+      return { ok: true, ...got };
+    } catch (e) {
+      return gptFail(e);
+    }
+  });
+  // Tira a tradução ("tr", com as explicações do Identificador) ou o meaning ("mn") de uma frase
   ipcMain.handle("gpt:clear", (_e, id, which) => {
     if (which !== "tr" && which !== "mn") return null;
-    const out = phraseOut(store.setExtras(String(id), { [which]: null }));
+    const out = phraseOut(store.setExtras(String(id), which === "tr" ? { tr: null, nt: null } : { mn: null }));
     scheduleSync();
     return out;
   });

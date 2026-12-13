@@ -29,6 +29,8 @@
   /* Tradução linha a linha: o azul do app (as expressões ficam em laranja) */
   --tr: var(--blue);
   --tr-tint: var(--blue-tint);
+  /* Explicações (Identificador de expressões e Entender significado): cinza-claro */
+  --note: #8a909c;
   --purple: #7c3aed;
   --pink: #be185d;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -821,3 +823,35 @@ a { color: var(--blue); }
 .card .meaning .mn-w { color: var(--orange); font-weight: 700; }
 .card .meaning .mn-ex { color: #7b8190; }
 .card .meaning:not([hidden]) { animation: fadeIn 0.3s var(--ease) both; }
+
+/* ---------- Identificador de expressões e Selecionador de contexto ---------- */
+.s-card .field.disabled { opacity: 0.45; }
+/* Explicações das expressões: cinza-claro e itálico, embaixo da tradução */
+.card .notes { font-style: italic; color: var(--note); font-size: 13.5px; line-height: 1.5; user-select: text; }
+.card .notes .nt-item + .nt-item { margin-top: 4px; }
+.card .notes .nt-w { font-weight: 700; }
+.card .notes:not([hidden]) { animation: fadeIn 0.3s var(--ease) both; }
+/* Com o Selecionador ligado: dá para selecionar o inglês (o português embaixo fica de fora) */
+body.ctx-on .card .text { user-select: text; cursor: text; }
+body.ctx-on .card .gp, body.ctx-on .card .gl-full { user-select: none; }
+.ctx-btn {
+  position: fixed; z-index: 60; display: inline-flex; align-items: center; gap: 6px;
+  height: 34px; padding: 0 14px; border: 0; border-radius: 99px;
+  background: var(--ink); color: #fff; font-weight: 600; font-size: 13px; cursor: pointer;
+  box-shadow: var(--shadow-lg); animation: dialogIn 0.22s var(--spring) both;
+}
+.ctx-btn:hover { background: #2b2f38; }
+/* Pop-up quadrado com a explicação */
+.dialog.ctx-dialog {
+  width: min(400px, 100%); aspect-ratio: 1 / 1; border-radius: 10px;
+  display: flex; flex-direction: column; padding: 20px;
+}
+.ctx-dialog .ctx-head { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.ctx-dialog .ctx-head h3 { margin: 0; font-size: 15px; color: var(--ink2); }
+.ctx-dialog .ctx-sel { margin: 12px 0 10px; font-size: 17px; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+.ctx-dialog .ctx-body { flex: 1; min-height: 0; overflow-y: auto; font-style: italic; color: var(--note); font-size: 14.5px; line-height: 1.6; }
+.ctx-dialog .ctx-body p { margin: 0 0 10px; color: var(--note); }
+.ctx-dialog .ctx-wait { display: flex; align-items: center; gap: 10px; font-style: normal; color: var(--muted); }
+.ctx-dialog .ctx-wait .spinner { width: 20px; height: 20px; border-width: 2.5px; }
+.ctx-dialog .ctx-err { font-style: normal; color: var(--orange-dark) !important; }
+.ctx-dialog .actions-row { margin-top: 12px; }

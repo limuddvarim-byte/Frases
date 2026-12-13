@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld("rf", {
   gptTranslate: call("gpt:translate"),
   gptCancel: call("gpt:cancel"),
   gptMeaning: call("gpt:meaning"),
+  gptUnderstand: call("gpt:understand"),
   gptClear: call("gpt:clear"),
   gptBalance: call("gpt:balance"),
   gptResetUsage: call("gpt:resetUsage"),
