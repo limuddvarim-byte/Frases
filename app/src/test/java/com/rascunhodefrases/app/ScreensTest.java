@@ -1319,6 +1319,7 @@ public class ScreensTest {
                     card.performLongClick();
                     idle();
                     android.app.Dialog menu = ShadowDialog.getLatestDialog();
+                    assertEquals("Refazer a tradução linha a linha", ((TextView) menu.findViewById(R.id.menuTranslate)).getText().toString());
                     TextView mm = menu.findViewById(R.id.menuMeaning);
                     assertEquals(View.VISIBLE, mm.getVisibility());
                     mm.performClick();

@@ -350,7 +350,7 @@
             android:layout_height="36dp"
             android:layout_marginStart="4dp"
             android:background="@drawable/bg_icon_button"
-            android:contentDescription="Traduzir as frases"
+            android:contentDescription="Tradução linha a linha"
             android:padding="8dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_translate"

@@ -376,10 +376,10 @@ try {
     // Espera as configurações de antes terminarem de fechar (no GitHub a animação demora mais)
     await page.waitForSelector(".drawer", { state: "detached" });
     await page.click('.icon-btn[aria-label^="Configurações"]');
-    const row = page.locator('.s-row:has-text("Traduzir as frases")');
+    const row = page.locator('.s-row:has-text("Tradução linha a linha")');
     await row.scrollIntoViewIfNeeded();
     await row.locator(".switch").click();
-    await page.waitForSelector('.pill:has-text("Tradução ligada")');
+    await page.waitForSelector('.pill:has-text("Tradução linha a linha ligada")');
     assert.equal((await state()).settings.translateEnabled, true);
     await page.locator('.s-section h3:text-is("ChatGPT (API da OpenAI)")').scrollIntoViewIfNeeded();
     await shot("configuracoes_chatgpt");
@@ -394,7 +394,7 @@ try {
     // Todas traduzidas: o botão pergunta se é para traduzir todas de novo (Cancelar não gasta nada)
     const before = (await state()).settings.gptUsage.calls;
     await page.click(".tr-btn");
-    await page.waitForSelector('.dialog h3:text-is("Traduzir todas de novo?")');
+    await page.waitForSelector('.dialog h3:text-is("Refazer a tradução linha a linha de todas?")');
     await page.click('.dialog .btn:has-text("Cancelar")');
     await page.waitForSelector(".dialog", { state: "detached" });
     assert.equal((await state()).settings.gptUsage.calls, before);
@@ -419,7 +419,7 @@ try {
     // Botão direito → Meaning: explicação em inglês, em itálico, embaixo da frase
     await fresh.locator(".text").click({ button: "right" });
     const items = await page.locator(".menu > button").allInnerTexts();
-    assert.ok(items.includes("Traduzir de novo") && items.includes("Tirar a tradução") && items.includes("Meaning (em inglês)"));
+    assert.ok(items.includes("Refazer a tradução linha a linha") && items.includes("Tirar a tradução linha a linha") && items.includes("Meaning (em inglês)"));
     await page.click('.menu button:has-text("Meaning (em inglês)")');
     await fresh.locator(".meaning:not([hidden])").waitFor();
     assert.match(await fresh.locator(".meaning").innerText(), /^take off: To leave a place, often quickly\..*Example: “It's late, so I'm going to take off\.”/s);

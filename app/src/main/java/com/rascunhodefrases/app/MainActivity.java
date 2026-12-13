@@ -414,9 +414,9 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         btnTranslate.setPadding(pad, pad, pad, pad);
         btnTranslate.setImageTintList(ColorStateList.valueOf(Ui.color(this, busy || done ? R.color.translation : R.color.muted)));
         trProgress.setText(busy && gpt.total() > 0 ? gpt.done() + "/" + gpt.total() : "…");
-        btnTranslate.setContentDescription(busy ? "Traduzindo: " + gpt.done() + " de " + gpt.total() + ". Toque para parar"
-                : missing > 0 ? (missing == 1 ? "Traduzir a frase que ainda não tem tradução" : "Traduzir as " + missing + " frases que ainda não têm tradução")
-                : "Todas as frases já têm tradução. Toque para traduzir todas de novo");
+        btnTranslate.setContentDescription(busy ? "Tradução linha a linha: " + gpt.done() + " de " + gpt.total() + ". Toque para parar"
+                : missing > 0 ? (missing == 1 ? "Tradução linha a linha da frase que ainda não tem" : "Tradução linha a linha das " + missing + " frases que ainda não têm")
+                : "Todas as frases já têm tradução linha a linha. Toque para refazer todas");
     }
 
     private void onTranslateAll() {
@@ -435,10 +435,10 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
             // Todas já têm tradução: pergunta antes de gastar tokens de novo
             int n = items.size();
             new MaterialAlertDialogBuilder(this)
-                    .setTitle("Traduzir todas de novo?")
-                    .setMessage((n == 1 ? "A frase já tem tradução" : "As " + n + " frases já têm tradução")
-                            + ". Traduzir de novo troca as traduções (gasta tokens). Para uma frase só: segure a frase → Traduzir de novo.")
-                    .setPositiveButton("Traduzir de novo", (d, w) -> {
+                    .setTitle("Refazer a tradução linha a linha de todas?")
+                    .setMessage((n == 1 ? "A frase já tem tradução linha a linha" : "As " + n + " frases já têm tradução linha a linha")
+                            + ". Refazer troca as traduções (gasta tokens). Para uma frase só: segure a frase → Refazer a tradução linha a linha.")
+                    .setPositiveButton("Refazer", (d, w) -> {
                         if (gpt.translating()) return;
                         gpt.translate(adapter.items(), true);
                         bindTranslate();
@@ -454,7 +454,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
 
     private void translateOne(Phrase p) {
         if (gpt.translating()) {
-            Ui.pill(this, "Espere terminar a tradução que está andando", R.drawable.ic_translate);
+            Ui.pill(this, "Espere terminar a tradução linha a linha que está andando", R.drawable.ic_translate);
             return;
         }
         List<Phrase> one = new ArrayList<>();
@@ -473,7 +473,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         sync.request(0);
         adapter.replaceAll(db.active());
         bindTranslate();
-        Ui.pill(this, "tr".equals(which) ? "Tradução tirada" : "Meaning tirado", R.drawable.ic_check);
+        Ui.pill(this, "tr".equals(which) ? "Tradução linha a linha tirada" : "Meaning tirado", R.drawable.ic_check);
     }
 
     /** Erro do ChatGPT: se for a chave ou os créditos, oferece abrir as configurações. */
@@ -498,10 +498,10 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         adapter.replaceAll(db.active());
         bindTranslate();
         String n = made == 1 ? "1 frase traduzida" : made + " frases traduzidas";
-        if (error != null) gptError("Tradução", made > 0 ? error + "\n\n" + n + " antes disso." : error, keyProblem);
+        if (error != null) gptError("Tradução linha a linha", made > 0 ? error + "\n\n" + n + " antes disso." : error, keyProblem);
         else if (cancelled) Ui.pill(this, "Parado: " + n, R.drawable.ic_translate);
-        else if (made == 0) Ui.pill(this, "O ChatGPT não mandou a tradução. Tente de novo.", R.drawable.ic_translate);
-        else if (failed > 0) Ui.pill(this, n + " · " + failed + " sem resposta, toque em Traduzir de novo", R.drawable.ic_translate);
+        else if (made == 0) Ui.pill(this, "O ChatGPT não mandou a tradução linha a linha. Tente de novo.", R.drawable.ic_translate);
+        else if (failed > 0) Ui.pill(this, n + " · " + failed + " sem resposta, toque no botão de novo", R.drawable.ic_translate);
         else Ui.pill(this, made == 1 ? "Frase traduzida" : n, R.drawable.ic_translate);
     }
 
@@ -1047,7 +1047,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         TextView menuTranslate = v.findViewById(R.id.menuTranslate);
         TextView menuMeaning = v.findViewById(R.id.menuMeaning);
         menuTranslate.setVisibility(tr ? View.VISIBLE : View.GONE);
-        menuTranslate.setText(p.tr != null ? "Traduzir de novo" : "Traduzir esta frase");
+        menuTranslate.setText(p.tr != null ? "Refazer a tradução linha a linha" : "Tradução linha a linha");
         menuTranslate.setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> translateOne(p)));
         v.findViewById(R.id.menuClearTr).setVisibility(tr && p.tr != null ? View.VISIBLE : View.GONE);
         v.findViewById(R.id.menuClearTr).setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> clearExtra(p, "tr")));

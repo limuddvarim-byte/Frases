@@ -165,7 +165,7 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
         List<Gpt.Meaning> mn = Gpt.meaningFrom(p.mn);
         h.meaning.setVisibility(mn == null ? View.GONE : View.VISIBLE);
         h.meaning.setText(mn == null ? "" : Gloss.meaningText(h.meaning.getContext(), mn));
-        String extra = (tr != null ? ". Tradução: " + Gloss.fullTranslation(tr) : "") + (mn != null ? ". Meaning: " + h.meaning.getText() : "");
+        String extra = (tr != null ? ". Tradução linha a linha: " + Gloss.fullTranslation(tr) : "") + (mn != null ? ". Meaning: " + h.meaning.getText() : "");
         h.card.setContentDescription(rich + extra + ". Toque para copiar, segure para mais opções.");
         h.card.setOnClickListener(v -> cb.onCopy(p, h.card));
         h.card.setOnLongClickListener(v -> {

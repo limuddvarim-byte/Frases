@@ -46,7 +46,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:lineSpacingMultiplier="1.2"
-            android:text="A revisão, a tradução e o meaning usam o ChatGPT (modelo gpt-6-luna) pela API da OpenAI. A chave fica guardada só neste celular, criptografada."
+            android:text="A revisão, a tradução linha a linha e o meaning usam o ChatGPT (modelo gpt-6-luna) pela API da OpenAI. A chave fica guardada só neste celular, criptografada."
             android:textColor="@color/ink2"
             android:textSize="13sp" />
 

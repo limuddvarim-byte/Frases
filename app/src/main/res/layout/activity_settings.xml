@@ -591,14 +591,14 @@
                         style="@style/Text.RowTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Traduzir as frases" />
+                        android:text="Tradução linha a linha" />
 
                     <TextView
                         style="@style/Text.RowSub"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Botão Traduzir ao lado da contagem: a tradução fica embaixo de cada parte da frase" />
+                        android:text="Botão ao lado da contagem: o português fica embaixo de cada parte da frase" />
                 </LinearLayout>
 
                 <com.google.android.material.materialswitch.MaterialSwitch
@@ -606,7 +606,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
-                    android:contentDescription="Traduzir as frases" />
+                    android:contentDescription="Tradução linha a linha" />
             </LinearLayout>
 
             <View style="@style/Rascunho.SettingsDivider" />

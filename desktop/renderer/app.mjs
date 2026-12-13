@@ -991,8 +991,8 @@ function phraseMenu(p, card, x, y) {
   openMenu(x, y, [
     { label: "Copiar", icon: "copy", action: () => copyPhrase(p, card) },
     ttsOn() ? { label: "Escutar áudio", icon: "speaker", action: () => playPhrase(p, card) } : null,
-    trOn() ? { label: p.tr ? "Traduzir de novo" : "Traduzir esta frase", icon: "translate", action: () => translateOne(p, card) } : null,
-    trOn() && p.tr ? { label: "Tirar a tradução", icon: "close", action: () => clearExtra(p, "tr") } : null,
+    trOn() ? { label: p.tr ? "Refazer a tradução linha a linha" : "Tradução linha a linha", icon: "translate", action: () => translateOne(p, card) } : null,
+    trOn() && p.tr ? { label: "Tirar a tradução linha a linha", icon: "close", action: () => clearExtra(p, "tr") } : null,
     marked ? { label: p.mn ? "Meaning de novo" : "Meaning (em inglês)", icon: "book", action: () => askMeaning(p, card) } : null,
     p.mn ? { label: "Tirar o meaning", icon: "close", action: () => clearExtra(p, "mn") } : null,
     "sep",
@@ -1037,10 +1037,10 @@ function renderTranslate() {
   ui.trBtn.classList.toggle("done", !busy && list.length > 0 && missing === 0);
   ui.trProg.textContent = busy && trProgress.total ? `${trProgress.done}/${trProgress.total}` : busy ? "…" : "";
   const title = busy
-    ? `Traduzindo: ${trProgress.done} de ${trProgress.total} (clique para parar)`
+    ? `Tradução linha a linha: ${trProgress.done} de ${trProgress.total} (clique para parar)`
     : missing
-      ? `Traduzir ${missing === 1 ? "a frase que ainda não tem tradução" : `as ${missing} frases que ainda não têm tradução`} (ChatGPT)`
-      : "Todas as frases já têm tradução (clique para traduzir todas de novo)";
+      ? `Tradução linha a linha ${missing === 1 ? "da frase que ainda não tem" : `das ${missing} frases que ainda não têm`} (ChatGPT)`
+      : "Todas as frases já têm tradução linha a linha (clique para refazer todas)";
   ui.trBtn.title = title;
   ui.trBtn.setAttribute("aria-label", title);
 }
@@ -1073,11 +1073,11 @@ async function onTranslateAll() {
   if (!ids.length) {
     // Todas já têm tradução: pergunta antes de gastar tokens de novo
     const again = await ask({
-      title: "Traduzir todas de novo?",
-      text: `${list.length === 1 ? "A frase já tem tradução" : `As ${list.length} frases já têm tradução`}. Traduzir de novo troca as traduções (gasta tokens). Para uma frase só: botão direito nela → Traduzir de novo.`,
+      title: "Refazer a tradução linha a linha de todas?",
+      text: `${list.length === 1 ? "A frase já tem tradução linha a linha" : `As ${list.length} frases já têm tradução linha a linha`}. Refazer troca as traduções (gasta tokens). Para uma frase só: botão direito nela → Refazer a tradução linha a linha.`,
       buttons: [
         { label: "Cancelar", value: false, cls: "ghost" },
-        { label: "Traduzir de novo", value: true, cls: "primary" },
+        { label: "Refazer", value: true, cls: "primary" },
       ],
     });
     if (!again || trProgress) return;
@@ -1088,18 +1088,18 @@ async function onTranslateAll() {
   if (!r) return;
   if (r.error) gptError(r, "traduzir");
   else if (r.cancelled) pill(`Parado: ${r.made} ${r.made === 1 ? "frase traduzida" : "frases traduzidas"}`, "translate");
-  else if (r.failed) pill(`${r.made} ${r.made === 1 ? "frase traduzida" : "frases traduzidas"} · ${r.failed} sem resposta, clique em Traduzir de novo`, "translate");
+  else if (r.failed) pill(`${r.made} ${r.made === 1 ? "frase traduzida" : "frases traduzidas"} · ${r.failed} sem resposta, clique no botão de novo`, "translate");
   else pill(r.made === 1 ? "Frase traduzida" : `${r.made} frases traduzidas`, "translate");
 }
 
 async function translateOne(p, card) {
-  if (trProgress) return pill("Espere terminar a tradução que está andando", "translate");
+  if (trProgress) return pill("Espere terminar a tradução linha a linha que está andando", "translate");
   card?.classList.add("loading-audio");
   const r = await runTranslate([p.id], true);
   card?.classList.remove("loading-audio");
   if (!r) return;
   if (r.error) gptError(r, "traduzir");
-  else if (!r.made) pill("O ChatGPT não mandou a tradução. Tente de novo.", "translate");
+  else if (!r.made) pill("O ChatGPT não mandou a tradução linha a linha. Tente de novo.", "translate");
   else pill("Frase traduzida", "translate");
 }
 
@@ -1115,7 +1115,7 @@ async function askMeaning(p, card) {
 
 async function clearExtra(p, which) {
   await rf.gptClear(p.id, which);
-  pill(which === "tr" ? "Tradução tirada" : "Meaning tirado", "check");
+  pill(which === "tr" ? "Tradução linha a linha tirada" : "Meaning tirado", "check");
 }
 
 // ---------- Áudio das frases (ElevenLabs) ----------
@@ -1864,8 +1864,8 @@ function openSettings(focusKey = null, openKey = false) {
     if (v && !S.hasApiKey && !(await apiKeyDialog())) return renderGptRows();
     await setSettings({ translateEnabled: v });
     renderGptRows();
-    pill(trOn() ? "Tradução ligada: o botão Traduzir fica ao lado da contagem de frases" : "Tradução desligada", "translate");
-  }, "Traduzir as frases");
+    pill(trOn() ? "Tradução linha a linha ligada: o botão fica ao lado da contagem de frases" : "Tradução linha a linha desligada", "translate");
+  }, "Tradução linha a linha");
   const renderGptRows = () => {
     keyRow.sub.textContent = S.hasApiKey ? "Configurada" : "Não configurada";
     aiSw.input.checked = !!S.settings.aiEnabled;
@@ -1878,7 +1878,7 @@ function openSettings(focusKey = null, openKey = false) {
       "div",
       { class: "s-card" },
       row("sparkle", "", "Sugerir correções antes de salvar", "Só erros de digitação, frases em inglês", aiSw),
-      row("translate", "", "Traduzir as frases", "Botão Traduzir ao lado da contagem: a tradução fica embaixo de cada parte da frase", trSw),
+      row("translate", "", "Tradução linha a linha", "Botão ao lado da contagem: o português fica embaixo de cada parte da frase", trSw),
       keyRow,
     ),
     h("p", {
@@ -2277,7 +2277,7 @@ function apiKeyDialog() {
     input.addEventListener("keydown", (e) => e.key === "Enter" && save.click());
     d.box.append(
       h("h3", { text: "Chave da API da OpenAI" }),
-      h("p", { text: `A revisão, a tradução e o meaning usam o ChatGPT (modelo ${S.gpt.model}) com a sua chave da API da OpenAI. Ela fica guardada só neste computador, protegida pelo sistema.` }),
+      h("p", { text: `A revisão, a tradução linha a linha e o meaning usam o ChatGPT (modelo ${S.gpt.model}) com a sua chave da API da OpenAI. Ela fica guardada só neste computador, protegida pelo sistema.` }),
       input,
       err,
       h("p", { style: "margin-top:10px;font-size:13px" }, h("a", { href: "#", text: "Criar uma chave em platform.openai.com (API keys)", onclick: (e) => (e.preventDefault(), rf.openExternal("https://platform.openai.com/api-keys")) })),

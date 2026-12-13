@@ -195,7 +195,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
                 return;
             }
             prefs.setTranslateEnabled(on);
-            Ui.pill(this, on ? "Tradução ligada · o botão Traduzir fica ao lado da contagem" : "Tradução desligada", R.drawable.ic_translate);
+            Ui.pill(this, on ? "Tradução linha a linha ligada · o botão fica ao lado da contagem" : "Tradução linha a linha desligada", R.drawable.ic_translate);
         });
         findViewById(R.id.rowApiKey).setOnClickListener(v -> showApiKeyDialog());
         ((TextView) findViewById(R.id.gptUsageNote)).setText("Conta os tokens usados neste celular. Preço do " + OpenAi.MODEL + ": "
@@ -608,13 +608,13 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
                 .setNegativeButton("Cancelar", null);
         if (has) b.setNeutralButton("Remover", (d, w) -> {
             prefs.setGptKey(null);
-            Ui.pill(this, "Chave removida · tradução desligada");
+            Ui.pill(this, "Chave removida · tradução linha a linha desligada");
         });
         AlertDialog d = b.create();
         d.setOnDismissListener(x -> {
             if (forTranslate && saved[0]) {
                 prefs.setTranslateEnabled(true);
-                Ui.pill(this, "Tradução ligada · o botão Traduzir fica ao lado da contagem", R.drawable.ic_translate);
+                Ui.pill(this, "Tradução linha a linha ligada · o botão fica ao lado da contagem", R.drawable.ic_translate);
             }
             bind();
         });
