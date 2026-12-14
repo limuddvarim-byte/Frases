@@ -452,9 +452,9 @@ try {
     await fresh.locator(".text").click({ button: "right" });
     await page.click('.menu button:has-text("Tirar o meaning")');
     await fresh.locator(".meaning").waitFor({ state: "hidden" });
-    // "a red car" = "um carro vermelho": o grupo fica junto e os pedaços formam a frase. Se o
-    // ChatGPT não seguir as regras (resposta de teste de "Does she know you?"), a frase natural vai
-    // embaixo, e uma palavra sem tradução mostra o papel dela em cinza e itálico
+    // "a red car" = "um carro vermelho": as partes formam a frase e ficam como vieram. Se as
+    // partes não formarem a tradução inteira (resposta de teste de "Does she know you?"), a frase
+    // fica numa parte só, com a tradução inteira embaixo
     for (const phrase of ["She has a red car.", "Does she know you?"]) {
       await page.click(".textbox");
       await page.keyboard.type(phrase);
@@ -464,22 +464,19 @@ try {
     await page.waitForSelector(".tr-btn:not(.done)");
     await page.click(".tr-btn");
     await page.waitForSelector('.pill:has-text("2 frases traduzidas")', { timeout: 8000 });
-    // Traduzida, cada palavra fica num bloco: a frase é achada pela palavra em inglês
+    // Traduzida, cada parte fica num bloco: a frase é achada pelo inglês de uma parte
     const byWord = (word) => page.locator(".card").filter({ has: page.locator(".ge", { hasText: new RegExp(`^${word}$`) }) });
     const car = byWord("a red car.");
     await car.locator(".gp").first().waitFor();
     assert.deepEqual(await car.locator(".gp").allInnerTexts(), ["Ela", "tem", "um carro vermelho."]);
     assert.equal(await car.locator(".gl-whole").count(), 0);
-    const q = byWord("Does");
-    const [lastWord, whole] = await Promise.all([q.locator(".gp").last().boundingBox(), q.locator(".gl-whole").boundingBox()]);
-    assert.ok(whole.y > lastWord.y + lastWord.height - 1, "a frase natural fica embaixo das partes");
-    assert.equal(await colorOf(q.locator(".gl-whole")), "rgb(37, 87, 214)");
-    assert.equal(await q.locator(".gp.gn").innerText(), "(pergunta)");
-    assert.equal(await colorOf(q.locator(".gp.gn")), "rgb(138, 144, 156)");
-    assert.equal(await q.locator(".gp.gn").evaluate((e) => getComputedStyle(e).fontStyle), "italic");
-    assert.equal(await q.locator(".gl-whole").innerText(), "Ela conhece você?");
+    const q = byWord("Does she know you\\?");
+    assert.deepEqual(await q.locator(".gp").allInnerTexts(), ["Ela conhece você?"]);
+    assert.equal(await q.locator(".gl-whole").count(), 0);
+    assert.equal(await q.locator(".gp.gn").count(), 0);
+    assert.equal(await colorOf(q.locator(".gp")), "rgb(37, 87, 214)");
     await q.scrollIntoViewIfNeeded();
-    await shot("grupos_de_palavras");
+    await shot("traducao_por_partes");
     // Tradução desligada: some o botão e a tradução embaixo das frases
     await page.evaluate(() => window.rf.setSettings({ translateEnabled: false }));
     await page.waitForSelector(".drawer", { state: "detached" });

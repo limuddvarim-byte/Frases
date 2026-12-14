@@ -129,7 +129,7 @@ final class FakeOpenAi implements OpenAi.Http {
             return line("Não pergunte de onde vem o trovão.", chunk("Ask not", "Não pergunte", 0), chunk("whence", "de onde", 0),
                     chunk("the thunder comes.", "vem o trovão.", 0));
         }
-        // Uma resposta fora das regras (uma palavra por parte): os pedaços não formam a frase natural
+        // Uma resposta em que os pedaços não formam a frase inteira: o app junta tudo numa parte só
         if (low.equals("does she know you?")) {
             return line("Ela conhece você?", chunk("Does", "(pergunta)", 0), chunk("she", "ela", 0), chunk("know", "conhece", 0),
                     chunk("you?", "você?", 0));

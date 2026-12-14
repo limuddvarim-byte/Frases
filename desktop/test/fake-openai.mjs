@@ -6,8 +6,8 @@ export const FAKE_KEY = "sk-teste-openai";
 /** Pedidos recebidos (para os testes conferirem). */
 export const calls = [];
 
-// Traduções prontas das frases usadas nos testes da tela, em grupos pequenos de palavras, com a
-// frase natural em "t" (o resto vira uma tradução genérica)
+// Traduções prontas das frases usadas nos testes da tela, em partes, com a tradução da frase
+// inteira em "t" (o resto vira uma tradução genérica)
 const w = (e, p, x = 0) => ({ e, p, x });
 const GLOSS = {
   "i don't know what you're talking about.": {
@@ -22,7 +22,7 @@ const GLOSS = {
     t: "Ela tem um carro vermelho.",
     c: [w("She", "Ela"), w("has", "tem"), w("a red car.", "um carro vermelho.")],
   },
-  // Uma resposta fora das regras (uma palavra por parte): os pedaços não formam a frase natural
+  // Uma resposta em que os pedaços não formam a frase inteira: o app junta tudo numa parte só
   "does she know you?": {
     t: "Ela conhece você?",
     c: [w("Does", "(pergunta)"), w("she", "ela"), w("know", "conhece"), w("you?", "você?")],
