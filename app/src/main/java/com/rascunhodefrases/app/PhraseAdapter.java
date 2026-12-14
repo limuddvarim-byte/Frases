@@ -189,7 +189,7 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
             h.text.setVisibility(View.GONE);
             h.gloss.setVisibility(View.VISIBLE);
             h.gloss.show(rich, parts, sel, tap);
-            // A frase natural embaixo das palavras, quando o português muda a ordem
+            // A frase natural embaixo das partes, se os pedaços em português não a formarem
             String whole = Gloss.wholeLine(tr);
             h.whole.setVisibility(whole.isEmpty() ? View.GONE : View.VISIBLE);
             h.whole.setText(whole);

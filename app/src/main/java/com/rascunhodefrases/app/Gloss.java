@@ -146,8 +146,8 @@ public final class Gloss {
     }
 
     /**
-     * A frase natural vai embaixo das palavras só quando lê diferente delas (por exemplo, quando o
-     * português muda a ordem: "a red car" = "um carro vermelho").
+     * A frase natural vai embaixo das partes só quando lê diferente delas (os pedaços em português, em
+     * ordem, deveriam formar a frase; se o ChatGPT não fizer assim, ela aparece inteira embaixo).
      */
     public static String wholeLine(List<Gpt.Chunk> chunks) {
         String whole = wholeTranslation(chunks);

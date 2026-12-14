@@ -1390,7 +1390,7 @@ public class ScreensTest {
     }
 
     @Test
-    public void wordByWordShowsTheNaturalSentenceAndTheRoleOfWordsWithoutTranslation() throws Exception {
+    public void naturalSentenceUnderThePiecesThatDoNotFormItAndRoleInGray() throws Exception {
         AiAudioTest.useTestKey();
         Prefs prefs = Prefs.get(ctx);
         prefs.setGptKey(FakeOpenAi.KEY);

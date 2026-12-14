@@ -399,10 +399,10 @@ try {
     await page.waitForSelector(".dialog", { state: "detached" });
     assert.equal((await state()).settings.gptUsage.calls, before);
     const card = page.locator('.card:has-text("talking about")');
-    // Palavra por palavra: cada palavra com o português embaixo; a expressão fica junta
-    assert.deepEqual(await card.locator(".gp").allInnerTexts(), ["Eu", "não", "sei", "do que", "você está", "falando."]);
-    assert.equal(await card.locator(".gx .gp").innerText(), "falando.", "a expressão fica destacada");
-    // As palavras já leem como a frase natural: nada a mais embaixo
+    // Grupos pequenos de palavras, cada um com o seu pedaço em português; a expressão fica junta
+    assert.deepEqual(await card.locator(".gp").allInnerTexts(), ["Eu", "não sei", "do que você está falando."]);
+    assert.equal(await card.locator(".gx .gp").innerText(), "do que você está falando.", "a expressão fica destacada");
+    // Os pedaços já formam a frase natural: nada a mais embaixo
     assert.equal(await card.locator(".gl-whole").count(), 0);
     // Cores: a expressão em laranja, o resto no azul do app
     const colorOf = (loc) => loc.evaluate((el) => getComputedStyle(el).color);
@@ -452,8 +452,9 @@ try {
     await fresh.locator(".text").click({ button: "right" });
     await page.click('.menu button:has-text("Tirar o meaning")');
     await fresh.locator(".meaning").waitFor({ state: "hidden" });
-    // Quando o português muda a ordem, a frase natural vai embaixo das palavras; uma palavra sem
-    // tradução mostra o papel dela em cinza e itálico
+    // "a red car" = "um carro vermelho": o grupo fica junto e os pedaços formam a frase. Se o
+    // ChatGPT não seguir as regras (resposta de teste de "Does she know you?"), a frase natural vai
+    // embaixo, e uma palavra sem tradução mostra o papel dela em cinza e itálico
     for (const phrase of ["She has a red car.", "Does she know you?"]) {
       await page.click(".textbox");
       await page.keyboard.type(phrase);
@@ -465,20 +466,20 @@ try {
     await page.waitForSelector('.pill:has-text("2 frases traduzidas")', { timeout: 8000 });
     // Traduzida, cada palavra fica num bloco: a frase é achada pela palavra em inglês
     const byWord = (word) => page.locator(".card").filter({ has: page.locator(".ge", { hasText: new RegExp(`^${word}$`) }) });
-    const car = byWord("red");
+    const car = byWord("a red car.");
     await car.locator(".gp").first().waitFor();
-    assert.deepEqual(await car.locator(".gp").allInnerTexts(), ["Ela", "tem", "um", "vermelho", "carro."]);
-    assert.equal(await car.locator(".gl-whole").innerText(), "Ela tem um carro vermelho.");
-    const [lastWord, whole] = await Promise.all([car.locator(".gp").last().boundingBox(), car.locator(".gl-whole").boundingBox()]);
-    assert.ok(whole.y > lastWord.y + lastWord.height - 1, "a frase natural fica embaixo das palavras");
-    assert.equal(await colorOf(car.locator(".gl-whole")), "rgb(37, 87, 214)");
+    assert.deepEqual(await car.locator(".gp").allInnerTexts(), ["Ela", "tem", "um carro vermelho."]);
+    assert.equal(await car.locator(".gl-whole").count(), 0);
     const q = byWord("Does");
+    const [lastWord, whole] = await Promise.all([q.locator(".gp").last().boundingBox(), q.locator(".gl-whole").boundingBox()]);
+    assert.ok(whole.y > lastWord.y + lastWord.height - 1, "a frase natural fica embaixo das partes");
+    assert.equal(await colorOf(q.locator(".gl-whole")), "rgb(37, 87, 214)");
     assert.equal(await q.locator(".gp.gn").innerText(), "(pergunta)");
     assert.equal(await colorOf(q.locator(".gp.gn")), "rgb(138, 144, 156)");
     assert.equal(await q.locator(".gp.gn").evaluate((e) => getComputedStyle(e).fontStyle), "italic");
     assert.equal(await q.locator(".gl-whole").innerText(), "Ela conhece você?");
     await q.scrollIntoViewIfNeeded();
-    await shot("palavra_por_palavra");
+    await shot("grupos_de_palavras");
     // Tradução desligada: some o botão e a tradução embaixo das frases
     await page.evaluate(() => window.rf.setSettings({ translateEnabled: false }));
     await page.waitForSelector(".drawer", { state: "detached" });

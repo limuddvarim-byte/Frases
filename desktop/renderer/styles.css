@@ -817,7 +817,7 @@ a { color: var(--blue); }
 .card .gl-full { display: block; margin-top: 4px; color: var(--tr); font-size: 13.5px; font-weight: 500; white-space: normal; }
 /* Palavra sem tradução: o papel dela entre parênteses, em cinza e itálico */
 .card .g .gp.gn { color: var(--note); font-style: italic; font-weight: 500; }
-/* A frase natural, embaixo das palavras, quando o português muda a ordem */
+/* A frase natural, embaixo das partes, se os pedaços em português não a formarem */
 .card .gl-whole {
   flex-basis: 100%; margin-top: -1px; padding-top: 6px; border-top: 1px solid var(--line2);
   color: var(--tr); font-size: 13.5px; font-weight: 500; line-height: 1.4;

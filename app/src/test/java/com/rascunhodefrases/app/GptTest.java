@@ -42,9 +42,9 @@ import java.util.UUID;
 @LooperMode(LooperMode.Mode.PAUSED)
 public class GptTest {
     /** O mesmo valor do teste do computador: as instruções têm de ser idênticas nos dois apps. */
-    private static final String GPT_PROMPTS_HASH = "268a92f308476b8d";
+    private static final String GPT_PROMPTS_HASH = "c6ad99128d6a9ddb";
     /** Identificador de expressões e Selecionador de contexto: o mesmo valor do teste do computador. */
-    private static final String EXPLAIN_PROMPTS_HASH = "4bb2a9f39f1754d9";
+    private static final String EXPLAIN_PROMPTS_HASH = "d0183af1e5eaa417";
 
     private Context ctx;
     private Prefs prefs;
@@ -152,14 +152,14 @@ public class GptTest {
     @Test
     public void instructionsAreTheSameAsTheDesktopApp() throws Exception {
         assertEquals(GPT_PROMPTS_HASH, sha16(String.join("\n---\n", Gpt.SYSTEM_PROMPT, Gpt.TRANSLATE_PROMPT, Gpt.MEANING_PROMPT)));
-        assertTrue(Gpt.TRANSLATE_PROMPT.contains("idioms, phrasal verbs"));
+        assertTrue(Gpt.TRANSLATE_PROMPT.contains("idiom, phrasal verb"));
         assertTrue(Gpt.MEANING_PROMPT.contains("simple English"));
     }
 
     @Test
     public void shortAnswersSmallLimitsAndSeveralPhrasesPerRequest() {
         assertEquals(8, Gpt.BATCH);
-        // Palavra por palavra a resposta é maior, mas o limite continua perto do necessário
+        // Muitas partes por frase: o limite tem folga, mas continua perto do necessário
         assertTrue(Gpt.translateLimit(Arrays.asList("I gotta take off now, see ya!")) < 500);
         assertTrue(Gpt.meaningLimit(Arrays.asList("take off")) <= 300);
         assertTrue(Gpt.reviewLimit("hi") <= 210);
@@ -181,8 +181,8 @@ public class GptTest {
         assertEquals(1, fake.count("/v1/responses"));
         assertEquals(2, got.size());
         assertEquals("Eu", got.get(0).get(0).p);
-        assertEquals("não", got.get(0).get(1).p);
-        assertTrue(got.get(0).get(5).x);
+        assertEquals("não sei", got.get(0).get(1).p);
+        assertTrue(got.get(0).get(2).x);
         assertEquals("take off", got.get(1).get(2).e);
         assertEquals("ir embora", got.get(1).get(2).p);
         // A frase natural vai no fim
@@ -226,8 +226,8 @@ public class GptTest {
     }
 
     @Test
-    public void wordByWordWithTheNaturalSentenceAtTheEnd() throws Exception {
-        // As palavras ficam como vieram, mesmo quando o português muda a ordem; a frase natural vai no fim
+    public void smallGroupsWithTheNaturalSentenceAtTheEnd() throws Exception {
+        // As partes ficam como vieram (mesmo se não formarem a frase natural); a frase natural vai no fim
         List<Gpt.Chunk> car = Gpt.chunksForLine("She has a red car.", "Ela tem um carro vermelho.",
                 chunks("She", "Ela", "0", "has", "tem", "0", "a", "um", "0", "red", "vermelho", "0", "car.", "carro.", "0"));
         assertEquals(6, car.size());
@@ -250,12 +250,12 @@ public class GptTest {
         assertEquals("Eu vou embora agora", one.get(0).p);
         assertNull(Gpt.chunksForLine("Go", "", new JSONArray()));
         assertEquals("ação", Gpt.lettersOnly("  Ação!? "));
-        // As instruções: frase natural primeiro, depois uma parte por palavra, todas com equivalente
+        // As instruções: frase natural primeiro; depois grupos pequenos, cujos pedaços formam a frase
         assertTrue(Gpt.TRANSLATE_PROMPT.contains("first write in \"t\" the translation of the whole line"));
-        assertTrue(Gpt.TRANSLATE_PROMPT.contains("one chunk for each word"));
-        assertTrue(Gpt.TRANSLATE_PROMPT.contains("Give every word an equivalent"));
-        assertTrue(Gpt.TRANSLATE_PROMPT.contains("\"Does\" = \"(pergunta)\""));
-        assertTrue(Gpt.TRANSLATE_PROMPT.contains("cannot be understood from their separate words: keep each one whole in one chunk"));
+        assertTrue(Gpt.TRANSLATE_PROMPT.contains("The \"p\" values joined in order must be exactly \"t\""));
+        assertTrue(Gpt.TRANSLATE_PROMPT.contains("Make each group as small as possible"));
+        assertTrue(Gpt.TRANSLATE_PROMPT.contains("\"Ask not\" = \"Não pergunte\", \"whence\" = \"de onde\""));
+        assertTrue(Gpt.TRANSLATE_PROMPT.contains("Keep each idiom, phrasal verb, slang term or fixed expression whole in one group"));
         JSONObject line = Gpt.translateSchema().getJSONObject("properties").getJSONObject("l").getJSONObject("items");
         assertEquals("[\"i\",\"t\",\"c\"]", line.getJSONArray("required").toString());
     }
@@ -361,7 +361,7 @@ public class GptTest {
     }
 
     @Test
-    public void wordByWordShowsTheNaturalSentenceWhenTheOrderChanges() {
+    public void naturalSentenceShowsWhenThePiecesDoNotFormIt() {
         List<Gpt.Chunk> car = Arrays.asList(new Gpt.Chunk("She", "Ela", false), new Gpt.Chunk("has", "tem", false), new Gpt.Chunk("a", "um", false),
                 new Gpt.Chunk("red", "vermelho", false), new Gpt.Chunk("car.", "carro.", false), Gpt.Chunk.whole("Ela tem um carro vermelho."));
         List<Gloss.Part> parts = Gloss.align("She has a red car.", car);

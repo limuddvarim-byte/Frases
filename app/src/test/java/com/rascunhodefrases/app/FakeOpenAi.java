@@ -101,7 +101,7 @@ final class FakeOpenAi implements OpenAi.Http {
         return new JSONObject().put("e", e).put("p", p).put("x", x);
     }
 
-    /** A tradução de uma linha, palavra por palavra, com a frase natural: {t, c}. */
+    /** A tradução de uma linha, em grupos pequenos de palavras, com a frase natural: {t, c}. */
     private static JSONObject line(String t, JSONObject... c) throws JSONException {
         JSONArray a = new JSONArray();
         for (JSONObject k : c) a.put(k);
@@ -111,21 +111,25 @@ final class FakeOpenAi implements OpenAi.Http {
     private static JSONObject gloss(String line) throws JSONException {
         String low = line.toLowerCase(Locale.ROOT);
         if (low.equals("i don't know what you're talking about.")) {
-            return line("Eu não sei do que você está falando.", chunk("I", "Eu", 0), chunk("don't", "não", 0), chunk("know", "sei", 0),
-                    chunk("what", "do que", 0), chunk("you're", "você está", 0), chunk("talking about.", "falando.", 1));
+            return line("Eu não sei do que você está falando.", chunk("I", "Eu", 0), chunk("don't know", "não sei", 0),
+                    chunk("what you're talking about.", "do que você está falando.", 1));
         }
         if (low.equals("i gotta **take off** now, see ya!")) {
             return line("Eu tenho que ir embora agora, até mais!", chunk("I", "Eu", 0), chunk("gotta", "tenho que", 0),
                     chunk("take off", "ir embora", 1), chunk("now,", "agora,", 0), chunk("see ya!", "até mais!", 1));
         }
         if (low.equals("it's not **rocket science**, you know.")) {
-            return line("Não é nenhum bicho de sete cabeças, sabe.", chunk("It's", "É", 0), chunk("not", "não", 0),
+            return line("Não é nenhum bicho de sete cabeças, sabe.", chunk("It's not", "Não é", 0),
                     chunk("rocket science,", "nenhum bicho de sete cabeças,", 1), chunk("you know.", "sabe.", 1));
         }
         if (low.equals("she has a red car.")) {
-            return line("Ela tem um carro vermelho.", chunk("She", "Ela", 0), chunk("has", "tem", 0), chunk("a", "um", 0),
-                    chunk("red", "vermelho", 0), chunk("car.", "carro.", 0));
+            return line("Ela tem um carro vermelho.", chunk("She", "Ela", 0), chunk("has", "tem", 0), chunk("a red car.", "um carro vermelho.", 0));
         }
+        if (low.equals("ask not whence the thunder comes.")) {
+            return line("Não pergunte de onde vem o trovão.", chunk("Ask not", "Não pergunte", 0), chunk("whence", "de onde", 0),
+                    chunk("the thunder comes.", "vem o trovão.", 0));
+        }
+        // Uma resposta fora das regras (uma palavra por parte): os pedaços não formam a frase natural
         if (low.equals("does she know you?")) {
             return line("Ela conhece você?", chunk("Does", "(pergunta)", 0), chunk("she", "ela", 0), chunk("know", "conhece", 0),
                     chunk("you?", "você?", 0));

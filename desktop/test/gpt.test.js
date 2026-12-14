@@ -57,7 +57,7 @@ test("as instruções são as mesmas do app Android", () => {
 test("respostas curtas: limites de tokens pequenos e várias frases por pedido", () => {
   assert.ok(ai.reviewLimit("I dont know") < 300);
   assert.ok(ai.meaningLimit(["take off"]) <= 300);
-  // Palavra por palavra a resposta é maior, mas o limite continua perto do necessário
+  // Muitas partes por frase: o limite tem folga, mas continua perto do necessário
   assert.ok(ai.translateLimit(["I gotta take off now, see ya!"]) < 500);
   assert.ok(ai.BATCH >= 5);
 });
@@ -108,8 +108,8 @@ test("respostas estranhas: partes vazias saem, linhas que faltam ficam sem tradu
   assert.deepEqual(got[1], [{ e: "Go", p: "Vá", x: 1 }, { t: "Vá" }]);
 });
 
-test("palavra por palavra: cada palavra com o português embaixo e a frase natural no fim", () => {
-  // As palavras ficam como vieram, mesmo quando o português muda a ordem; a frase natural vai no fim
+test("grupos de palavras: cada grupo com o seu pedaço em português e a frase natural no fim", () => {
+  // As partes ficam como vieram (mesmo se não formarem a frase natural); a frase natural vai no fim
   const car = [{ e: "She", p: "Ela", x: 0 }, { e: "has", p: "tem", x: 0 }, { e: "a", p: "um", x: 0 }, { e: "red", p: "vermelho", x: 0 }, { e: "car.", p: "carro.", x: 0 }];
   assert.deepEqual(ai.chunksForLine("She has a red car.", "Ela tem um carro vermelho.", car), [...car, { t: "Ela tem um carro vermelho." }]);
   // Sem a tradução inteira (resposta antiga): as partes como vieram
@@ -120,14 +120,15 @@ test("palavra por palavra: cada palavra com o português embaixo e a frase natur
   // A frase natural guardada passa pela limpeza (e só a primeira vale); lixo sai
   assert.deepEqual(ai.cleanChunks([{ e: "Go", p: "Vá", x: 0 }, { t: "  Vá  embora " }, { t: "outra" }, { t: 5 }]), [{ e: "Go", p: "Vá", x: 0 }, { t: "Vá embora" }]);
   assert.equal(ai.cleanChunks([{ t: "só a frase" }]), null);
-  // As instruções: frase natural primeiro, depois uma parte por palavra, todas com equivalente
+  // As instruções: frase natural primeiro; depois grupos pequenos, cujos pedaços formam a frase
   assert.match(ai.TRANSLATE_PROMPT, /first write in "t" the translation of the whole line/);
-  assert.match(ai.TRANSLATE_PROMPT, /Never translate "t" word by word/);
-  assert.match(ai.TRANSLATE_PROMPT, /one chunk for each word/);
-  assert.match(ai.TRANSLATE_PROMPT, /Give every word an equivalent/);
-  assert.match(ai.TRANSLATE_PROMPT, /"Does" = "\(pergunta\)"/);
-  // Phrasal verbs e expressões que não se entendem ao pé da letra ficam juntos
-  assert.match(ai.TRANSLATE_PROMPT, /cannot be understood from their separate words: keep each one whole in one chunk/);
+  assert.match(ai.TRANSLATE_PROMPT, /Never translate word by word/);
+  assert.match(ai.TRANSLATE_PROMPT, /The "p" values joined in order must be exactly "t"/);
+  assert.match(ai.TRANSLATE_PROMPT, /Make each group as small as possible/);
+  assert.match(ai.TRANSLATE_PROMPT, /"Ask not" = "Não pergunte", "whence" = "de onde", "the thunder comes\." = "vem o trovão\."/);
+  assert.match(ai.TRANSLATE_PROMPT, /"had literally" = "literalmente tinham"/);
+  // Phrasal verbs e expressões ficam juntos
+  assert.match(ai.TRANSLATE_PROMPT, /Keep each idiom, phrasal verb, slang term or fixed expression whole in one group/);
   assert.match(ai.TRANSLATE_PROMPT, /"beat the pants off me" = "me dado uma surra daquelas" \(x 1\)/);
   assert.deepEqual(ai.TRANSLATE_SCHEMA.properties.l.items.required, ["i", "t", "c"]);
   assert.equal(ai.cleanChunks("x"), null);
@@ -200,7 +201,7 @@ test("tradução alinhada embaixo de cada parte, com a formatação do inglês",
   assert.equal(fullTranslation([...chunks, { t: "Tenho que ir, até!" }]), "Tenho que ir, até!");
 });
 
-test("palavra por palavra: a frase natural embaixo quando a ordem muda, e o papel da palavra em cinza", () => {
+test("pedaços que não formam a frase natural: ela vai inteira embaixo; o papel de uma palavra em cinza", () => {
   const car = [{ e: "She", p: "Ela", x: 0 }, { e: "has", p: "tem", x: 0 }, { e: "a", p: "um", x: 0 }, { e: "red", p: "vermelho", x: 0 }, { e: "car.", p: "carro.", x: 0 }, { t: "Ela tem um carro vermelho." }];
   const parts = alignChunks("She has a red car.", car);
   assert.equal(parts.length, 5, "a frase natural não fica embaixo de nenhuma palavra");
@@ -312,12 +313,12 @@ test("chave da OpenAI separada; a chave antiga da Anthropic sai ao salvar", () =
 });
 
 /** Resumo das instruções (o mesmo no teste do Android). */
-const GPT_PROMPTS_HASH = "268a92f308476b8d";
+const GPT_PROMPTS_HASH = "c6ad99128d6a9ddb";
 
 // ---------- Identificador de expressões e Selecionador de contexto ----------
 
 /** Resumo das instruções novas (o mesmo no teste do Android). */
-const EXPLAIN_PROMPTS_HASH = "4bb2a9f39f1754d9";
+const EXPLAIN_PROMPTS_HASH = "d0183af1e5eaa417";
 
 test("explicações: instruções iguais às do Android, e a tradução continua com as mesmas instruções", () => {
   const hash = crypto

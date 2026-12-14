@@ -40,7 +40,7 @@
             android:layout_height="wrap_content"
             android:visibility="gone" />
 
-        <!-- A frase natural em português, embaixo das palavras, quando a ordem muda -->
+        <!-- A frase natural em português, embaixo das partes, se os pedaços não a formarem -->
         <TextView
             android:id="@+id/wholeText"
             android:layout_width="match_parent"

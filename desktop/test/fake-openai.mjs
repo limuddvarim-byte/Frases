@@ -6,13 +6,13 @@ export const FAKE_KEY = "sk-teste-openai";
 /** Pedidos recebidos (para os testes conferirem). */
 export const calls = [];
 
-// Traduções prontas das frases usadas nos testes da tela, palavra por palavra, com a frase natural
-// em "t" (o resto vira uma tradução genérica)
+// Traduções prontas das frases usadas nos testes da tela, em grupos pequenos de palavras, com a
+// frase natural em "t" (o resto vira uma tradução genérica)
 const w = (e, p, x = 0) => ({ e, p, x });
 const GLOSS = {
   "i don't know what you're talking about.": {
     t: "Eu não sei do que você está falando.",
-    c: [w("I", "Eu"), w("don't", "não"), w("know", "sei"), w("what", "do que"), w("you're", "você está"), w("talking about.", "falando.", 1)],
+    c: [w("I", "Eu"), w("don't know", "não sei"), w("what you're talking about.", "do que você está falando.", 1)],
   },
   "i gotta **take off** now, see ya!": {
     t: "Eu tenho que ir embora agora, até mais!",
@@ -20,8 +20,9 @@ const GLOSS = {
   },
   "she has a red car.": {
     t: "Ela tem um carro vermelho.",
-    c: [w("She", "Ela"), w("has", "tem"), w("a", "um"), w("red", "vermelho"), w("car.", "carro.")],
+    c: [w("She", "Ela"), w("has", "tem"), w("a red car.", "um carro vermelho.")],
   },
+  // Uma resposta fora das regras (uma palavra por parte): os pedaços não formam a frase natural
   "does she know you?": {
     t: "Ela conhece você?",
     c: [w("Does", "(pergunta)"), w("she", "ela"), w("know", "conhece"), w("you?", "você?")],
