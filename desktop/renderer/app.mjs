@@ -1050,6 +1050,12 @@ function plainOffset(node, offset) {
   const [n, o] = textPoint(node, offset);
   const el = n.nodeType === Node.TEXT_NODE ? n.parentElement : n;
   if (!el) return null;
+  // Na frase natural embaixo das palavras: conta como o fim da frase
+  if (el.closest(".gl-whole")) {
+    const ges = el.closest(".text")?.querySelectorAll(".ge") || [];
+    const last = ges[ges.length - 1];
+    return last ? Number(last.dataset.s) + last.textContent.length : null;
+  }
   // No português (embaixo de uma parte, ou a tradução inteira): conta como o fim do inglês dessa parte
   const pt = el.closest(".gp, .gl-full");
   if (pt) {

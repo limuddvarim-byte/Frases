@@ -144,6 +144,8 @@ public class ScreenshotTest {
         java.util.List<Long> mine = new java.util.ArrayList<>();
         mine.add(db.insert(bold("It's not rocket science, you know.", "rocket science"), "It's not rocket science, you know.", now - 2000));
         mine.add(db.insert(SpanCodec.encode("I don't know what you're talking about."), "I don't know what you're talking about.", now - 1000));
+        mine.add(db.insert(SpanCodec.encode("Does she know you?"), "Does she know you?", now - 4000));
+        mine.add(db.insert(SpanCodec.encode("She has a red car."), "She has a red car.", now - 3000));
         mine.add(db.insert(bold("I gotta take off now, see ya!", "take off"), "I gotta take off now, see ya!", now));
         try {
             try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
@@ -158,6 +160,12 @@ public class ScreenshotTest {
                         idle();
                         save(a.getWindow().getDecorView(), "13_traducao");
                         RecyclerView list = a.findViewById(R.id.list);
+                        // Mais embaixo: a frase natural quando a ordem muda, e "(pergunta)" em cinza
+                        list.scrollToPosition(list.getAdapter().getItemCount() - 1);
+                        idle();
+                        save(a.getWindow().getDecorView(), "13c_palavra_por_palavra");
+                        list.scrollToPosition(0);
+                        idle();
                         RecyclerView.ViewHolder vh = list.findViewHolderForAdapterPosition(1);
                         vh.itemView.findViewById(R.id.card).performLongClick();
                         idle();

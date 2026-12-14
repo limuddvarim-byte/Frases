@@ -11,7 +11,7 @@ import * as ai from "../main/ai.js";
 import { Store } from "../main/store.js";
 import { Secure } from "../main/secure.js";
 import { RichText } from "../renderer/lib/richtext.mjs";
-import { alignChunks, glossHtml, meaningHtml, notesHtml, fullTranslation, usageSummary, fmtCount, fmtUsd } from "../renderer/lib/gloss.mjs";
+import { alignChunks, glossHtml, meaningHtml, notesHtml, fullTranslation, wholeTranslation, wholeLine, isRole, usageSummary, fmtCount, fmtUsd } from "../renderer/lib/gloss.mjs";
 import { FAKE_KEY, fakeOpenAiFetch, calls } from "./fake-openai.mjs";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "rf-gpt-"));
@@ -57,7 +57,8 @@ test("as instruções são as mesmas do app Android", () => {
 test("respostas curtas: limites de tokens pequenos e várias frases por pedido", () => {
   assert.ok(ai.reviewLimit("I dont know") < 300);
   assert.ok(ai.meaningLimit(["take off"]) <= 300);
-  assert.ok(ai.translateLimit(["I gotta take off now, see ya!"]) < 400);
+  // Palavra por palavra a resposta é maior, mas o limite continua perto do necessário
+  assert.ok(ai.translateLimit(["I gotta take off now, see ya!"]) < 500);
   assert.ok(ai.BATCH >= 5);
 });
 
@@ -85,8 +86,10 @@ test("tradução: várias frases num pedido, cada parte com o inglês e o portug
   const lines = [ai.lineFor(content("I gotta take off now, see ya!", [["b", 8, 16]])), "Hello there friend"];
   const got = await ai.translateLines(FAKE_KEY, lines, opts({ onUsage: (u) => (used = u) }));
   assert.equal(got.length, 2);
-  assert.deepEqual(got[0][1], { e: "take off", p: "ir embora", x: 1 });
-  assert.equal(got[1][0].e, "Hello there");
+  assert.deepEqual(got[0][2], { e: "take off", p: "ir embora", x: 1 });
+  // A frase natural vai no fim
+  assert.deepEqual(got[0].at(-1), { t: "Eu tenho que ir embora agora, até mais!" });
+  assert.equal(got[1][0].e, "Hello");
   assert.ok(used.input > 0 && used.output > 0);
 });
 
@@ -102,32 +105,30 @@ test("meaning: explicação em inglês de cada destaque", async () => {
 test("respostas estranhas: partes vazias saem, linhas que faltam ficam sem tradução", () => {
   const got = ai.parseTranslation({ l: [{ i: 2, t: "Vá", c: [{ e: "**Go**", p: " Vá ", x: 1 }, { e: "", p: "", x: 0 }] }, { i: 9, t: "", c: [] }] }, ["Hi", "**Go**"]);
   assert.equal(got[0], null);
-  assert.deepEqual(got[1], [{ e: "Go", p: "Vá", x: 1 }]);
+  assert.deepEqual(got[1], [{ e: "Go", p: "Vá", x: 1 }, { t: "Vá" }]);
 });
 
-test("tradução natural: os pedaços juntos têm de formar a tradução inteira, senão vai a frase inteira", () => {
-  // O caso que saiu estranho: "me dar" + "para mim" (os pedaços não formam a frase em português)
-  const bad = [{ e: "Can you", p: "Você pode", x: 0 }, { e: "give it", p: "me dar", x: 0 }, { e: "all", p: "tudo", x: 0 }, { e: "to me?", p: "para mim?", x: 0 }];
-  assert.deepEqual(ai.chunksForLine("Can you give it all to me?", "Você pode me dar tudo?", bad), [{ e: "Can you give it all to me?", p: "Você pode me dar tudo?", x: 0 }]);
-  // Pedaços certos (pontuação e maiúsculas não contam): ficam como vieram
-  const good = [{ e: "Can you", p: "Você pode", x: 0 }, { e: "give it all to me?", p: "me dar tudo?", x: 0 }];
-  assert.deepEqual(ai.chunksForLine("Can you give it all to me?", "você pode me dar tudo", good), good);
-  // Sem a tradução inteira (resposta antiga): os pedaços como vieram
-  assert.deepEqual(ai.chunksForLine("Can you give it all to me?", "", good), good);
-  // Expressão marcada com ** sai sem as marcas na parte única
-  assert.deepEqual(ai.chunksForLine("I **take off** now", "Eu vou embora agora", [{ e: "x", p: "y", x: 0 }]), [{ e: "I take off now", p: "Eu vou embora agora", x: 0 }]);
-  // As instruções pedem a frase inteira primeiro e mostram exemplos
+test("palavra por palavra: cada palavra com o português embaixo e a frase natural no fim", () => {
+  // As palavras ficam como vieram, mesmo quando o português muda a ordem; a frase natural vai no fim
+  const car = [{ e: "She", p: "Ela", x: 0 }, { e: "has", p: "tem", x: 0 }, { e: "a", p: "um", x: 0 }, { e: "red", p: "vermelho", x: 0 }, { e: "car.", p: "carro.", x: 0 }];
+  assert.deepEqual(ai.chunksForLine("She has a red car.", "Ela tem um carro vermelho.", car), [...car, { t: "Ela tem um carro vermelho." }]);
+  // Sem a tradução inteira (resposta antiga): as partes como vieram
+  assert.deepEqual(ai.chunksForLine("She has a red car.", "", car), car);
+  // Sem partes que sirvam: uma parte só, sem as marcas **
+  assert.deepEqual(ai.chunksForLine("I **take off** now", "Eu vou embora agora", []), [{ e: "I take off now", p: "Eu vou embora agora", x: 0 }]);
+  assert.equal(ai.chunksForLine("Go", "", []), null);
+  // A frase natural guardada passa pela limpeza (e só a primeira vale); lixo sai
+  assert.deepEqual(ai.cleanChunks([{ e: "Go", p: "Vá", x: 0 }, { t: "  Vá  embora " }, { t: "outra" }, { t: 5 }]), [{ e: "Go", p: "Vá", x: 0 }, { t: "Vá embora" }]);
+  assert.equal(ai.cleanChunks([{ t: "só a frase" }]), null);
+  // As instruções: frase natural primeiro, depois uma parte por palavra, todas com equivalente
   assert.match(ai.TRANSLATE_PROMPT, /first write in "t" the translation of the whole line/);
-  assert.match(ai.TRANSLATE_PROMPT, /Never translate word by word/);
-  // Cada pedaço traduz só as suas palavras ("before" = "antes" no pedaço "before.", não "literalmente")
-  assert.match(ai.TRANSLATE_PROMPT, /Each "p" translates only the words of its own chunk/);
-  assert.match(ai.TRANSLATE_PROMPT, /"They had literally" = "Eles literalmente tinham"/);
-  const surra = [
-    { e: "They had literally", p: "Eles literalmente tinham", x: 0 },
-    { e: "beat the pants off me", p: "me dado uma surra daquelas", x: 1 },
-    { e: "before.", p: "antes.", x: 0 },
-  ];
-  assert.deepEqual(ai.chunksForLine("They had literally beat the pants off me before.", "Eles literalmente tinham me dado uma surra daquelas antes.", surra), surra);
+  assert.match(ai.TRANSLATE_PROMPT, /Never translate "t" word by word/);
+  assert.match(ai.TRANSLATE_PROMPT, /one chunk for each word/);
+  assert.match(ai.TRANSLATE_PROMPT, /Give every word an equivalent/);
+  assert.match(ai.TRANSLATE_PROMPT, /"Does" = "\(pergunta\)"/);
+  // Phrasal verbs e expressões que não se entendem ao pé da letra ficam juntos
+  assert.match(ai.TRANSLATE_PROMPT, /cannot be understood from their separate words: keep each one whole in one chunk/);
+  assert.match(ai.TRANSLATE_PROMPT, /"beat the pants off me" = "me dado uma surra daquelas" \(x 1\)/);
   assert.deepEqual(ai.TRANSLATE_SCHEMA.properties.l.items.required, ["i", "t", "c"]);
   assert.equal(ai.cleanChunks("x"), null);
   assert.equal(ai.cleanMeaning([{ w: "", d: "x" }]), null);
@@ -189,10 +190,34 @@ test("tradução alinhada embaixo de cada parte, com a formatação do inglês",
   assert.match(html, /<span class="g gx"><span class="ge" data-s="8"><span style="font-weight:700">take off<\/span><\/span><span class="gp">ir embora<\/span><\/span>/);
   // Aspas trocadas pelo ChatGPT ainda batem
   assert.ok(alignChunks("Don’t do that", [{ e: "Don't", p: "Não", x: 0 }, { e: "do that", p: "faça isso", x: 0 }]));
-  // Faltou um pedaço: a tradução vai inteira embaixo da frase
+  // Faltou um pedaço: a tradução vai inteira embaixo da frase (a natural, se houver)
   assert.equal(alignChunks("Don't do that", [{ e: "Don't", p: "Não", x: 0 }]), null);
   assert.match(glossHtml(content("Don't do that"), [{ e: "Don't", p: "Não", x: 0 }]), /gl-full">Não</);
+  assert.match(glossHtml(content("Don't do that"), [{ e: "Don't", p: "Não", x: 0 }, { t: "Não faça isso" }]), /gl-full">Não faça isso</);
   assert.equal(fullTranslation(chunks), "Eu tenho que ir embora agora, até mais!");
+  // Palavra por palavra lendo igual à frase natural: nada a mais embaixo
+  assert.doesNotMatch(glossHtml(c, [...chunks, { t: "Eu tenho que ir embora agora, até mais!" }]), /gl-whole/);
+  assert.equal(fullTranslation([...chunks, { t: "Tenho que ir, até!" }]), "Tenho que ir, até!");
+});
+
+test("palavra por palavra: a frase natural embaixo quando a ordem muda, e o papel da palavra em cinza", () => {
+  const car = [{ e: "She", p: "Ela", x: 0 }, { e: "has", p: "tem", x: 0 }, { e: "a", p: "um", x: 0 }, { e: "red", p: "vermelho", x: 0 }, { e: "car.", p: "carro.", x: 0 }, { t: "Ela tem um carro vermelho." }];
+  const parts = alignChunks("She has a red car.", car);
+  assert.equal(parts.length, 5, "a frase natural não fica embaixo de nenhuma palavra");
+  assert.deepEqual(parts.map((p) => p.p), ["Ela", "tem", "um", "vermelho", "carro."]);
+  assert.equal(wholeLine(car), "Ela tem um carro vermelho.");
+  const html = glossHtml(content("She has a red car."), car);
+  assert.match(html, /<span class="ge" data-s="10"><span>red<\/span><\/span><span class="gp">vermelho<\/span>/);
+  assert.match(html, /<span class="gl-whole">Ela tem um carro vermelho\.<\/span>$/);
+  // Sem tradução no português: o papel entre parênteses, em cinza e itálico
+  const q = [{ e: "Does", p: "(pergunta)", x: 0 }, { e: "she", p: "ela", x: 0 }, { e: "know", p: "conhece", x: 0 }, { e: "you?", p: "você?", x: 0 }, { t: "Ela conhece você?" }];
+  const qh = glossHtml(content("Does she know you?"), q);
+  assert.match(qh, /<span class="gp gn">\(pergunta\)<\/span>/);
+  assert.match(qh, /gl-whole">Ela conhece você\?</);
+  assert.ok(isRole("(passado)") && isRole(" (pergunta)? "));
+  assert.ok(!isRole("(eu) vou") && !isRole("vou") && !isRole("()"));
+  assert.equal(wholeTranslation(q), "Ela conhece você?");
+  assert.equal(wholeTranslation(car.slice(0, 5)), "");
 });
 
 test("meaning em HTML com a expressão destacada e o exemplo", () => {
@@ -287,12 +312,12 @@ test("chave da OpenAI separada; a chave antiga da Anthropic sai ao salvar", () =
 });
 
 /** Resumo das instruções (o mesmo no teste do Android). */
-const GPT_PROMPTS_HASH = "d2a0529d2177f300";
+const GPT_PROMPTS_HASH = "268a92f308476b8d";
 
 // ---------- Identificador de expressões e Selecionador de contexto ----------
 
 /** Resumo das instruções novas (o mesmo no teste do Android). */
-const EXPLAIN_PROMPTS_HASH = "d448c6e425234795";
+const EXPLAIN_PROMPTS_HASH = "4bb2a9f39f1754d9";
 
 test("explicações: instruções iguais às do Android, e a tradução continua com as mesmas instruções", () => {
   const hash = crypto
@@ -305,8 +330,11 @@ test("explicações: instruções iguais às do Android, e a tradução continua
   for (const lang of ["pt", "en"]) assert.ok(ai.notesPrompt(lang).startsWith(ai.TRANSLATE_PROMPT + "\n"));
   assert.match(ai.notesPrompt("pt"), /deeper explanation in Brazilian Portuguese/);
   assert.match(ai.notesPrompt("en"), /deeper explanation in simple English/);
-  assert.match(ai.contextPrompt("pt"), /Explain in Brazilian Portuguese/);
-  assert.match(ai.contextPrompt("en"), /Explain in simple English/);
+  // Entender significado: só a parte marcada, bem simples, pensando no estudante
+  assert.match(ai.contextPrompt("pt"), /Explain only the marked part, in Brazilian Portuguese/);
+  assert.match(ai.contextPrompt("en"), /Explain only the marked part, in very simple English \(A2 level\)/);
+  assert.match(ai.contextPrompt("pt"), /Do not explain or translate the rest of the sentence/);
+  assert.match(ai.contextPrompt("pt"), /Think of a beginner: use very simple words/);
   assert.equal(ai.explainLang("en"), "en");
   assert.equal(ai.explainLang("xx"), "pt");
   // Os formatos seguem o modo estrito; a tradução vem antes das explicações
@@ -324,13 +352,14 @@ test("explicações: instruções iguais às do Android, e a tradução continua
   assert.equal(r.model, "gpt-6-luna");
   assert.deepEqual(r.reasoning, { effort: "none" });
   assert.ok(ai.CONTEXT_LIMIT <= 600);
-  assert.ok(ai.translateNotesLimit(["I gotta take off now, see ya!"]) < 700);
+  assert.ok(ai.translateNotesLimit(["I gotta take off now, see ya!"]) < 800);
 });
 
 test("Identificador de expressões: a tradução vem com as explicações, em português ou em inglês", async () => {
   const lines = ["I gotta **take off** now, see ya!", "Hello there"];
   const pt = await ai.translateLinesNotes(FAKE_KEY, lines, "pt", opts());
-  assert.equal(pt[0].c[1].p, "ir embora");
+  assert.equal(pt[0].c[2].p, "ir embora");
+  assert.deepEqual(pt[0].c.at(-1), { t: "Eu tenho que ir embora agora, até mais!" });
   assert.deepEqual(pt[0].n.map((n) => n.w), ["take off", "see ya"]);
   assert.match(pt[0].n[0].d, /^Ir embora de um lugar/);
   assert.deepEqual(pt[1].n, [], "sem expressão, sem explicação");
@@ -341,24 +370,24 @@ test("Identificador de expressões: a tradução vem com as explicações, em po
   assert.match(en[0].n[0].d, /^To leave a place/);
   // Respostas estranhas: explicações vazias saem, a tradução fica
   const got = ai.parseTranslationNotes({ l: [{ i: 1, t: "Vá", c: [{ e: "Go", p: "Vá", x: 0 }], n: [{ w: "", d: "x" }, { w: "**Go**", d: "Ir." }] }] }, ["Go"]);
-  assert.deepEqual(got[0], { c: [{ e: "Go", p: "Vá", x: 0 }], n: [{ w: "Go", d: "Ir." }] });
+  assert.deepEqual(got[0], { c: [{ e: "Go", p: "Vá", x: 0 }, { t: "Vá" }], n: [{ w: "Go", d: "Ir." }] });
   assert.deepEqual(ai.parseTranslationNotes({ l: [{ i: 1, t: "Vá", c: [{ e: "Go", p: "Vá", x: 0 }], n: "lixo" }] }, ["Go"])[0].n, []);
   assert.equal(ai.cleanNotes("lixo"), null);
   assert.deepEqual(ai.cleanNotes([]), []);
 });
 
-test("Selecionador de contexto: a parte selecionada vai marcada entre [[ ]] e volta explicada", async () => {
-  assert.deepEqual(ai.contextInput("I'd have gone there.", 2, 3), { input: "Sentence: I'[[d]] have gone there.", sel: "d" });
-  assert.deepEqual(ai.contextInput("I gotta take off now", 7, 17), { input: "Sentence: I gotta [[take off]] now", sel: "take off" });
+test("Selecionador de contexto: a parte selecionada vai sozinha e marcada entre [[ ]], e volta explicada", async () => {
+  assert.deepEqual(ai.contextInput("I'd have gone there.", 2, 3), { input: "Marked: d\nSentence: I'[[d]] have gone there.", sel: "d" });
+  assert.deepEqual(ai.contextInput("I gotta take off now", 7, 17), { input: "Marked: take off\nSentence: I gotta [[take off]] now", sel: "take off" });
   assert.equal(ai.contextInput("Hello  world", 5, 7), null, "só espaço não dá para explicar");
   // A palavra repetida: vale a que foi selecionada
-  assert.equal(ai.contextInput("go and go", 7, 9).input, "Sentence: go and [[go]]");
+  assert.equal(ai.contextInput("go and go", 7, 9).input, "Marked: go\nSentence: go and [[go]]");
   const pt = await ai.understand(FAKE_KEY, "I gotta take off now, see ya!", 8, 16, "pt", opts());
   assert.equal(pt.s, "take off");
   assert.match(pt.d, /phrasal verb: aqui quer dizer ir embora/);
   assert.equal(pt.ex, "We took off right after lunch.");
   assert.equal(calls.at(-1).body.text.format.name, "context");
-  assert.equal(calls.at(-1).body.input, "Sentence: I gotta [[take off]] now, see ya!");
+  assert.equal(calls.at(-1).body.input, "Marked: take off\nSentence: I gotta [[take off]] now, see ya!");
   const en = await ai.understand(FAKE_KEY, "I gotta take off now, see ya!", 8, 16, "en", opts());
   assert.match(en.d, /here it means to leave/);
   await assert.rejects(ai.understand(FAKE_KEY, "Hi there", 2, 3, "pt", opts()), /Selecione uma palavra/);

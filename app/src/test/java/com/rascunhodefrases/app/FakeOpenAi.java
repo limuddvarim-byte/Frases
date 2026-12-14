@@ -101,27 +101,43 @@ final class FakeOpenAi implements OpenAi.Http {
         return new JSONObject().put("e", e).put("p", p).put("x", x);
     }
 
-    private static JSONArray gloss(String line) throws JSONException {
+    /** A tradução de uma linha, palavra por palavra, com a frase natural: {t, c}. */
+    private static JSONObject line(String t, JSONObject... c) throws JSONException {
+        JSONArray a = new JSONArray();
+        for (JSONObject k : c) a.put(k);
+        return new JSONObject().put("t", t).put("c", a);
+    }
+
+    private static JSONObject gloss(String line) throws JSONException {
         String low = line.toLowerCase(Locale.ROOT);
         if (low.equals("i don't know what you're talking about.")) {
-            return new JSONArray().put(chunk("I don't know", "Eu não sei", 0))
-                    .put(chunk("what you're talking about.", "do que você está falando.", 1));
+            return line("Eu não sei do que você está falando.", chunk("I", "Eu", 0), chunk("don't", "não", 0), chunk("know", "sei", 0),
+                    chunk("what", "do que", 0), chunk("you're", "você está", 0), chunk("talking about.", "falando.", 1));
         }
         if (low.equals("i gotta **take off** now, see ya!")) {
-            return new JSONArray().put(chunk("I gotta", "Eu tenho que", 0)).put(chunk("take off", "ir embora", 1))
-                    .put(chunk("now,", "agora,", 0)).put(chunk("see ya!", "até mais!", 1));
+            return line("Eu tenho que ir embora agora, até mais!", chunk("I", "Eu", 0), chunk("gotta", "tenho que", 0),
+                    chunk("take off", "ir embora", 1), chunk("now,", "agora,", 0), chunk("see ya!", "até mais!", 1));
         }
         if (low.equals("it's not **rocket science**, you know.")) {
-            return new JSONArray().put(chunk("It's not", "Não é", 0)).put(chunk("rocket science,", "nenhum bicho de sete cabeças,", 1))
-                    .put(chunk("you know.", "sabe.", 1));
+            return line("Não é nenhum bicho de sete cabeças, sabe.", chunk("It's", "É", 0), chunk("not", "não", 0),
+                    chunk("rocket science,", "nenhum bicho de sete cabeças,", 1), chunk("you know.", "sabe.", 1));
+        }
+        if (low.equals("she has a red car.")) {
+            return line("Ela tem um carro vermelho.", chunk("She", "Ela", 0), chunk("has", "tem", 0), chunk("a", "um", 0),
+                    chunk("red", "vermelho", 0), chunk("car.", "carro.", 0));
+        }
+        if (low.equals("does she know you?")) {
+            return line("Ela conhece você?", chunk("Does", "(pergunta)", 0), chunk("she", "ela", 0), chunk("know", "conhece", 0),
+                    chunk("you?", "você?", 0));
         }
         String[] words = line.replace("**", "").trim().split("\\s+");
         JSONArray out = new JSONArray();
-        for (int k = 0; k < words.length; k += 2) {
-            String e = k + 1 < words.length ? words[k] + " " + words[k + 1] : words[k];
-            out.put(chunk(e, "(" + e.toLowerCase(Locale.ROOT) + ")", 0));
+        StringBuilder t = new StringBuilder();
+        for (String e : words) {
+            out.put(chunk(e, e.toLowerCase(Locale.ROOT), 0));
+            t.append(t.length() > 0 ? " " : "").append(e.toLowerCase(Locale.ROOT));
         }
-        return out;
+        return new JSONObject().put("t", t.toString()).put("c", out);
     }
 
     private JSONObject respond(JSONObject body) throws JSONException {
@@ -143,10 +159,8 @@ final class FakeOpenAi implements OpenAi.Http {
             int lines = 0;
             while (m.find()) {
                 lines++;
-                JSONArray c = gloss(m.group(2));
-                StringBuilder t = new StringBuilder();
-                for (int k = 0; k < c.length(); k++) t.append(k > 0 ? " " : "").append(c.getJSONObject(k).getString("p"));
-                l.put(new JSONObject().put("i", Integer.parseInt(m.group(1))).put("t", t.toString()).put("c", c));
+                JSONObject g = gloss(m.group(2));
+                l.put(new JSONObject().put("i", Integer.parseInt(m.group(1))).put("t", g.getString("t")).put("c", g.getJSONArray("c")));
             }
             out = new JSONObject().put("l", l);
             cut = lines > truncateAbove;
@@ -156,12 +170,11 @@ final class FakeOpenAi implements OpenAi.Http {
             JSONArray l = new JSONArray();
             Matcher m = Pattern.compile("(?m)^(\\d+)\\. (.*)$").matcher(input);
             while (m.find()) {
-                JSONArray c = gloss(m.group(2));
-                StringBuilder t = new StringBuilder();
+                JSONObject g = gloss(m.group(2));
+                JSONArray c = g.getJSONArray("c");
                 JSONArray n = new JSONArray();
                 for (int k = 0; k < c.length(); k++) {
                     JSONObject ch = c.getJSONObject(k);
-                    t.append(k > 0 ? " " : "").append(ch.getString("p"));
                     if (ch.getInt("x") != 1) continue;
                     String w = ch.getString("e").replaceAll("[.,!?]+$", "");
                     String d = w.equalsIgnoreCase("take off")
@@ -169,13 +182,13 @@ final class FakeOpenAi implements OpenAi.Http {
                             : (pt ? "Explicação em português de \"" + w + "\"." : "\"" + w + "\" explained in simple English.");
                     n.put(new JSONObject().put("w", w).put("d", d));
                 }
-                l.put(new JSONObject().put("i", Integer.parseInt(m.group(1))).put("t", t.toString()).put("c", c).put("n", n));
+                l.put(new JSONObject().put("i", Integer.parseInt(m.group(1))).put("t", g.getString("t")).put("c", c).put("n", n));
             }
             out = new JSONObject().put("l", l);
         } else if (name.equals("context")) {
             // Entender significado: a parte entre [[ e ]], no idioma pedido
-            boolean pt = body.optString("instructions", "").contains("Explain in Brazilian Portuguese");
-            Matcher m = Pattern.compile("\\[\\[(.+?)\\]\\]").matcher(input);
+            boolean pt = body.optString("instructions", "").contains("marked part, in Brazilian Portuguese");
+            Matcher m = Pattern.compile("(?m)^Marked: (.*)$").matcher(input);
             String sel = m.find() ? m.group(1) : "";
             out = sel.equalsIgnoreCase("take off")
                     ? new JSONObject().put("s", sel).put("d", pt

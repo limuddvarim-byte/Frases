@@ -41,6 +41,8 @@ export function alignChunks(text, chunks) {
   const marks = [];
   let cur = 0;
   for (const c of chunks) {
+    // A tradução da frase inteira não fica embaixo de nenhuma palavra
+    if (c.t !== undefined) continue;
     const e = fold(String(c.e || "").replace(/\*\*/g, "")).out;
     if (!e) {
       // Parte sem inglês: a tradução vai junto da parte anterior
@@ -63,10 +65,33 @@ export function alignChunks(text, chunks) {
   }));
 }
 
+/** Só letras e números, em minúsculas: para comparar textos sem ligar para pontuação e espaços. */
+const lettersOnly = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+/** A tradução natural da frase inteira, guardada junto das palavras ("" nas traduções antigas). */
+export function wholeTranslation(chunks) {
+  const w = (chunks || []).find((c) => c && c.t !== undefined);
+  return w ? String(w.t || "").trim() : "";
+}
+
 /** A tradução inteira numa linha (quando as partes não se alinham com a frase). */
 export function fullTranslation(chunks) {
-  return (chunks || []).map((c) => String(c.p || "").trim()).filter(Boolean).join(" ");
+  return wholeTranslation(chunks) || (chunks || []).filter((c) => c.t === undefined).map((c) => String(c.p || "").trim()).filter(Boolean).join(" ");
 }
+
+/**
+ * A frase natural vai embaixo das palavras só quando lê diferente delas (por exemplo, quando o
+ * português muda a ordem: "a red car" = "um carro vermelho").
+ */
+export function wholeLine(chunks) {
+  const whole = wholeTranslation(chunks);
+  if (!whole) return "";
+  const words = (chunks || []).filter((c) => c.t === undefined).map((c) => c.p).join(" ");
+  return lettersOnly(words) === lettersOnly(whole) ? "" : whole;
+}
+
+/** "(pergunta)", "(passado)": a palavra não tem tradução e o português diz o papel dela. */
+export const isRole = (p) => /^\([^()]+\)[\s.,!?;:…"'”’]*$/u.test(String(p || "").trim());
 
 /** HTML da frase com a tradução embaixo de cada parte. */
 export function glossHtml(content, chunks) {
@@ -85,9 +110,13 @@ export function glossHtml(content, chunks) {
     if (a === b) continue;
     const en = rt.slice(a, b).toHTML();
     const pt = escapeHtml(s.p.trim());
+    // O papel da palavra (sem tradução) fica em cinza e itálico
+    const gp = !s.x && isRole(s.p) ? "gp gn" : "gp";
     // data-s: onde o inglês desta parte começa na frase (para o Selecionador de contexto)
-    html += `<span class="g${s.x ? " gx" : ""}"><span class="ge" data-s="${a}">${en}</span><span class="gp">${pt || "&nbsp;"}</span></span>`;
+    html += `<span class="g${s.x ? " gx" : ""}"><span class="ge" data-s="${a}">${en}</span><span class="${gp}">${pt || "&nbsp;"}</span></span>`;
   }
+  const whole = wholeLine(chunks);
+  if (whole) html += `<span class="gl-whole">${escapeHtml(whole)}</span>`;
   return html;
 }
 

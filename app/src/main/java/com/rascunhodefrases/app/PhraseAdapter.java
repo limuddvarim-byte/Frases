@@ -189,9 +189,14 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
             h.text.setVisibility(View.GONE);
             h.gloss.setVisibility(View.VISIBLE);
             h.gloss.show(rich, parts, sel, tap);
+            // A frase natural embaixo das palavras, quando o português muda a ordem
+            String whole = Gloss.wholeLine(tr);
+            h.whole.setVisibility(whole.isEmpty() ? View.GONE : View.VISIBLE);
+            h.whole.setText(whole);
         } else {
             h.gloss.setVisibility(View.GONE);
             h.gloss.removeAllViews();
+            h.whole.setVisibility(View.GONE);
             h.text.setVisibility(View.VISIBLE);
             h.text.setText(tr == null ? rich : Gloss.withFullTranslation(h.text.getContext(), rich, tr));
             if (sel != null) {
@@ -221,7 +226,7 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
 
     static final class VH extends RecyclerView.ViewHolder {
         final View card;
-        final TextView text, notes, meaning;
+        final TextView text, whole, notes, meaning;
         final Gloss.FlowView gloss;
         final MaterialButton delete;
 
@@ -230,6 +235,7 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
             card = v.findViewById(R.id.card);
             text = v.findViewById(R.id.phraseText);
             gloss = v.findViewById(R.id.glossView);
+            whole = v.findViewById(R.id.wholeText);
             notes = v.findViewById(R.id.notesText);
             meaning = v.findViewById(R.id.meaningText);
             delete = v.findViewById(R.id.btnDelete);

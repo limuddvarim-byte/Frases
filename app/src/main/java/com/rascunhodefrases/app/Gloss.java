@@ -112,6 +112,8 @@ public final class Gloss {
         List<Boolean> xs = new ArrayList<>();
         int cur = 0;
         for (Gpt.Chunk c : chunks) {
+            // A tradução da frase inteira não fica embaixo de nenhuma palavra
+            if (c.whole) continue;
             String e = new Folded(c.e.replace("**", "")).out;
             if (e.isEmpty()) {
                 // Parte sem inglês: a tradução vai junto da parte anterior
@@ -137,11 +139,39 @@ public final class Gloss {
         return out;
     }
 
+    /** A tradução natural da frase inteira, guardada junto das palavras ("" nas traduções antigas). */
+    public static String wholeTranslation(List<Gpt.Chunk> chunks) {
+        if (chunks != null) for (Gpt.Chunk c : chunks) if (c.whole) return c.p.trim();
+        return "";
+    }
+
+    /**
+     * A frase natural vai embaixo das palavras só quando lê diferente delas (por exemplo, quando o
+     * português muda a ordem: "a red car" = "um carro vermelho").
+     */
+    public static String wholeLine(List<Gpt.Chunk> chunks) {
+        String whole = wholeTranslation(chunks);
+        if (whole.isEmpty()) return "";
+        StringBuilder words = new StringBuilder();
+        for (Gpt.Chunk c : chunks) if (!c.whole) words.append(c.p).append(' ');
+        return Gpt.lettersOnly(words.toString()).equals(Gpt.lettersOnly(whole)) ? "" : whole;
+    }
+
+    private static final java.util.regex.Pattern ROLE = java.util.regex.Pattern.compile("^\\([^()]+\\)[\\s.,!?;:…\"'”’]*$");
+
+    /** "(pergunta)", "(passado)": a palavra não tem tradução e o português diz o papel dela. */
+    public static boolean isRole(String p) {
+        return p != null && ROLE.matcher(p.trim()).matches();
+    }
+
     /** A tradução inteira numa linha (quando as partes não se alinham com a frase). */
     public static String fullTranslation(List<Gpt.Chunk> chunks) {
+        String whole = wholeTranslation(chunks);
+        if (!whole.isEmpty()) return whole;
         StringBuilder sb = new StringBuilder();
         if (chunks == null) return "";
         for (Gpt.Chunk c : chunks) {
+            if (c.whole) continue;
             String p = c.p.trim();
             if (p.isEmpty()) continue;
             if (sb.length() > 0) sb.append(' ');
@@ -303,10 +333,19 @@ public final class Gloss {
                 }
                 TextView pt = new TextView(c);
                 pt.setText(s.p.trim().isEmpty() ? " " : s.p.trim());
-                // Phrasal verbs, idioms e outras expressões em laranja; o resto no azul do app
-                pt.setTextColor(s.x ? orange : blue);
+                // Phrasal verbs, idioms e outras expressões em laranja; o resto no azul do app; o papel de
+                // uma palavra sem tradução, como "(pergunta)", em cinza e itálico
+                boolean role = !s.x && isRole(s.p);
+                pt.setTextColor(s.x ? orange : role ? Ui.color(c, R.color.note) : blue);
                 pt.setTextSize(13);
-                pt.setTypeface(androidx.core.content.res.ResourcesCompat.getFont(c, s.x ? R.font.inter_bold : R.font.inter_medium));
+                Typeface face = androidx.core.content.res.ResourcesCompat.getFont(c, s.x ? R.font.inter_bold : R.font.inter_medium);
+                pt.setTypeface(face);
+                if (role) {
+                    // Itálico pelo span (o Android inclina a letra, já que a fonte não tem a versão itálica)
+                    SpannableStringBuilder it = new SpannableStringBuilder(s.p.trim());
+                    it.setSpan(new StyleSpan(Typeface.ITALIC), 0, it.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    pt.setText(it);
+                }
                 pt.setPadding(0, Ui.dp(c, 1), 0, 0);
                 col.addView(en);
                 col.addView(pt);

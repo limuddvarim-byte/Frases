@@ -399,8 +399,11 @@ try {
     await page.waitForSelector(".dialog", { state: "detached" });
     assert.equal((await state()).settings.gptUsage.calls, before);
     const card = page.locator('.card:has-text("talking about")');
-    assert.deepEqual(await card.locator(".gp").allInnerTexts(), ["Eu não sei", "do que você está falando."]);
-    assert.equal(await card.locator(".gx .gp").innerText(), "do que você está falando.", "a expressão fica destacada");
+    // Palavra por palavra: cada palavra com o português embaixo; a expressão fica junta
+    assert.deepEqual(await card.locator(".gp").allInnerTexts(), ["Eu", "não", "sei", "do que", "você está", "falando."]);
+    assert.equal(await card.locator(".gx .gp").innerText(), "falando.", "a expressão fica destacada");
+    // As palavras já leem como a frase natural: nada a mais embaixo
+    assert.equal(await card.locator(".gl-whole").count(), 0);
     // Cores: a expressão em laranja, o resto no azul do app
     const colorOf = (loc) => loc.evaluate((el) => getComputedStyle(el).color);
     assert.equal(await colorOf(card.locator(".gx .gp")), "rgb(194, 65, 12)", "expressão em laranja");
@@ -449,6 +452,33 @@ try {
     await fresh.locator(".text").click({ button: "right" });
     await page.click('.menu button:has-text("Tirar o meaning")');
     await fresh.locator(".meaning").waitFor({ state: "hidden" });
+    // Quando o português muda a ordem, a frase natural vai embaixo das palavras; uma palavra sem
+    // tradução mostra o papel dela em cinza e itálico
+    for (const phrase of ["She has a red car.", "Does she know you?"]) {
+      await page.click(".textbox");
+      await page.keyboard.type(phrase);
+      await page.keyboard.press("Control+Enter");
+      await page.locator(`.card:has-text("${phrase}")`).waitFor();
+    }
+    await page.waitForSelector(".tr-btn:not(.done)");
+    await page.click(".tr-btn");
+    await page.waitForSelector('.pill:has-text("2 frases traduzidas")', { timeout: 8000 });
+    // Traduzida, cada palavra fica num bloco: a frase é achada pela palavra em inglês
+    const byWord = (word) => page.locator(".card").filter({ has: page.locator(".ge", { hasText: new RegExp(`^${word}$`) }) });
+    const car = byWord("red");
+    await car.locator(".gp").first().waitFor();
+    assert.deepEqual(await car.locator(".gp").allInnerTexts(), ["Ela", "tem", "um", "vermelho", "carro."]);
+    assert.equal(await car.locator(".gl-whole").innerText(), "Ela tem um carro vermelho.");
+    const [lastWord, whole] = await Promise.all([car.locator(".gp").last().boundingBox(), car.locator(".gl-whole").boundingBox()]);
+    assert.ok(whole.y > lastWord.y + lastWord.height - 1, "a frase natural fica embaixo das palavras");
+    assert.equal(await colorOf(car.locator(".gl-whole")), "rgb(37, 87, 214)");
+    const q = byWord("Does");
+    assert.equal(await q.locator(".gp.gn").innerText(), "(pergunta)");
+    assert.equal(await colorOf(q.locator(".gp.gn")), "rgb(138, 144, 156)");
+    assert.equal(await q.locator(".gp.gn").evaluate((e) => getComputedStyle(e).fontStyle), "italic");
+    assert.equal(await q.locator(".gl-whole").innerText(), "Ela conhece você?");
+    await q.scrollIntoViewIfNeeded();
+    await shot("palavra_por_palavra");
     // Tradução desligada: some o botão e a tradução embaixo das frases
     await page.evaluate(() => window.rf.setSettings({ translateEnabled: false }));
     await page.waitForSelector(".drawer", { state: "detached" });
@@ -542,15 +572,15 @@ try {
     assert.equal((await state()).settings.ctxLang, "en");
     await page.keyboard.press("Escape");
     await page.waitForSelector(".drawer", { state: "detached" });
-    await fresh.locator(".ge").first().evaluate((ge) => {
-      const t = document.createTreeWalker(ge, NodeFilter.SHOW_TEXT).nextNode(); // "I gotta"
+    await fresh.locator(".ge").nth(1).evaluate((ge) => {
+      const t = document.createTreeWalker(ge, NodeFilter.SHOW_TEXT).nextNode(); // "gotta"
       const r = document.createRange();
-      r.setStart(t, 2);
-      r.setEnd(t, 6); // "gott"
+      r.setStart(t, 0);
+      r.setEnd(t, 4); // "gott"
       getSelection().removeAllRanges();
       getSelection().addRange(r);
     });
-    await fresh.locator(".ge").first().click({ button: "right" });
+    await fresh.locator(".ge").nth(1).click({ button: "right" });
     const first = await page.locator(".menu > button").first().innerText();
     assert.equal(first, "Entender significado");
     await page.locator(".menu > button").first().click();

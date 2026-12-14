@@ -6,30 +6,33 @@ export const FAKE_KEY = "sk-teste-openai";
 /** Pedidos recebidos (para os testes conferirem). */
 export const calls = [];
 
-// Traduções prontas das frases usadas nos testes da tela (o resto vira uma tradução genérica)
+// Traduções prontas das frases usadas nos testes da tela, palavra por palavra, com a frase natural
+// em "t" (o resto vira uma tradução genérica)
+const w = (e, p, x = 0) => ({ e, p, x });
 const GLOSS = {
-  "i don't know what you're talking about.": [
-    { e: "I don't know", p: "Eu não sei", x: 0 },
-    { e: "what you're talking about.", p: "do que você está falando.", x: 1 },
-  ],
-  "i gotta **take off** now, see ya!": [
-    { e: "I gotta", p: "Eu tenho que", x: 0 },
-    { e: "take off", p: "ir embora", x: 1 },
-    { e: "now,", p: "agora,", x: 0 },
-    { e: "see ya!", p: "até mais!", x: 1 },
-  ],
+  "i don't know what you're talking about.": {
+    t: "Eu não sei do que você está falando.",
+    c: [w("I", "Eu"), w("don't", "não"), w("know", "sei"), w("what", "do que"), w("you're", "você está"), w("talking about.", "falando.", 1)],
+  },
+  "i gotta **take off** now, see ya!": {
+    t: "Eu tenho que ir embora agora, até mais!",
+    c: [w("I", "Eu"), w("gotta", "tenho que"), w("take off", "ir embora", 1), w("now,", "agora,"), w("see ya!", "até mais!", 1)],
+  },
+  "she has a red car.": {
+    t: "Ela tem um carro vermelho.",
+    c: [w("She", "Ela"), w("has", "tem"), w("a", "um"), w("red", "vermelho"), w("car.", "carro.")],
+  },
+  "does she know you?": {
+    t: "Ela conhece você?",
+    c: [w("Does", "(pergunta)"), w("she", "ela"), w("know", "conhece"), w("you?", "você?")],
+  },
 };
 
 function gloss(line) {
   const known = GLOSS[line.toLowerCase()];
   if (known) return known;
-  const words = line.replace(/\*\*/g, "").split(/\s+/).filter(Boolean);
-  const out = [];
-  for (let k = 0; k < words.length; k += 2) {
-    const e = words.slice(k, k + 2).join(" ");
-    out.push({ e, p: `(${e.toLowerCase()})`, x: 0 });
-  }
-  return out;
+  const c = line.replace(/\*\*/g, "").split(/\s+/).filter(Boolean).map((e) => w(e, e.toLowerCase()));
+  return { t: c.map((k) => k.p).join(" "), c };
 }
 
 function respond(body) {
@@ -49,15 +52,15 @@ function respond(body) {
       : { corrected: phrase, changes: [] };
   } else if (name === "gloss") {
     const l = input.split("\n").map((line) => /^(\d+)\. (.*)$/.exec(line)).filter(Boolean).map((m) => {
-      const c = gloss(m[2]);
-      return { i: Number(m[1]), t: c.map((k) => k.p).join(" "), c };
+      const { t, c } = gloss(m[2]);
+      return { i: Number(m[1]), t, c };
     });
     out = { l };
   } else if (name === "gloss_notes") {
     // Identificador de expressões: explica as partes que são expressões, no idioma pedido
     const pt = /deeper explanation in Brazilian Portuguese/.test(String(body.instructions || ""));
     const l = input.split("\n").map((line) => /^(\d+)\. (.*)$/.exec(line)).filter(Boolean).map((m) => {
-      const c = gloss(m[2]);
+      const { t, c } = gloss(m[2]);
       const n = c.filter((k) => k.x).map((k) => {
         const w = k.e.replace(/[.,!?]+$/, "");
         if (w.toLowerCase() === "take off") {
@@ -65,13 +68,13 @@ function respond(body) {
         }
         return { w, d: pt ? `Explicação em português de "${w}".` : `"${w}" explained in simple English.` };
       });
-      return { i: Number(m[1]), t: c.map((k) => k.p).join(" "), c, n };
+      return { i: Number(m[1]), t, c, n };
     });
     out = { l };
   } else if (name === "context") {
     // Entender significado: a parte entre [[ e ]], no idioma pedido
-    const pt = /Explain in Brazilian Portuguese/.test(String(body.instructions || ""));
-    const sel = /\[\[(.+?)\]\]/.exec(input)?.[1] || "";
+    const pt = /marked part, in Brazilian Portuguese/.test(String(body.instructions || ""));
+    const sel = /^Marked: (.*)$/m.exec(input)?.[1] || "";
     out = sel.toLowerCase() === "take off"
       ? {
           s: sel,

@@ -815,6 +815,13 @@ a { color: var(--blue); }
 .card .g .gp { margin-top: 2px; color: var(--tr); font-size: 13px; line-height: 1.3; font-weight: 500; }
 .card .g.gx .gp { color: var(--orange); font-weight: 700; }
 .card .gl-full { display: block; margin-top: 4px; color: var(--tr); font-size: 13.5px; font-weight: 500; white-space: normal; }
+/* Palavra sem tradução: o papel dela entre parênteses, em cinza e itálico */
+.card .g .gp.gn { color: var(--note); font-style: italic; font-weight: 500; }
+/* A frase natural, embaixo das palavras, quando o português muda a ordem */
+.card .gl-whole {
+  flex-basis: 100%; margin-top: -1px; padding-top: 6px; border-top: 1px solid var(--line2);
+  color: var(--tr); font-size: 13.5px; font-weight: 500; line-height: 1.4;
+}
 .card .meaning {
   font-style: italic; color: #6b7280; font-size: 13.5px; line-height: 1.5;
   padding-left: 10px; border-left: 2px solid var(--orange-mark); user-select: text;
@@ -833,7 +840,7 @@ a { color: var(--blue); }
 .card .notes:not([hidden]) { animation: fadeIn 0.3s var(--ease) both; }
 /* Com o Selecionador ligado: dá para selecionar o inglês (o português embaixo fica de fora) */
 body.ctx-on .card .text { user-select: text; cursor: text; }
-body.ctx-on .card .gp, body.ctx-on .card .gl-full { user-select: none; }
+body.ctx-on .card .gp, body.ctx-on .card .gl-full, body.ctx-on .card .gl-whole { user-select: none; }
 .ctx-btn {
   position: fixed; z-index: 60; display: inline-flex; align-items: center; gap: 6px;
   height: 34px; padding: 0 14px; border: 0; border-radius: 99px;

@@ -1310,7 +1310,7 @@ public class ScreensTest {
                     idle();
                     assertTrue("traduziu todas de novo", fake.count("/v1/responses") > calls);
                     Phrase mine = PhraseDb.get(a).find(id);
-                    assertEquals("ir embora", Gpt.chunksFrom(mine.tr).get(1).p);
+                    assertEquals("ir embora", Gpt.chunksFrom(mine.tr).get(2).p);
                     RecyclerView list = a.findViewById(R.id.list);
                     View card = cardAt(list, 1);
                     assertEquals(View.VISIBLE, card.findViewById(R.id.glossView).getVisibility());
@@ -1323,7 +1323,7 @@ public class ScreensTest {
                         if (w.equals("ir embora")) {
                             assertEquals("expressão em laranja", orange, pt.getCurrentTextColor());
                             seen++;
-                        } else if (w.equals("Eu tenho que") || w.equals("agora,")) {
+                        } else if (w.equals("tenho que") || w.equals("agora,")) {
                             assertEquals("o resto no azul do app", blue, pt.getCurrentTextColor());
                             seen++;
                         }
@@ -1386,6 +1386,59 @@ public class ScreensTest {
             prefs.resetGptUsage(0);
             // A frase do teste não conta nos outros testes
             if (made[0] > 0) PhraseDb.get(ctx).setStatus(made[0], Phrase.DELETED, System.currentTimeMillis());
+        }
+    }
+
+    @Test
+    public void wordByWordShowsTheNaturalSentenceAndTheRoleOfWordsWithoutTranslation() throws Exception {
+        AiAudioTest.useTestKey();
+        Prefs prefs = Prefs.get(ctx);
+        prefs.setGptKey(FakeOpenAi.KEY);
+        prefs.setTranslateEnabled(true);
+        PhraseDb db = PhraseDb.get(ctx);
+        long now = System.currentTimeMillis();
+        long car = db.insert(SpanCodec.encode("She has a red car."), "She has a red car.", now + 60_000);
+        long q = db.insert(SpanCodec.encode("Does she know you?"), "Does she know you?", now + 50_000);
+        db.setExtra(car, "tr", "[{\"e\":\"She\",\"p\":\"Ela\",\"x\":0},{\"e\":\"has\",\"p\":\"tem\",\"x\":0},{\"e\":\"a\",\"p\":\"um\",\"x\":0},"
+                + "{\"e\":\"red\",\"p\":\"vermelho\",\"x\":0},{\"e\":\"car.\",\"p\":\"carro.\",\"x\":0},{\"t\":\"Ela tem um carro vermelho.\"}]", now);
+        db.setExtra(q, "tr", "[{\"e\":\"Does\",\"p\":\"(pergunta)\",\"x\":0},{\"e\":\"she\",\"p\":\"ela\",\"x\":0},{\"e\":\"know\",\"p\":\"conhece\",\"x\":0},"
+                + "{\"e\":\"you?\",\"p\":\"você?\",\"x\":0},{\"t\":\"Ela conhece você?\"}]", now);
+        try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+            sc.onActivity(a -> {
+                idle();
+                RecyclerView list = a.findViewById(R.id.list);
+                View carCard = cardAt(list, 1), qCard = cardAt(list, 2);
+                // Cada palavra com o português embaixo, e a frase natural embaixo de todas
+                android.view.ViewGroup flow = carCard.findViewById(R.id.glossView);
+                assertEquals(5, flow.getChildCount());
+                TextView red = (TextView) ((android.view.ViewGroup) flow.getChildAt(3)).getChildAt(0);
+                TextView vermelho = (TextView) ((android.view.ViewGroup) flow.getChildAt(3)).getChildAt(1);
+                assertEquals("red", red.getText().toString());
+                assertEquals("vermelho", vermelho.getText().toString());
+                TextView whole = carCard.findViewById(R.id.wholeText);
+                assertEquals(View.VISIBLE, whole.getVisibility());
+                assertEquals("Ela tem um carro vermelho.", whole.getText().toString());
+                assertEquals(Ui.color(a, R.color.translation), whole.getCurrentTextColor());
+                // Embaixo das palavras e em cima das explicações
+                android.view.ViewGroup box = (android.view.ViewGroup) whole.getParent();
+                assertTrue(box.indexOfChild(whole) > box.indexOfChild(flow));
+                assertTrue(box.indexOfChild(whole) < box.indexOfChild(carCard.findViewById(R.id.notesText)));
+                // "Does" não tem tradução: o papel dele, em cinza e itálico
+                android.view.ViewGroup qFlow = qCard.findViewById(R.id.glossView);
+                TextView role = (TextView) ((android.view.ViewGroup) qFlow.getChildAt(0)).getChildAt(1);
+                assertEquals("(pergunta)", role.getText().toString());
+                assertEquals(Ui.color(a, R.color.note), role.getCurrentTextColor());
+                StyleSpan[] it = ((Spanned) role.getText()).getSpans(0, role.length(), StyleSpan.class);
+                assertTrue("itálico", it.length == 1 && it[0].getStyle() == Typeface.ITALIC);
+                TextView ela = (TextView) ((android.view.ViewGroup) qFlow.getChildAt(1)).getChildAt(1);
+                assertEquals(Ui.color(a, R.color.translation), ela.getCurrentTextColor());
+                assertEquals("Ela conhece você?", ((TextView) qCard.findViewById(R.id.wholeText)).getText().toString());
+            });
+        } finally {
+            prefs.setTranslateEnabled(false);
+            prefs.setGptKey(null);
+            db.setStatus(car, Phrase.DELETED, System.currentTimeMillis());
+            db.setStatus(q, Phrase.DELETED, System.currentTimeMillis());
         }
     }
 
