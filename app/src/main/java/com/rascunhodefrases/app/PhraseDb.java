@@ -39,10 +39,10 @@ public final class PhraseDb extends SQLiteOpenHelper {
     }
 
     private PhraseDb(Context c, String name) {
-        super(c, name, null, 3);
+        super(c, name, null, 4);
     }
 
-    private static final String COLS = "id, content, plain, created_at, status, status_at, uid, modified, tr, mn";
+    private static final String COLS = "id, content, plain, created_at, status, status_at, uid, modified, tr, mn, nt";
 
     @Override
     public void onCreate(SQLiteDatabase db) {
@@ -57,7 +57,8 @@ public final class PhraseDb extends SQLiteOpenHelper {
                 + "modified INTEGER NOT NULL DEFAULT 0,"
                 + "dirty INTEGER NOT NULL DEFAULT 1,"
                 + "tr TEXT,"
-                + "mn TEXT)");
+                + "mn TEXT,"
+                + "nt TEXT)");
         db.execSQL("CREATE INDEX idx_phrases_status ON phrases(status)");
         db.execSQL("CREATE INDEX idx_phrases_created ON phrases(created_at)");
         db.execSQL("CREATE UNIQUE INDEX idx_phrases_uid ON phrases(uid)");
@@ -87,6 +88,10 @@ public final class PhraseDb extends SQLiteOpenHelper {
             // Versão 3 (ChatGPT): tradução de cada parte e meaning, em JSON
             db.execSQL("ALTER TABLE phrases ADD COLUMN tr TEXT");
             db.execSQL("ALTER TABLE phrases ADD COLUMN mn TEXT");
+        }
+        if (oldVersion < 4) {
+            // Versão 4 (Identificador de expressões): explicações das expressões, em JSON
+            db.execSQL("ALTER TABLE phrases ADD COLUMN nt TEXT");
         }
     }
 
@@ -140,6 +145,7 @@ public final class PhraseDb extends SQLiteOpenHelper {
         p.modified = c.getLong(7);
         p.tr = c.isNull(8) ? null : c.getString(8);
         p.mn = c.isNull(9) ? null : c.getString(9);
+        p.nt = c.isNull(10) ? null : c.getString(10);
         return p;
     }
 
@@ -151,11 +157,11 @@ public final class PhraseDb extends SQLiteOpenHelper {
     }
 
     /**
-     * Guarda a tradução ("tr") ou o meaning ("mn") de uma frase (JSON; null apaga). Vai para o
-     * computador pela sincronização.
+     * Guarda a tradução ("tr"), o meaning ("mn") ou as explicações do Identificador de expressões
+     * ("nt") de uma frase (JSON; null apaga). Vai para o computador pela sincronização.
      */
     public void setExtra(long id, String which, String json, long now) {
-        if (!"tr".equals(which) && !"mn".equals(which)) return;
+        if (!"tr".equals(which) && !"mn".equals(which) && !"nt".equals(which)) return;
         getWritableDatabase().execSQL(
                 "UPDATE phrases SET " + which + " = ?, modified = MAX(?, modified + 1), dirty = 1 WHERE id = ?",
                 new Object[]{json, now, id});
@@ -179,7 +185,8 @@ public final class PhraseDb extends SQLiteOpenHelper {
                             .put("statusAt", p.statusAt)
                             // Vão sempre (null = sem): assim tirar a tradução também chega no computador
                             .put("tr", jsonOrNull(p.tr))
-                            .put("mn", jsonOrNull(p.mn));
+                            .put("mn", jsonOrNull(p.mn))
+                            .put("nt", jsonOrNull(p.nt));
                     out.add(new JSONObject()
                             .put("id", p.uid)
                             .put("kind", "phrase")
@@ -205,6 +212,11 @@ public final class PhraseDb extends SQLiteOpenHelper {
     private static String cleanTr(Object v) {
         java.util.List<Gpt.Chunk> c = v instanceof JSONArray ? Gpt.cleanChunks((JSONArray) v) : null;
         return c == null ? null : Gpt.chunksJson(c).toString();
+    }
+
+    private static String cleanNt(Object v) {
+        java.util.List<Gpt.Note> n = v instanceof JSONArray ? Gpt.cleanNotes((JSONArray) v) : null;
+        return n == null ? null : Gpt.notesJson(n).toString();
     }
 
     private static String cleanMn(Object v) {
@@ -249,13 +261,14 @@ public final class PhraseDb extends SQLiteOpenHelper {
         v.put("status_at", d.optLong("statusAt", 0));
         v.put("modified", modified);
         v.put("dirty", 0);
-        String tr = cleanTr(d.opt("tr")), mn = cleanMn(d.opt("mn"));
+        String tr = cleanTr(d.opt("tr")), mn = cleanMn(d.opt("mn")), nt = cleanNt(d.opt("nt"));
         SQLiteDatabase db = getWritableDatabase();
         Phrase old = findByUid(uid);
         if (old == null) {
             v.put("uid", uid);
             v.put("tr", tr);
             v.put("mn", mn);
+            v.put("nt", nt);
             return db.insert("phrases", null, v) != -1;
         }
         if (old.modified > modified) return false;
@@ -263,13 +276,15 @@ public final class PhraseDb extends SQLiteOpenHelper {
         if (old.content.equals(v.getAsString("content"))) {
             if (tr == null && !d.has("tr")) tr = old.tr;
             if (mn == null && !d.has("mn")) mn = old.mn;
+            if (nt == null && !d.has("nt")) nt = old.nt;
         }
         v.put("tr", tr);
         v.put("mn", mn);
+        v.put("nt", nt);
         db.update("phrases", v, "id = ?", new String[]{String.valueOf(old.id)});
         return !(old.content.equals(v.getAsString("content")) && old.status == status
                 && old.statusAt == v.getAsLong("status_at") && old.createdAt == v.getAsLong("created_at")
-                && same(old.tr, tr) && same(old.mn, mn));
+                && same(old.tr, tr) && same(old.mn, mn) && same(old.nt, nt));
     }
 
     /** Frases adicionadas no período, menos as apagadas por erro de digitação. */

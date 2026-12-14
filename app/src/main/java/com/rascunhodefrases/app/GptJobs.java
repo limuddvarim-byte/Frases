@@ -92,6 +92,8 @@ public final class GptJobs {
         done = 0;
         total = todo.size();
         String key = Prefs.get(app).gptKey();
+        // Identificador de expressões ligado: as explicações vêm junto, no idioma escolhido
+        String notes = Prefs.get(app).exprOn() ? Prefs.get(app).exprLang() : null;
         io.execute(() -> {
             int made = 0, failed = 0;
             String error = null;
@@ -117,8 +119,13 @@ public final class GptJobs {
                 for (Phrase p : group) lines.add(Gpt.lineFor(p.content));
                 double[] cost = {0};
                 List<List<Gpt.Chunk>> got;
+                List<Gpt.Translated> withNotes = null;
                 try {
-                    got = Gpt.translateLines(key, lines, usage(cost));
+                    if (notes != null) {
+                        withNotes = Gpt.translateLinesNotes(key, lines, notes, usage(cost));
+                        got = new ArrayList<>();
+                        for (Gpt.Translated t : withNotes) got.add(t == null ? null : t.c);
+                    } else got = Gpt.translateLines(key, lines, usage(cost));
                 } catch (OpenAi.AiException e) {
                     // A resposta não coube: menos frases por pedido
                     if (e.retry && size > 1) {
@@ -137,6 +144,7 @@ public final class GptJobs {
                 for (int i = 0; i < group.size(); i++) {
                     if (got.get(i) != null) {
                         db.setExtra(group.get(i).id, "tr", Gpt.chunksJson(got.get(i)).toString(), now);
+                        if (withNotes != null) db.setExtra(group.get(i).id, "nt", Gpt.notesJson(withNotes.get(i).n).toString(), now);
                         ok++;
                     } else failed++;
                 }
@@ -160,6 +168,39 @@ public final class GptJobs {
             });
         });
         return true;
+    }
+
+    /** Resposta do "Entender significado" (na linha principal). */
+    public interface UnderstandCallback {
+        void onUnderstood(Gpt.Understood got, String error, boolean keyProblem);
+    }
+
+    /**
+     * Selecionador de contexto: explica a parte selecionada (start..end no texto da frase), no idioma
+     * escolhido nas configurações. Não guarda nada: a explicação aparece num pop-up.
+     */
+    public void understand(Phrase p, int start, int end, UnderstandCallback cb) {
+        Prefs prefs = Prefs.get(app);
+        String key = prefs.gptKey();
+        String lang = prefs.ctxLang();
+        String text = SpanCodec.decode(p.content).toString();
+        io.execute(() -> {
+            Gpt.Understood got = null;
+            String error = null;
+            boolean keyProblem = false;
+            try {
+                got = Gpt.understand(key, text, start, end, lang, usage(null));
+            } catch (OpenAi.AiException e) {
+                error = e.getMessage();
+                keyProblem = e.keyProblem;
+            } catch (RuntimeException e) {
+                error = "Não deu para explicar agora (" + e.getClass().getSimpleName() + ").";
+            }
+            Gpt.Understood g = got;
+            String err = error;
+            boolean kp = keyProblem;
+            main.post(() -> cb.onUnderstood(g, err, kp));
+        });
     }
 
     /** O meaning do que está em negrito ou sublinhado na frase. */

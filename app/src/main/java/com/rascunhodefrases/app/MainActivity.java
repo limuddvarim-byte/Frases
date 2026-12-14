@@ -273,6 +273,8 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         bindTts();
         gpt.setListener(this);
         adapter.setShowTranslation(prefs.translateOn());
+        adapter.setShowNotes(prefs.exprOn());
+        adapter.setSelectable(prefs.ctxOn());
         // A tradução (ou o meaning) pode ter terminado com o app fechado: a lista vem do banco de novo,
         // senão as frases traduzidas apareceriam sem tradução e iriam de novo para o ChatGPT
         adapter.replaceAll(db.active());
@@ -470,10 +472,60 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
 
     private void clearExtra(Phrase p, String which) {
         db.setExtra(p.id, which, null, System.currentTimeMillis());
+        // As explicações do Identificador de expressões saem junto com a tradução
+        if ("tr".equals(which)) db.setExtra(p.id, "nt", null, System.currentTimeMillis());
         sync.request(0);
         adapter.replaceAll(db.active());
         bindTranslate();
         Ui.pill(this, "tr".equals(which) ? "Tradução linha a linha tirada" : "Meaning tirado", R.drawable.ic_check);
+    }
+
+    /** Selecionador de contexto: pop-up quadrado com a explicação da parte selecionada. */
+    @Override
+    public void onUnderstand(Phrase p, int start, int end, View card) {
+        String text = SpanCodec.decode(p.content).toString();
+        int a = Math.max(0, Math.min(text.length(), start)), b = Math.max(a, Math.min(text.length(), end));
+        String sel = text.substring(a, b).trim();
+        if (Gpt.lettersOnly(sel).isEmpty()) {
+            Ui.pill(this, "Selecione uma palavra, um pedaço da palavra ou uma parte da frase", R.drawable.ic_highlighter);
+            return;
+        }
+        View v = LayoutInflater.from(this).inflate(R.layout.dialog_understand, null);
+        ((TextView) v.findViewById(R.id.understandSel)).setText("“" + sel + "”");
+        android.app.Dialog d = new android.app.Dialog(this);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        d.setContentView(v);
+        v.findViewById(R.id.understandClose).setOnClickListener(x -> d.dismiss());
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+            // Quadrado: a mesma largura e altura, cabendo na tela
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            int side = Math.min(Math.min(dm.widthPixels, dm.heightPixels) - Ui.dp(this, 48), Ui.dp(this, 380));
+            w.setLayout(side, side);
+        }
+        d.show();
+        gpt.understand(p, a, b, (got, error, keyProblem) -> {
+            if (!d.isShowing()) return;
+            v.findViewById(R.id.understandWait).setVisibility(View.GONE);
+            if (got != null) {
+                TextView t = v.findViewById(R.id.understandText);
+                t.setText(got.d);
+                t.setVisibility(View.VISIBLE);
+                if (!got.ex.isEmpty()) {
+                    TextView ex = v.findViewById(R.id.understandExample);
+                    ex.setText("Example: “" + got.ex + "”");
+                    ex.setVisibility(View.VISIBLE);
+                }
+            } else if (keyProblem) {
+                d.dismiss();
+                gptError("Entender significado", error, true);
+            } else {
+                TextView e = v.findViewById(R.id.understandError);
+                e.setText(error);
+                e.setVisibility(View.VISIBLE);
+            }
+        });
     }
 
     /** Erro do ChatGPT: se for a chave ou os créditos, oferece abrir as configurações. */

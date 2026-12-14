@@ -24,6 +24,9 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
         void onMenu(Phrase p, View card);
 
         void onDelete(Phrase p, View card);
+
+        /** Selecionador de contexto: "Entender significado" da parte start..end do texto da frase. */
+        void onUnderstand(Phrase p, int start, int end, View card);
     }
 
     private final List<Phrase> items = new ArrayList<>();
@@ -31,6 +34,10 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
     private final Callbacks cb;
     /** Tradução do ChatGPT ligada: mostra o português embaixo de cada parte. */
     private boolean showTr;
+    /** Identificador de expressões: as explicações embaixo da tradução. */
+    private boolean showNotes;
+    /** Selecionador de contexto: o texto das frases pode ser selecionado. */
+    private boolean selectable;
 
     public PhraseAdapter(Callbacks cb) {
         this.cb = cb;
@@ -40,6 +47,18 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
     public void setShowTranslation(boolean on) {
         if (on == showTr) return;
         showTr = on;
+        notifyDataSetChanged();
+    }
+
+    public void setShowNotes(boolean on) {
+        if (on == showNotes) return;
+        showNotes = on;
+        notifyDataSetChanged();
+    }
+
+    public void setSelectable(boolean on) {
+        if (on == selectable) return;
+        selectable = on;
         notifyDataSetChanged();
     }
 
@@ -75,7 +94,7 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
             @Override
             public boolean areContentsTheSame(int o, int n) {
                 Phrase a = old.get(o), b = next.get(n);
-                return a.content.equals(b.content) && same(a.tr, b.tr) && same(a.mn, b.mn);
+                return a.content.equals(b.content) && same(a.tr, b.tr) && same(a.mn, b.mn) && same(a.nt, b.nt);
             }
         });
         for (Phrase p : next) {
@@ -152,21 +171,45 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
         CharSequence rich = display(p);
         List<Gpt.Chunk> tr = showTr ? Gpt.chunksFrom(p.tr) : null;
         List<Gloss.Part> parts = tr == null ? null : Gloss.align(rich.toString(), tr);
+        // Selecionador de contexto: segurar o texto seleciona; o menu da seleção traz "Entender significado"
+        Gloss.Selection sel = !selectable ? null : new Gloss.Selection() {
+            @Override
+            public void understand(int start, int end) {
+                cb.onUnderstand(p, start, end, h.card);
+            }
+
+            @Override
+            public void menu() {
+                cb.onMenu(p, h.card);
+            }
+        };
+        View.OnClickListener tap = v -> cb.onCopy(p, h.card);
+        Gloss.notSelectable(h.text);
         if (parts != null) {
             h.text.setVisibility(View.GONE);
             h.gloss.setVisibility(View.VISIBLE);
-            h.gloss.show(rich, parts);
+            h.gloss.show(rich, parts, sel, tap);
         } else {
             h.gloss.setVisibility(View.GONE);
             h.gloss.removeAllViews();
             h.text.setVisibility(View.VISIBLE);
             h.text.setText(tr == null ? rich : Gloss.withFullTranslation(h.text.getContext(), rich, tr));
+            if (sel != null) {
+                Gloss.selectable(h.text, 0, rich.length(), sel);
+                h.text.setOnClickListener(tap);
+            }
         }
+        // Identificador de expressões: embaixo da tradução da última linha
+        List<Gpt.Note> nt = tr != null && showNotes ? Gpt.notesFrom(p.nt) : null;
+        boolean hasNotes = nt != null && !nt.isEmpty();
+        h.notes.setVisibility(hasNotes ? View.VISIBLE : View.GONE);
+        h.notes.setText(hasNotes ? Gloss.notesText(nt) : "");
         List<Gpt.Meaning> mn = Gpt.meaningFrom(p.mn);
         h.meaning.setVisibility(mn == null ? View.GONE : View.VISIBLE);
         h.meaning.setText(mn == null ? "" : Gloss.meaningText(h.meaning.getContext(), mn));
-        String extra = (tr != null ? ". Tradução linha a linha: " + Gloss.fullTranslation(tr) : "") + (mn != null ? ". Meaning: " + h.meaning.getText() : "");
-        h.card.setContentDescription(rich + extra + ". Toque para copiar, segure para mais opções.");
+        String extra = (tr != null ? ". Tradução linha a linha: " + Gloss.fullTranslation(tr) : "") + (hasNotes ? ". Expressões: " + h.notes.getText() : "")
+                + (mn != null ? ". Meaning: " + h.meaning.getText() : "");
+        h.card.setContentDescription(rich + extra + (selectable ? ". Toque para copiar, segure o texto para selecionar e entender o significado." : ". Toque para copiar, segure para mais opções."));
         h.card.setOnClickListener(v -> cb.onCopy(p, h.card));
         h.card.setOnLongClickListener(v -> {
             cb.onMenu(p, h.card);
@@ -178,7 +221,7 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
 
     static final class VH extends RecyclerView.ViewHolder {
         final View card;
-        final TextView text, meaning;
+        final TextView text, notes, meaning;
         final Gloss.FlowView gloss;
         final MaterialButton delete;
 
@@ -187,6 +230,7 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
             card = v.findViewById(R.id.card);
             text = v.findViewById(R.id.phraseText);
             gloss = v.findViewById(R.id.glossView);
+            notes = v.findViewById(R.id.notesText);
             meaning = v.findViewById(R.id.meaningText);
             delete = v.findViewById(R.id.btnDelete);
         }

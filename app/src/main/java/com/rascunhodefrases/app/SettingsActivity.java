@@ -59,8 +59,8 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
     private ObjectAnimator spin;
     /** A rodada foi pedida aqui (botão): mostra o resultado num aviso. */
     private boolean manualSync;
-    private TextView goalValue, lockAfterValue, apiKeyValue, gptUsedSub, gptBalanceValue, gptLeftSub, bioSub, versionText, updateSub, elevenKeyValue, voiceValue, audioFolderValue;
-    private MaterialSwitch switchLock, switchBio, switchAi, switchTranslate, switchMerge, switchAnim, switchTts;
+    private TextView goalValue, lockAfterValue, apiKeyValue, exprLangValue, ctxLangValue, gptUsedSub, gptBalanceValue, gptLeftSub, bioSub, versionText, updateSub, elevenKeyValue, voiceValue, audioFolderValue;
+    private MaterialSwitch switchLock, switchBio, switchAi, switchTranslate, switchExpr, switchCtx, switchMerge, switchAnim, switchTts;
     private PhraseAudio audio;
     /** Ligando o áudio: a chave e a voz ainda estão sendo pedidas, o botão fica ligado enquanto isso. */
     private boolean ttsSetup;
@@ -96,6 +96,10 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         gptBalanceValue = findViewById(R.id.gptBalanceValue);
         gptLeftSub = findViewById(R.id.gptLeftSub);
         switchTranslate = findViewById(R.id.switchTranslate);
+        switchExpr = findViewById(R.id.switchExpr);
+        switchCtx = findViewById(R.id.switchCtx);
+        exprLangValue = findViewById(R.id.exprLangValue);
+        ctxLangValue = findViewById(R.id.ctxLangValue);
         bioSub = findViewById(R.id.bioSub);
         versionText = findViewById(R.id.versionText);
         updateSub = findViewById(R.id.updateSub);
@@ -191,12 +195,34 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
             if (binding) return;
             // Ligar sem chave pede a chave primeiro; se a pessoa desistir, o botão volta
             if (on && !prefs.hasGptKey()) {
-                showApiKeyDialog(true);
+                showApiKeyDialog(this::translateOnAfterKey);
                 return;
             }
             prefs.setTranslateEnabled(on);
             Ui.pill(this, on ? "Tradução linha a linha ligada · o botão fica ao lado da contagem" : "Tradução linha a linha desligada", R.drawable.ic_translate);
+            bind();
         });
+        // Identificador de expressões e Selecionador de contexto: ligar um desliga o outro
+        rowToggles(R.id.rowExpr, switchExpr);
+        switchExpr.setOnCheckedChangeListener((b, on) -> {
+            if (binding) return;
+            if (on && !prefs.hasGptKey()) {
+                showApiKeyDialog(() -> setExpr(true));
+                return;
+            }
+            setExpr(on);
+        });
+        rowToggles(R.id.rowCtx, switchCtx);
+        switchCtx.setOnCheckedChangeListener((b, on) -> {
+            if (binding) return;
+            if (on && !prefs.hasGptKey()) {
+                showApiKeyDialog(() -> setCtx(true));
+                return;
+            }
+            setCtx(on);
+        });
+        findViewById(R.id.rowExprLang).setOnClickListener(v -> chooseLang(true));
+        findViewById(R.id.rowCtxLang).setOnClickListener(v -> chooseLang(false));
         findViewById(R.id.rowApiKey).setOnClickListener(v -> showApiKeyDialog());
         ((TextView) findViewById(R.id.gptUsageNote)).setText("Conta os tokens usados neste celular. Preço do " + OpenAi.MODEL + ": "
                 + Gloss.price(OpenAi.PRICE_INPUT) + " por milhão de tokens de entrada e " + Gloss.price(OpenAi.PRICE_OUTPUT)
@@ -303,6 +329,12 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         apiKeyValue.setText(prefs.hasGptKey() ? "Configurada" : "Não configurada");
         apiKeyValue.setTextColor(Ui.color(this, prefs.hasGptKey() ? R.color.teal : R.color.orange));
         switchTranslate.setChecked(prefs.translateOn());
+        switchExpr.setChecked(prefs.exprOn());
+        switchCtx.setChecked(prefs.ctxOn());
+        exprLangValue.setText(langName(prefs.exprLang()));
+        ctxLangValue.setText(langName(prefs.ctxLang()));
+        findViewById(R.id.rowExprLang).setAlpha(prefs.exprOn() ? 1f : 0.5f);
+        findViewById(R.id.rowCtxLang).setAlpha(prefs.ctxOn() ? 1f : 0.5f);
         bindGptUsage();
         bindTts();
         switchMerge.setChecked(prefs.mergeLines());
@@ -584,13 +616,58 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
     }
 
     private void showApiKeyDialog() {
-        showApiKeyDialog(false);
+        showApiKeyDialog(null);
+    }
+
+    private void translateOnAfterKey() {
+        prefs.setTranslateEnabled(true);
+        Ui.pill(this, "Tradução linha a linha ligada · o botão fica ao lado da contagem", R.drawable.ic_translate);
+    }
+
+    private static final String[] LANGS = {"pt", "en"};
+    private static final String[] LANG_NAMES = {"Português (Brasil)", "Inglês"};
+
+    private static String langName(String lang) {
+        return "en".equals(lang) ? LANG_NAMES[1] : LANG_NAMES[0];
+    }
+
+    private void setExpr(boolean on) {
+        boolean hadCtx = prefs.ctxOn();
+        prefs.setExprEnabled(on);
+        Ui.pill(this, !on ? "Identificador de expressões desligado"
+                : hadCtx ? "Identificador de expressões ligado · o Selecionador de contexto foi desligado"
+                : "Identificador de expressões ligado · as explicações vêm com a tradução linha a linha", R.drawable.ic_book);
+        bind();
+    }
+
+    private void setCtx(boolean on) {
+        boolean hadExpr = prefs.exprOn();
+        prefs.setCtxEnabled(on);
+        Ui.pill(this, !on ? "Selecionador de contexto desligado"
+                : hadExpr ? "Selecionador de contexto ligado · o Identificador de expressões foi desligado"
+                : "Selecionador de contexto ligado · segure parte de uma frase", R.drawable.ic_highlighter);
+        bind();
+    }
+
+    /** Idioma das explicações do Identificador (expr) ou do Selecionador. */
+    private void chooseLang(boolean expr) {
+        String now = expr ? prefs.exprLang() : prefs.ctxLang();
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(expr ? "Explicações do Identificador em" : "Explicações do Selecionador em")
+                .setSingleChoiceItems(LANG_NAMES, "en".equals(now) ? 1 : 0, (d, which) -> {
+                    if (expr) prefs.setExprLang(LANGS[which]);
+                    else prefs.setCtxLang(LANGS[which]);
+                    d.dismiss();
+                    bind();
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
     }
 
     private static final java.util.concurrent.ExecutorService GPT_IO = java.util.concurrent.Executors.newSingleThreadExecutor();
 
-    /** A chave da OpenAI. Com forTranslate, liga a tradução quando a chave é salva. */
-    private void showApiKeyDialog(boolean forTranslate) {
+    /** A chave da OpenAI. Com afterSave, liga o que pediu a chave quando ela é salva. */
+    private void showApiKeyDialog(Runnable afterSave) {
         View v = LayoutInflater.from(this).inflate(R.layout.dialog_api_key, null);
         TextInputLayout layout = v.findViewById(R.id.apiKeyLayout);
         TextInputEditText input = v.findViewById(R.id.apiKeyInput);
@@ -612,10 +689,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         });
         AlertDialog d = b.create();
         d.setOnDismissListener(x -> {
-            if (forTranslate && saved[0]) {
-                prefs.setTranslateEnabled(true);
-                Ui.pill(this, "Tradução linha a linha ligada · o botão fica ao lado da contagem", R.drawable.ic_translate);
-            }
+            if (afterSave != null && saved[0]) afterSave.run();
             bind();
         });
         d.setOnShowListener(x -> {
@@ -676,7 +750,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
                         }
                         saved[0] = true;
                         d.dismiss();
-                        if (!forTranslate) Ui.pill(this, "Chave salva", R.drawable.ic_check);
+                        if (afterSave == null) Ui.pill(this, "Chave salva", R.drawable.ic_check);
                     });
                 });
             });

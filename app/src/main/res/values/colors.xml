@@ -30,6 +30,8 @@
     <color name="translation">@color/blue</color>
     <color name="translation_tint">@color/blue_tint</color>
     <color name="meaning">#6B7280</color>
+    <!-- Explicações (Identificador de expressões e Entender significado): cinza-claro, em itálico -->
+    <color name="note">#8A909C</color>
     <color name="purple">#7C3AED</color>
     <color name="pink">#BE185D</color>
     <color name="brown">#8A5A2B</color>

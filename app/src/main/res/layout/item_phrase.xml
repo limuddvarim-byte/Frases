@@ -40,6 +40,18 @@
             android:layout_height="wrap_content"
             android:visibility="gone" />
 
+        <!-- Identificador de expressões: explicação de cada expressão, embaixo da tradução -->
+        <TextView
+            android:id="@+id/notesText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:lineSpacingMultiplier="1.12"
+            android:textColor="@color/note"
+            android:textSize="13.5sp"
+            android:textStyle="italic"
+            android:visibility="gone" />
+
         <!-- Meaning: explicação em inglês do negrito/sublinhado, em itálico -->
         <TextView
             android:id="@+id/meaningText"

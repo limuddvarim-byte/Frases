@@ -14,6 +14,7 @@ import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
 import android.view.View;
+import android.widget.TextView;
 
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.test.core.app.ActivityScenario;
@@ -199,6 +200,97 @@ public class ScreenshotTest {
             OpenAi.http = real;
             prefs.setGptKey(null);
             prefs.setGptBalance(0);
+            prefs.resetGptUsage(0);
+            long t = System.currentTimeMillis();
+            for (long id : mine) db.setStatus(id, Phrase.DELETED, t);
+            for (long id : hidden) db.setStatus(id, Phrase.ACTIVE, t);
+        }
+    }
+
+    @Test
+    public void expressionsAndContext() throws Exception {
+        Context ctx = ApplicationProvider.getApplicationContext();
+        Prefs prefs = Prefs.get(ctx);
+        prefs.setAnimations(false);
+        prefs.setLastUpdateCheck(System.currentTimeMillis());
+        prefs.setDraft(null);
+        AiAudioTest.useTestKey();
+        FakeOpenAi fake = new FakeOpenAi();
+        OpenAi.Http real = OpenAi.http;
+        OpenAi.http = fake;
+        prefs.setGptKey(FakeOpenAi.KEY);
+        prefs.setExprEnabled(true);
+        prefs.setExprLang("pt");
+        PhraseDb db = PhraseDb.get(ctx);
+        java.util.List<Long> hidden = new java.util.ArrayList<>();
+        long now = System.currentTimeMillis();
+        for (Phrase p : db.active()) {
+            hidden.add(p.id);
+            db.setStatus(p.id, Phrase.DELETED, now);
+        }
+        java.util.List<Long> mine = new java.util.ArrayList<>();
+        mine.add(db.insert(SpanCodec.encode("I don't know what you're talking about."), "I don't know what you're talking about.", now - 1000));
+        long take = db.insert(bold("I gotta take off now, see ya!", "take off"), "I gotta take off now, see ya!", now);
+        mine.add(take);
+        try {
+            try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+                sc.onActivity(a -> {
+                    try {
+                        idle();
+                        a.findViewById(R.id.btnTranslate).performClick();
+                        AiAudioTest.waitFor(() -> !GptJobs.get(a).translating());
+                        idle();
+                        save(a.getWindow().getDecorView(), "20_identificador_de_expressoes");
+                    } catch (Exception e) {
+                        throw new RuntimeException(e);
+                    }
+                });
+            }
+            try (ActivityScenario<SettingsActivity> sc = ActivityScenario.launch(SettingsActivity.class)) {
+                sc.onActivity(a -> {
+                    try {
+                        idle();
+                        scrollTo(a, R.id.rowTranslate);
+                        save(a.getWindow().getDecorView(), "21_config_identificador_e_selecionador");
+                        a.findViewById(R.id.rowCtx).performClick();
+                        idle();
+                        save(a.getWindow().getDecorView(), "21b_config_selecionador_ligado");
+                        a.findViewById(R.id.rowCtxLang).performClick();
+                        idle();
+                        save(ShadowDialog.getLatestDialog().getWindow().getDecorView(), "21c_idioma_das_explicacoes");
+                        ShadowDialog.getLatestDialog().dismiss();
+                        idle();
+                    } catch (Exception e) {
+                        throw new RuntimeException(e);
+                    }
+                });
+            }
+            try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+                sc.onActivity(a -> {
+                    try {
+                        idle();
+                        RecyclerView list = a.findViewById(R.id.list);
+                        RecyclerView.ViewHolder vh = list.findViewHolderForAdapterPosition(1);
+                        a.onUnderstand(db.find(take), 8, 16, vh.itemView.findViewById(R.id.card));
+                        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50));
+                        Dialog d = ShadowDialog.getLatestDialog();
+                        TextView text = d.findViewById(R.id.understandText);
+                        AiAudioTest.waitFor(() -> text.getVisibility() == View.VISIBLE);
+                        idle();
+                        save(d.getWindow().getDecorView(), "22_entender_significado");
+                        d.dismiss();
+                        idle();
+                    } catch (Exception e) {
+                        throw new RuntimeException(e);
+                    }
+                });
+            }
+        } finally {
+            OpenAi.http = real;
+            prefs.setCtxEnabled(false);
+            prefs.setExprEnabled(false);
+            prefs.setTranslateEnabled(false);
+            prefs.setGptKey(null);
             prefs.resetGptUsage(0);
             long t = System.currentTimeMillis();
             for (long id : mine) db.setStatus(id, Phrase.DELETED, t);

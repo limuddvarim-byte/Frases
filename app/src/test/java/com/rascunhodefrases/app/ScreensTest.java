@@ -1389,6 +1389,194 @@ public class ScreensTest {
         }
     }
 
+    /** Um ActionMode de mentira, só para apertar os botões do menu da seleção. */
+    private static final class FakeMode extends android.view.ActionMode {
+        boolean finished;
+
+        @Override public void setTitle(CharSequence t) { }
+        @Override public void setTitle(int r) { }
+        @Override public void setSubtitle(CharSequence t) { }
+        @Override public void setSubtitle(int r) { }
+        @Override public void setCustomView(View v) { }
+        @Override public void invalidate() { }
+        @Override public void finish() { finished = true; }
+        @Override public android.view.Menu getMenu() { return null; }
+        @Override public CharSequence getTitle() { return null; }
+        @Override public CharSequence getSubtitle() { return null; }
+        @Override public View getCustomView() { return null; }
+        @Override public android.view.MenuInflater getMenuInflater() { return null; }
+    }
+
+    @Test
+    public void expressionIdentifierAndContextSelector() {
+        AiAudioTest.useTestKey();
+        FakeOpenAi fake = new FakeOpenAi();
+        OpenAi.Http real = OpenAi.http;
+        OpenAi.http = fake;
+        Prefs prefs = Prefs.get(ctx);
+        prefs.setGptKey(FakeOpenAi.KEY);
+        prefs.setTranslateEnabled(false);
+        prefs.setCtxEnabled(false);
+        prefs.setExprEnabled(false);
+        long[] made = {-1};
+        try {
+            try (ActivityScenario<SettingsActivity> sc = ActivityScenario.launch(SettingsActivity.class)) {
+                sc.onActivity(a -> {
+                    com.google.android.material.materialswitch.MaterialSwitch tr = a.findViewById(R.id.switchTranslate),
+                            ex = a.findViewById(R.id.switchExpr), cx = a.findViewById(R.id.switchCtx);
+                    assertFalse(ex.isChecked());
+                    assertFalse(cx.isChecked());
+                    assertEquals("Português (Brasil)", ((TextView) a.findViewById(R.id.exprLangValue)).getText().toString());
+                    // Ligar o Identificador também liga a tradução linha a linha
+                    a.findViewById(R.id.rowExpr).performClick();
+                    idle();
+                    assertTrue(prefs.exprOn());
+                    assertTrue(prefs.translateOn());
+                    assertTrue(ex.isChecked());
+                    assertTrue(tr.isChecked());
+                    // Os dois não funcionam juntos: ligar o Selecionador desliga o Identificador
+                    a.findViewById(R.id.rowCtx).performClick();
+                    idle();
+                    assertTrue(prefs.ctxOn());
+                    assertFalse(prefs.exprOn());
+                    assertTrue(cx.isChecked());
+                    assertFalse(ex.isChecked());
+                    assertTrue("a tradução continua ligada", prefs.translateOn());
+                    // Idioma das explicações do Selecionador: Inglês
+                    a.findViewById(R.id.rowCtxLang).performClick();
+                    idle();
+                    AlertDialog langs = (AlertDialog) ShadowDialog.getLatestDialog();
+                    langs.getListView().performItemClick(langs.getListView().getChildAt(1), 1, 1);
+                    idle();
+                    assertEquals("en", prefs.ctxLang());
+                    assertEquals("Inglês", ((TextView) a.findViewById(R.id.ctxLangValue)).getText().toString());
+                    // E o contrário: ligar o Identificador desliga o Selecionador
+                    a.findViewById(R.id.rowExpr).performClick();
+                    idle();
+                    assertTrue(prefs.exprOn());
+                    assertFalse(prefs.ctxOn());
+                    assertFalse(cx.isChecked());
+                    // Desligar a tradução desliga o Identificador
+                    a.findViewById(R.id.rowTranslate).performClick();
+                    idle();
+                    assertFalse(prefs.translateOn());
+                    assertFalse(prefs.exprOn());
+                    assertFalse(ex.isChecked());
+                    a.findViewById(R.id.rowExpr).performClick();
+                    idle();
+                    assertTrue(prefs.exprOn());
+                });
+            }
+
+            long now = System.currentTimeMillis();
+            android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder("I gotta take off now, see ya!");
+            sb.setSpan(new StyleSpan(Typeface.BOLD), 8, 16, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            long id = PhraseDb.get(ctx).insert(SpanCodec.encode(sb), sb.toString(), now + 60_000);
+            made[0] = id;
+            // Identificador de expressões: a explicação vem embaixo da última linha, cinza claro e itálico
+            try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+                sc.onActivity(a -> {
+                    idle();
+                    a.findViewById(R.id.btnTranslate).performClick();
+                    AiAudioTest.waitFor(() -> !GptJobs.get(a).translating());
+                    idle();
+                    Phrase mine = PhraseDb.get(a).find(id);
+                    assertNotNull(mine.nt);
+                    RecyclerView list = a.findViewById(R.id.list);
+                    View card = cardAt(list, 1);
+                    TextView notes = card.findViewById(R.id.notesText);
+                    assertEquals(View.VISIBLE, notes.getVisibility());
+                    assertTrue(notes.getText().toString(), notes.getText().toString().startsWith("take off: Ir embora"));
+                    assertEquals(Ui.color(a, R.color.note), notes.getCurrentTextColor());
+                    StyleSpan[] st = ((Spanned) notes.getText()).getSpans(0, notes.length(), StyleSpan.class);
+                    boolean italic = false;
+                    for (StyleSpan x : st) if (x.getStyle() == Typeface.ITALIC) italic = true;
+                    assertTrue("em itálico", italic);
+                    // Fica embaixo da tradução
+                    android.view.ViewGroup box = (android.view.ViewGroup) notes.getParent();
+                    assertTrue(box.indexOfChild(notes) > box.indexOfChild(card.findViewById(R.id.glossView)));
+                    // Sem o Selecionador, o texto não é selecionável
+                    android.view.ViewGroup flow = card.findViewById(R.id.glossView);
+                    TextView en = (TextView) ((android.view.ViewGroup) flow.getChildAt(0)).getChildAt(0);
+                    assertFalse(en.isTextSelectable());
+                });
+            }
+
+            // Selecionador de contexto: as explicações do Identificador somem e o texto pode ser selecionado
+            prefs.setCtxEnabled(true);
+            assertFalse(prefs.exprOn());
+            try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+                sc.onActivity(a -> {
+                    idle();
+                    RecyclerView list = a.findViewById(R.id.list);
+                    View card = cardAt(list, 1);
+                    assertEquals(View.GONE, card.findViewById(R.id.notesText).getVisibility());
+                    android.view.ViewGroup flow = card.findViewById(R.id.glossView);
+                    TextView takeOff = null;
+                    for (int g = 0; g < flow.getChildCount(); g++) {
+                        TextView en = (TextView) ((android.view.ViewGroup) flow.getChildAt(g)).getChildAt(0);
+                        assertTrue("o inglês pode ser selecionado", en.isTextSelectable());
+                        if (en.getText().toString().equals("take off")) takeOff = en;
+                    }
+                    assertNotNull(takeOff);
+                    // O menu da seleção traz "Entender significado"
+                    android.view.ActionMode.Callback cb = takeOff.getCustomSelectionActionModeCallback();
+                    org.robolectric.fakes.RoboMenu menu = new org.robolectric.fakes.RoboMenu(a);
+                    FakeMode mode = new FakeMode();
+                    assertTrue(cb.onCreateActionMode(mode, menu));
+                    assertEquals("Entender significado", menu.findItem(R.id.action_understand).getTitle().toString());
+                    // Seleciona "off" (parte da palavra-chave) e pede a explicação
+                    android.text.Selection.setSelection((android.text.Spannable) takeOff.getText(), 5, 8);
+                    assertTrue(cb.onActionItemClicked(mode, menu.findItem(R.id.action_understand)));
+                    assertTrue(mode.finished);
+                    idle();
+                    android.app.Dialog d = ShadowDialog.getLatestDialog();
+                    assertTrue(d.isShowing());
+                    assertEquals("“off”", ((TextView) d.findViewById(R.id.understandSel)).getText().toString());
+                    TextView text = d.findViewById(R.id.understandText);
+                    AiAudioTest.waitFor(() -> { idle(); return text.getVisibility() == View.VISIBLE; });
+                    assertEquals("“off” explained in simple English.", text.getText().toString());
+                    assertEquals(Ui.color(a, R.color.note), text.getCurrentTextColor());
+                    assertEquals(Typeface.ITALIC, text.getTypeface().getStyle() & Typeface.ITALIC);
+                    // O pop-up é quadrado
+                    android.view.WindowManager.LayoutParams lp = d.getWindow().getAttributes();
+                    assertTrue(lp.width > 0);
+                    assertEquals(lp.width, lp.height);
+                    d.findViewById(R.id.understandClose).performClick();
+                    idle();
+                    assertFalse(d.isShowing());
+
+                    // Em português: a frase inteira de "take off"
+                    prefs.setCtxLang("pt");
+                    a.onUnderstand(PhraseDb.get(a).find(id), 8, 16, card);
+                    idle();
+                    android.app.Dialog d2 = ShadowDialog.getLatestDialog();
+                    TextView t2 = d2.findViewById(R.id.understandText);
+                    AiAudioTest.waitFor(() -> { idle(); return t2.getVisibility() == View.VISIBLE; });
+                    assertTrue(t2.getText().toString(), t2.getText().toString().startsWith("“Take off” é um phrasal verb"));
+                    assertEquals("Example: “We took off right after lunch.”", ((TextView) d2.findViewById(R.id.understandExample)).getText().toString());
+                    d2.dismiss();
+
+                    // Só espaço não vai para a API
+                    int calls = fake.count("/v1/responses");
+                    a.onUnderstand(PhraseDb.get(a).find(id), 7, 8, card);
+                    idle();
+                    assertEquals(calls, fake.count("/v1/responses"));
+                });
+            }
+        } finally {
+            OpenAi.http = real;
+            prefs.setCtxEnabled(false);
+            prefs.setExprEnabled(false);
+            prefs.setTranslateEnabled(false);
+            prefs.setExprLang("pt");
+            prefs.setCtxLang("pt");
+            prefs.setGptKey(null);
+            prefs.resetGptUsage(0);
+            if (made[0] > 0) PhraseDb.get(ctx).setStatus(made[0], Phrase.DELETED, System.currentTimeMillis());
+        }
+    }
+
     @Test
     public void otherScreensOpen() {
         try (ActivityScenario<SettingsActivity> sc = ActivityScenario.launch(SettingsActivity.class)) {

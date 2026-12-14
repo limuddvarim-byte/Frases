@@ -150,6 +150,40 @@ final class FakeOpenAi implements OpenAi.Http {
             }
             out = new JSONObject().put("l", l);
             cut = lines > truncateAbove;
+        } else if (name.equals("gloss_notes")) {
+            // Identificador de expressões: explica as partes que são expressões, no idioma pedido
+            boolean pt = body.optString("instructions", "").contains("deeper explanation in Brazilian Portuguese");
+            JSONArray l = new JSONArray();
+            Matcher m = Pattern.compile("(?m)^(\\d+)\\. (.*)$").matcher(input);
+            while (m.find()) {
+                JSONArray c = gloss(m.group(2));
+                StringBuilder t = new StringBuilder();
+                JSONArray n = new JSONArray();
+                for (int k = 0; k < c.length(); k++) {
+                    JSONObject ch = c.getJSONObject(k);
+                    t.append(k > 0 ? " " : "").append(ch.getString("p"));
+                    if (ch.getInt("x") != 1) continue;
+                    String w = ch.getString("e").replaceAll("[.,!?]+$", "");
+                    String d = w.equalsIgnoreCase("take off")
+                            ? (pt ? "Ir embora de um lugar, geralmente rápido. É informal e muito comum na fala." : "To leave a place, often quickly. It is informal and very common in speech.")
+                            : (pt ? "Explicação em português de \"" + w + "\"." : "\"" + w + "\" explained in simple English.");
+                    n.put(new JSONObject().put("w", w).put("d", d));
+                }
+                l.put(new JSONObject().put("i", Integer.parseInt(m.group(1))).put("t", t.toString()).put("c", c).put("n", n));
+            }
+            out = new JSONObject().put("l", l);
+        } else if (name.equals("context")) {
+            // Entender significado: a parte entre [[ e ]], no idioma pedido
+            boolean pt = body.optString("instructions", "").contains("Explain in Brazilian Portuguese");
+            Matcher m = Pattern.compile("\\[\\[(.+?)\\]\\]").matcher(input);
+            String sel = m.find() ? m.group(1) : "";
+            out = sel.equalsIgnoreCase("take off")
+                    ? new JSONObject().put("s", sel).put("d", pt
+                    ? "“Take off” é um phrasal verb: aqui quer dizer ir embora. Quando vir “take off” falando de uma pessoa, pense em sair de um lugar."
+                    : "“Take off” is a phrasal verb: here it means to leave. When you see “take off” about a person, think of leaving a place.")
+                    .put("ex", "We took off right after lunch.")
+                    : new JSONObject().put("s", sel).put("d", pt ? "Explicação em português de “" + sel + "” nesta frase." : "“" + sel + "” explained in simple English.")
+                    .put("ex", "An example with “" + sel + "”.");
         } else if (name.equals("meaning")) {
             Matcher em = Pattern.compile("(?m)Explain: (.*)$").matcher(input);
             JSONArray arr = new JSONArray();

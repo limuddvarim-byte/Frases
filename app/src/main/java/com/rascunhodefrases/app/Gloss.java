@@ -168,6 +168,81 @@ public final class Gloss {
         return sb;
     }
 
+    /** Identificador de expressões: cada expressão em negrito e a explicação, tudo em itálico. */
+    public static CharSequence notesText(List<Gpt.Note> nt) {
+        SpannableStringBuilder sb = new SpannableStringBuilder();
+        if (nt == null) return sb;
+        for (Gpt.Note n : nt) {
+            if (sb.length() > 0) sb.append('\n');
+            int a = sb.length();
+            sb.append(n.w);
+            sb.setSpan(new StyleSpan(Typeface.BOLD_ITALIC), a, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            sb.append(": ").append(n.d);
+        }
+        sb.setSpan(new StyleSpan(Typeface.ITALIC), 0, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return sb;
+    }
+
+    /** Selecionador de contexto: o que fazer com a parte selecionada (início e fim no texto da frase). */
+    public interface Selection {
+        void understand(int start, int end);
+
+        void menu();
+    }
+
+    /**
+     * Deixa o texto selecionável, com "Entender significado" no menu da seleção. base = onde este
+     * texto começa na frase; limit = até onde vai o inglês (depois pode vir a tradução inteira).
+     */
+    public static void selectable(TextView tv, int base, int limit, Selection sel) {
+        tv.setTextIsSelectable(true);
+        tv.setCustomSelectionActionModeCallback(new android.view.ActionMode.Callback() {
+            @Override
+            public boolean onCreateActionMode(android.view.ActionMode mode, android.view.Menu m) {
+                m.add(android.view.Menu.NONE, R.id.action_understand, 0, "Entender significado")
+                        .setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS);
+                m.add(android.view.Menu.NONE, R.id.action_phrase_menu, 300, "Opções da frase");
+                return true;
+            }
+
+            @Override
+            public boolean onPrepareActionMode(android.view.ActionMode mode, android.view.Menu m) {
+                return false;
+            }
+
+            @Override
+            public boolean onActionItemClicked(android.view.ActionMode mode, android.view.MenuItem item) {
+                int s = Math.min(tv.getSelectionStart(), tv.getSelectionEnd());
+                int e = Math.max(tv.getSelectionStart(), tv.getSelectionEnd());
+                if (item.getItemId() == R.id.action_understand) {
+                    mode.finish();
+                    sel.understand(base + Math.min(s, limit), base + Math.min(e, limit));
+                    return true;
+                }
+                if (item.getItemId() == R.id.action_phrase_menu) {
+                    mode.finish();
+                    sel.menu();
+                    return true;
+                }
+                return false;
+            }
+
+            @Override
+            public void onDestroyActionMode(android.view.ActionMode mode) {
+            }
+        });
+    }
+
+    /** Volta ao normal: o texto não é selecionável e o toque vai para o cartão. */
+    public static void notSelectable(TextView tv) {
+        tv.setCustomSelectionActionModeCallback(null);
+        tv.setOnClickListener(null);
+        tv.setTextIsSelectable(false);
+        tv.setClickable(false);
+        tv.setLongClickable(false);
+        tv.setFocusable(false);
+    }
+
     /** A frase (com a formatação) e, na linha de baixo, a tradução inteira no azul do app. */
     public static CharSequence withFullTranslation(Context c, CharSequence rich, List<Gpt.Chunk> chunks) {
         String all = fullTranslation(chunks);
@@ -199,6 +274,14 @@ public final class Gloss {
 
         /** Mostra a frase (já com a formatação) dividida nas partes traduzidas. */
         public void show(CharSequence rich, List<Part> parts) {
+            show(rich, parts, null, null);
+        }
+
+        /**
+         * Com sel (Selecionador de contexto), o inglês de cada parte pode ser selecionado; o toque
+         * simples vai para tap (copiar a frase).
+         */
+        public void show(CharSequence rich, List<Part> parts, Selection sel, View.OnClickListener tap) {
             removeAllViews();
             Context c = getContext();
             int blue = Ui.color(c, R.color.translation), orange = Ui.color(c, R.color.orange), ink = Ui.color(c, R.color.ink);
@@ -214,6 +297,10 @@ public final class Gloss {
                 en.setTextColor(ink);
                 en.setTextSize(16);
                 en.setLineSpacing(0, 1.05f);
+                if (sel != null) {
+                    selectable(en, a, b - a, sel);
+                    en.setOnClickListener(tap);
+                }
                 TextView pt = new TextView(c);
                 pt.setText(s.p.trim().isEmpty() ? " " : s.p.trim());
                 // Phrasal verbs, idioms e outras expressões em laranja; o resto no azul do app

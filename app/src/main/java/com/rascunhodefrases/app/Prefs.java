@@ -261,11 +261,60 @@ public final class Prefs {
     }
 
     public void setTranslateEnabled(boolean v) {
-        s.edit().putBoolean("translate_enabled", v && hasGptKey()).apply();
+        boolean on = v && hasGptKey();
+        android.content.SharedPreferences.Editor e = s.edit().putBoolean("translate_enabled", on);
+        // Sem tradução, sem o Identificador de expressões (as explicações vêm com a tradução)
+        if (!on) e.putBoolean("expr_enabled", false);
+        e.apply();
     }
 
     public boolean translateOn() {
         return translateEnabled() && hasGptKey();
+    }
+
+    // Identificador de expressões e Selecionador de contexto: só um dos dois fica ligado.
+    // Idioma das explicações: "pt" (português do Brasil) ou "en" (inglês).
+
+    /** Identificador de expressões: explicações embaixo da tradução linha a linha. */
+    public boolean exprOn() {
+        return s.getBoolean("expr_enabled", false) && translateOn();
+    }
+
+    /** Ligar o Identificador desliga o Selecionador e liga a tradução linha a linha. */
+    public void setExprEnabled(boolean v) {
+        boolean on = v && hasGptKey();
+        android.content.SharedPreferences.Editor e = s.edit().putBoolean("expr_enabled", on);
+        if (on) e.putBoolean("ctx_enabled", false).putBoolean("translate_enabled", true);
+        e.apply();
+    }
+
+    /** Selecionador de contexto: selecionar parte da frase e "Entender significado". */
+    public boolean ctxOn() {
+        return s.getBoolean("ctx_enabled", false) && hasGptKey();
+    }
+
+    /** Ligar o Selecionador desliga o Identificador. */
+    public void setCtxEnabled(boolean v) {
+        boolean on = v && hasGptKey();
+        android.content.SharedPreferences.Editor e = s.edit().putBoolean("ctx_enabled", on);
+        if (on) e.putBoolean("expr_enabled", false);
+        e.apply();
+    }
+
+    public String exprLang() {
+        return Gpt.explainLang(s.getString("expr_lang", "pt"));
+    }
+
+    public void setExprLang(String lang) {
+        s.edit().putString("expr_lang", Gpt.explainLang(lang)).apply();
+    }
+
+    public String ctxLang() {
+        return Gpt.explainLang(s.getString("ctx_lang", "pt"));
+    }
+
+    public void setCtxLang(String lang) {
+        s.edit().putString("ctx_lang", Gpt.explainLang(lang)).apply();
     }
 
     /** Consumo do ChatGPT neste celular: tokens, dólares (preço do gpt-6-luna) e frases traduzidas. */
