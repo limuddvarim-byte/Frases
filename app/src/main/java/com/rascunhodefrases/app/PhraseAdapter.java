@@ -189,7 +189,7 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
             h.text.setVisibility(View.GONE);
             h.gloss.setVisibility(View.VISIBLE);
             h.gloss.show(rich, parts, sel, tap, showExpr);
-            // A frase natural embaixo das partes, se os pedaços em português não a formarem
+            // A frase natural embaixo de todos os blocos
             String whole = Gloss.wholeLine(tr);
             h.whole.setVisibility(whole.isEmpty() ? View.GONE : View.VISIBLE);
             h.whole.setText(whole);
@@ -204,10 +204,16 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
                 h.text.setOnClickListener(tap);
             }
         }
+        // Como entender as partes difíceis: embaixo da tradução, em cinza e itálico
+        List<Gpt.Note> nt = tr != null ? Gpt.notesFrom(p.nt) : null;
+        boolean hasNotes = nt != null && !nt.isEmpty();
+        h.notes.setVisibility(hasNotes ? View.VISIBLE : View.GONE);
+        h.notes.setText(hasNotes ? Gloss.notesText(nt) : "");
         List<Gpt.Meaning> mn = Gpt.meaningFrom(p.mn);
         h.meaning.setVisibility(mn == null ? View.GONE : View.VISIBLE);
         h.meaning.setText(mn == null ? "" : Gloss.meaningText(h.meaning.getContext(), mn));
         String extra = (tr != null ? ". Tradução linha a linha: " + Gloss.fullTranslation(tr) : "")
+                + (hasNotes ? ". " + h.notes.getText() : "")
                 + (mn != null ? ". Meaning: " + h.meaning.getText() : "");
         h.card.setContentDescription(rich + extra + (selectable ? ". Toque para copiar, segure o texto para selecionar e entender o significado." : ". Toque para copiar, segure para mais opções."));
         h.card.setOnClickListener(v -> cb.onCopy(p, h.card));
@@ -221,7 +227,7 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
 
     static final class VH extends RecyclerView.ViewHolder {
         final View card;
-        final TextView text, whole, meaning;
+        final TextView text, whole, notes, meaning;
         final Gloss.FlowView gloss;
         final MaterialButton delete;
 
@@ -231,6 +237,7 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
             text = v.findViewById(R.id.phraseText);
             gloss = v.findViewById(R.id.glossView);
             whole = v.findViewById(R.id.wholeText);
+            notes = v.findViewById(R.id.notesText);
             meaning = v.findViewById(R.id.meaningText);
             delete = v.findViewById(R.id.btnDelete);
         }

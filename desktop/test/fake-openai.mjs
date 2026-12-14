@@ -6,26 +6,36 @@ export const FAKE_KEY = "sk-teste-openai";
 /** Pedidos recebidos (para os testes conferirem). */
 export const calls = [];
 
-// Traduções prontas das frases usadas nos testes da tela, em partes, com a tradução da frase
-// inteira em "t" (o resto vira uma tradução genérica)
+// Traduções prontas das frases usadas nos testes da tela: os blocos pela estrutura da frase, a
+// frase natural em "t" e o "como entender" das partes difíceis em "n" (o resto vira uma tradução
+// genérica, palavra por palavra)
 const w = (e, p, x = 0) => ({ e, p, x });
 const GLOSS = {
   "i don't know what you're talking about.": {
-    t: "Eu não sei do que você está falando.",
-    c: [w("I", "Eu"), w("don't know", "não sei"), w("what you're talking about.", "do que você está falando.", 1)],
+    t: "Não sei do que você está falando.",
+    c: [w("I don't know", "Eu não sei"), w("what", "do que"), w("you're talking about.", "você está falando.")],
+    n: [
+      { w: "don't", d: "“do” + “not”; o “do” só ajuda a negar e não se traduz." },
+      { w: "talking about", d: "“talk about” é falar sobre algo; o “about” vira o “do” de “do que”." },
+    ],
   },
   "i gotta **take off** now, see ya!": {
-    t: "Eu tenho que ir embora agora, até mais!",
-    c: [w("I", "Eu"), w("gotta", "tenho que"), w("take off", "ir embora", 1), w("now,", "agora,"), w("see ya!", "até mais!", 1)],
+    t: "Tenho que ir embora agora, até mais!",
+    c: [w("I gotta", "Eu tenho que"), w("take off", "ir embora", 1), w("now,", "agora,"), w("see ya!", "até mais!", 1)],
+    n: [
+      { w: "gotta", d: "jeito falado de “got to”: ter que." },
+      { w: "take off", d: "“take” (pegar) + “off” (para fora); juntas, falando de uma pessoa, querem dizer ir embora." },
+    ],
   },
   "she has a red car.": {
     t: "Ela tem um carro vermelho.",
-    c: [w("She", "Ela"), w("has", "tem"), w("a red car.", "um carro vermelho.")],
+    c: [w("She has", "Ela tem"), w("a red car.", "um carro vermelho.")],
+    n: [],
   },
-  // Uma resposta em que os pedaços não formam a frase inteira: o app junta tudo numa parte só
   "does she know you?": {
     t: "Ela conhece você?",
-    c: [w("Does", "(pergunta)"), w("she", "ela"), w("know", "conhece"), w("you?", "você?")],
+    c: [w("Does she know", "Ela conhece"), w("you?", "você?")],
+    n: [{ w: "Does", d: "só mostra que a frase é uma pergunta; não tem tradução." }],
   },
 };
 
@@ -33,7 +43,7 @@ function gloss(line) {
   const known = GLOSS[line.toLowerCase()];
   if (known) return known;
   const c = line.replace(/\*\*/g, "").split(/\s+/).filter(Boolean).map((e) => w(e, e.toLowerCase()));
-  return { t: c.map((k) => k.p).join(" "), c };
+  return { t: c.map((k) => k.p).join(" "), c, n: [] };
 }
 
 function respond(body) {
@@ -53,8 +63,8 @@ function respond(body) {
       : { corrected: phrase, changes: [] };
   } else if (name === "gloss") {
     const l = input.split("\n").map((line) => /^(\d+)\. (.*)$/.exec(line)).filter(Boolean).map((m) => {
-      const { t, c } = gloss(m[2]);
-      return { i: Number(m[1]), t, c };
+      const { t, c, n } = gloss(m[2]);
+      return { i: Number(m[1]), t, c, n };
     });
     out = { l };
   } else if (name === "context") {

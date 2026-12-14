@@ -40,7 +40,7 @@
             android:layout_height="wrap_content"
             android:visibility="gone" />
 
-        <!-- A frase natural em português, embaixo das partes, se os pedaços não a formarem -->
+        <!-- A frase natural em português, embaixo de todos os blocos -->
         <TextView
             android:id="@+id/wholeText"
             android:layout_width="match_parent"
@@ -51,6 +51,17 @@
             android:lineSpacingMultiplier="1.1"
             android:paddingTop="6dp"
             android:textColor="@color/translation"
+            android:textSize="13.5sp"
+            android:visibility="gone" />
+
+        <!-- Como entender as partes difíceis da frase: cinza-claro e itálico, embaixo da tradução -->
+        <TextView
+            android:id="@+id/notesText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:lineSpacingMultiplier="1.12"
+            android:textColor="@color/note"
             android:textSize="13.5sp"
             android:visibility="gone" />
 

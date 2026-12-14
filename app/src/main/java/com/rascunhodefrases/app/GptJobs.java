@@ -116,7 +116,7 @@ public final class GptJobs {
                 List<String> lines = new ArrayList<>();
                 for (Phrase p : group) lines.add(Gpt.lineFor(p.content));
                 double[] cost = {0};
-                List<List<Gpt.Chunk>> got;
+                List<Gpt.Translated> got;
                 try {
                     got = Gpt.translateLines(key, lines, usage(cost));
                 } catch (OpenAi.AiException e) {
@@ -136,9 +136,9 @@ public final class GptJobs {
                 long now = System.currentTimeMillis();
                 for (int i = 0; i < group.size(); i++) {
                     if (got.get(i) != null) {
-                        db.setExtra(group.get(i).id, "tr", Gpt.chunksJson(got.get(i)).toString(), now);
-                        // As explicações antigas do Identificador (versões 1.0.16 a 1.0.19) saem com a tradução nova
-                        db.setExtra(group.get(i).id, "nt", null, now);
+                        // Os blocos com a frase natural e o "como entender" das partes difíceis
+                        db.setExtra(group.get(i).id, "tr", Gpt.chunksJson(got.get(i).c).toString(), now);
+                        db.setExtra(group.get(i).id, "nt", Gpt.notesJson(got.get(i).n).toString(), now);
                         ok++;
                     } else failed++;
                 }

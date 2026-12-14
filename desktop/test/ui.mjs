@@ -399,15 +399,25 @@ try {
     await page.waitForSelector(".dialog", { state: "detached" });
     assert.equal((await state()).settings.gptUsage.calls, before);
     const card = page.locator('.card:has-text("talking about")');
-    // Grupos pequenos de palavras, cada um com o seu pedaço em português; a expressão fica junta
-    assert.deepEqual(await card.locator(".gp").allInnerTexts(), ["Eu", "não sei", "do que você está falando."]);
-    assert.equal(await card.locator(".gx .gp").innerText(), "do que você está falando.", "a expressão fica destacada");
-    // Os pedaços já formam a frase natural: nada a mais embaixo
-    assert.equal(await card.locator(".gl-whole").count(), 0);
-    // Cores: a expressão em laranja, o resto no azul do app
+    // Blocos pela estrutura da frase, cada um com o seu sentido em português
+    assert.deepEqual(await card.locator(".ge").allInnerTexts(), ["I don't know", "what", "you're talking about."]);
+    assert.deepEqual(await card.locator(".gp").allInnerTexts(), ["Eu não sei", "do que", "você está falando."]);
+    // A frase natural embaixo de todos os blocos
+    assert.equal(await card.locator(".gl-whole").innerText(), "Não sei do que você está falando.");
+    // Como entender as partes difíceis: cinza-claro e itálico, embaixo da tradução
+    const notes = card.locator(".notes");
+    assert.equal(await notes.isVisible(), true);
+    assert.equal(await notes.locator(".nt-title").innerText(), "COMO ENTENDER");
+    assert.deepEqual(await notes.locator(".nt-w").allInnerTexts(), ["don't", "talking about"]);
+    assert.match(await notes.locator(".nt-item").first().innerText(), /^don't: “do” \+ “not”; o “do” só ajuda a negar e não se traduz\.$/);
+    assert.equal(await notes.evaluate((e) => getComputedStyle(e).fontStyle), "italic");
+    assert.equal(await notes.evaluate((e) => getComputedStyle(e).color), "rgb(138, 144, 156)");
+    const [whole, nbox] = await Promise.all([card.locator(".gl-whole").boundingBox(), notes.boundingBox()]);
+    assert.ok(nbox.y >= whole.y + whole.height - 1, "como entender embaixo da frase natural");
+    // Cores: sem expressão, tudo no azul do app
     const colorOf = (loc) => loc.evaluate((el) => getComputedStyle(el).color);
-    assert.equal(await colorOf(card.locator(".gx .gp")), "rgb(194, 65, 12)", "expressão em laranja");
-    assert.equal(await colorOf(card.locator(".g:not(.gx) .gp").first()), "rgb(37, 87, 214)", "o resto no azul do app");
+    assert.equal(await card.locator(".gx").count(), 0);
+    assert.equal(await colorOf(card.locator(".gp").first()), "rgb(37, 87, 214)", "no azul do app");
     // A tradução de cada parte fica logo abaixo do inglês, alinhada à esquerda com ele
     const [en, pt] = await Promise.all([card.locator(".g").nth(1).locator(".ge").boundingBox(), card.locator(".g").nth(1).locator(".gp").boundingBox()]);
     assert.ok(Math.abs(en.x - pt.x) < 1 && pt.y > en.y, "português embaixo do inglês");
@@ -423,6 +433,10 @@ try {
     await page.waitForSelector('.pill:has-text("Frase traduzida")', { timeout: 8000 });
     const fresh = page.locator('.card:has-text("take off")');
     assert.equal(await fresh.locator(".gx .gp").first().innerText(), "ir embora");
+    // A expressão em laranja; o resto no azul do app
+    assert.equal(await colorOf(fresh.locator(".gx .gp").first()), "rgb(194, 65, 12)", "expressão em laranja");
+    assert.equal(await colorOf(fresh.locator(".g:not(.gx) .gp").first()), "rgb(37, 87, 214)");
+    assert.deepEqual(await fresh.locator(".notes .nt-w").allInnerTexts(), ["gotta", "take off"]);
     // Botão direito → Meaning: explicação em inglês, em itálico, embaixo da frase
     await fresh.locator(".text").click({ button: "right" });
     const items = await page.locator(".menu > button").allInnerTexts();
@@ -452,9 +466,8 @@ try {
     await fresh.locator(".text").click({ button: "right" });
     await page.click('.menu button:has-text("Tirar o meaning")');
     await fresh.locator(".meaning").waitFor({ state: "hidden" });
-    // "a red car" = "um carro vermelho": as partes formam a frase e ficam como vieram. Se as
-    // partes não formarem a tradução inteira (resposta de teste de "Does she know you?"), a frase
-    // fica numa parte só, com a tradução inteira embaixo
+    // Mais duas frases: "Does" não tem tradução e entra no "como entender"; uma frase fácil não tem
+    // nada a explicar
     for (const phrase of ["She has a red car.", "Does she know you?"]) {
       await page.click(".textbox");
       await page.keyboard.type(phrase);
@@ -468,13 +481,13 @@ try {
     const byWord = (word) => page.locator(".card").filter({ has: page.locator(".ge", { hasText: new RegExp(`^${word}$`) }) });
     const car = byWord("a red car.");
     await car.locator(".gp").first().waitFor();
-    assert.deepEqual(await car.locator(".gp").allInnerTexts(), ["Ela", "tem", "um carro vermelho."]);
-    assert.equal(await car.locator(".gl-whole").count(), 0);
-    const q = byWord("Does she know you\\?");
-    assert.deepEqual(await q.locator(".gp").allInnerTexts(), ["Ela conhece você?"]);
-    assert.equal(await q.locator(".gl-whole").count(), 0);
-    assert.equal(await q.locator(".gp.gn").count(), 0);
-    assert.equal(await colorOf(q.locator(".gp")), "rgb(37, 87, 214)");
+    assert.deepEqual(await car.locator(".gp").allInnerTexts(), ["Ela tem", "um carro vermelho."]);
+    assert.equal(await car.locator(".gl-whole").innerText(), "Ela tem um carro vermelho.");
+    assert.equal(await car.locator(".notes").isVisible(), false, "frase fácil: nada a explicar");
+    const q = byWord("Does she know");
+    assert.deepEqual(await q.locator(".gp").allInnerTexts(), ["Ela conhece", "você?"]);
+    assert.equal(await q.locator(".gl-whole").innerText(), "Ela conhece você?");
+    assert.deepEqual(await q.locator(".notes .nt-w").allInnerTexts(), ["Does"]);
     await q.scrollIntoViewIfNeeded();
     await shot("traducao_por_partes");
     // Tradução desligada: some o botão e a tradução embaixo das frases
@@ -502,7 +515,7 @@ try {
     await page.keyboard.press("Escape");
     await page.waitForSelector(".drawer", { state: "detached" });
     // As expressões (as partes em laranja) ficam sublinhadas em cima e embaixo; o resto não. Nada
-    // vai para o ChatGPT e nada aparece embaixo da frase
+    // vai para o ChatGPT
     const fresh = page.locator('.card:has-text("take off")');
     await fresh.locator(".text.expr").waitFor();
     const deco = (loc) => loc.evaluate((e) => getComputedStyle(e).textDecorationLine);
@@ -512,7 +525,6 @@ try {
     assert.deepEqual(await fresh.locator(".gx .ge").allInnerTexts(), ["take off", "see ya!"]);
     assert.equal(await deco(fresh.locator(".g:not(.gx) .ge").first()), "none");
     assert.equal(await deco(fresh.locator(".g:not(.gx) .gp").first()), "none");
-    assert.equal(await page.locator(".card .notes").count(), 0);
     assert.equal((await state()).settings.gptUsage.calls, st.settings.gptUsage.calls, "o Identificador não gasta tokens");
     await fresh.scrollIntoViewIfNeeded();
     await shot("identificador_de_expressoes");
@@ -577,15 +589,15 @@ try {
     assert.equal((await state()).settings.ctxLang, "en");
     await page.keyboard.press("Escape");
     await page.waitForSelector(".drawer", { state: "detached" });
-    await fresh.locator(".ge").nth(1).evaluate((ge) => {
-      const t = document.createTreeWalker(ge, NodeFilter.SHOW_TEXT).nextNode(); // "gotta"
+    await fresh.locator(".ge").nth(0).evaluate((ge) => {
+      const t = document.createTreeWalker(ge, NodeFilter.SHOW_TEXT).nextNode(); // "I gotta"
       const r = document.createRange();
-      r.setStart(t, 0);
-      r.setEnd(t, 4); // "gott"
+      r.setStart(t, 2);
+      r.setEnd(t, 6); // "gott"
       getSelection().removeAllRanges();
       getSelection().addRange(r);
     });
-    await fresh.locator(".ge").nth(1).click({ button: "right" });
+    await fresh.locator(".ge").nth(0).click({ button: "right" });
     const first = await page.locator(".menu > button").first().innerText();
     assert.equal(first, "Entender significado");
     await page.locator(".menu > button").first().click();

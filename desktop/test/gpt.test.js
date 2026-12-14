@@ -11,7 +11,7 @@ import * as ai from "../main/ai.js";
 import { Store } from "../main/store.js";
 import { Secure } from "../main/secure.js";
 import { RichText } from "../renderer/lib/richtext.mjs";
-import { alignChunks, glossHtml, meaningHtml, fullTranslation, wholeTranslation, wholeLine, isRole, usageSummary, fmtCount, fmtUsd } from "../renderer/lib/gloss.mjs";
+import { alignChunks, glossHtml, meaningHtml, notesHtml, fullTranslation, wholeTranslation, wholeLine, isRole, usageSummary, fmtCount, fmtUsd } from "../renderer/lib/gloss.mjs";
 import { FAKE_KEY, fakeOpenAiFetch, calls } from "./fake-openai.mjs";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "rf-gpt-"));
@@ -57,8 +57,9 @@ test("as instruções são as mesmas do app Android", () => {
 test("respostas curtas: limites de tokens pequenos e várias frases por pedido", () => {
   assert.ok(ai.reviewLimit("I dont know") < 300);
   assert.ok(ai.meaningLimit(["take off"]) <= 300);
-  // Muitas partes por frase: o limite tem folga, mas continua perto do necessário
-  assert.ok(ai.translateLimit(["I gotta take off now, see ya!"]) < 400);
+  // Blocos, frase natural e "como entender": o limite tem folga, mas continua perto do necessário
+  assert.ok(ai.translateLimit(["I gotta take off now, see ya!"]) < 800);
+  assert.ok(ai.translateLimit(Array(8).fill("x".repeat(80))) <= 12000);
   assert.ok(ai.BATCH >= 5);
 });
 
@@ -86,9 +87,17 @@ test("tradução: várias frases num pedido, cada parte com o inglês e o portug
   const lines = [ai.lineFor(content("I gotta take off now, see ya!", [["b", 8, 16]])), "Hello there friend"];
   const got = await ai.translateLines(FAKE_KEY, lines, opts({ onUsage: (u) => (used = u) }));
   assert.equal(got.length, 2);
-  assert.deepEqual(got[0][2], { e: "take off", p: "ir embora", x: 1 });
-  assert.ok(got[0].every((k) => k.t === undefined), "sem a frase natural no fim");
-  assert.equal(got[1][0].e, "Hello");
+  // Os blocos pela estrutura, a frase natural no fim e o "como entender"
+  assert.deepEqual(got[0].c, [
+    { e: "I gotta", p: "Eu tenho que", x: 0 },
+    { e: "take off", p: "ir embora", x: 1 },
+    { e: "now,", p: "agora,", x: 0 },
+    { e: "see ya!", p: "até mais!", x: 1 },
+    { t: "Tenho que ir embora agora, até mais!" },
+  ]);
+  assert.deepEqual(got[0].n.map((n) => n.w), ["gotta", "take off"]);
+  assert.equal(got[1].c[0].e, "Hello");
+  assert.deepEqual(got[1].n, []);
   assert.ok(used.input > 0 && used.output > 0);
 });
 
@@ -104,34 +113,36 @@ test("meaning: explicação em inglês de cada destaque", async () => {
 test("respostas estranhas: partes vazias saem, linhas que faltam ficam sem tradução", () => {
   const got = ai.parseTranslation({ l: [{ i: 2, t: "Vá", c: [{ e: "**Go**", p: " Vá ", x: 1 }, { e: "", p: "", x: 0 }] }, { i: 9, t: "", c: [] }] }, ["Hi", "**Go**"]);
   assert.equal(got[0], null);
-  assert.deepEqual(got[1], [{ e: "Go", p: "Vá", x: 1 }]);
+  assert.deepEqual(got[1], { c: [{ e: "Go", p: "Vá", x: 1 }, { t: "Vá" }], n: [] });
+  // "Como entender" com lixo: só fica o que tem a parte e a explicação
+  const n = ai.parseTranslation({ l: [{ i: 1, t: "Oi", c: [{ e: "Hi", p: "Oi", x: 0 }], n: [{ w: "**Hi**", d: " cumprimento " }, { w: "", d: "x" }, 5] }] }, ["Hi"]);
+  assert.deepEqual(n[0].n, [{ w: "Hi", d: "cumprimento" }]);
 });
 
-test("tradução natural: os pedaços juntos têm de formar a tradução inteira, senão vai a frase inteira", () => {
-  // O caso que saiu estranho: "me dar" + "para mim" (os pedaços não formam a frase em português)
-  const bad = [{ e: "Can you", p: "Você pode", x: 0 }, { e: "give it", p: "me dar", x: 0 }, { e: "all", p: "tudo", x: 0 }, { e: "to me?", p: "para mim?", x: 0 }];
-  assert.deepEqual(ai.chunksForLine("Can you give it all to me?", "Você pode me dar tudo?", bad), [{ e: "Can you give it all to me?", p: "Você pode me dar tudo?", x: 0 }]);
-  // Pedaços certos (pontuação e maiúsculas não contam): ficam como vieram
-  const good = [{ e: "Can you", p: "Você pode", x: 0 }, { e: "give it all to me?", p: "me dar tudo?", x: 0 }];
-  assert.deepEqual(ai.chunksForLine("Can you give it all to me?", "você pode me dar tudo", good), good);
-  // Sem a tradução inteira (resposta antiga): os pedaços como vieram
-  assert.deepEqual(ai.chunksForLine("Can you give it all to me?", "", good), good);
-  // Expressão marcada com ** sai sem as marcas na parte única
-  assert.deepEqual(ai.chunksForLine("I **take off** now", "Eu vou embora agora", [{ e: "x", p: "y", x: 0 }]), [{ e: "I take off now", p: "Eu vou embora agora", x: 0 }]);
+test("blocos pela estrutura: ficam como vieram, com a frase natural no fim", () => {
+  // A frase do usuário: cada bloco com o seu sentido, mesmo que juntos não formem a frase natural
+  const blocks = [{ e: "They had literally", p: "Eles tinham literalmente", x: 0 }, { e: "beat the pants off me", p: "me dado uma surra daquelas", x: 1 }, { e: "before.", p: "antes.", x: 0 }];
+  const t = "Eles literalmente já tinham me dado uma surra daquelas antes.";
+  assert.deepEqual(ai.chunksForLine("They had literally beat the pants off me before.", t, blocks), [...blocks, { t }]);
+  // Sem a tradução inteira: os blocos como vieram
+  assert.deepEqual(ai.chunksForLine("Go away", "", [{ e: "Go away", p: "Vá embora", x: 1 }]), [{ e: "Go away", p: "Vá embora", x: 1 }]);
+  // Sem blocos: a linha inteira num bloco só (sem as marcas **), com a frase natural
   assert.deepEqual(ai.chunksForLine("I **take off** now", "Eu vou embora agora", []), [{ e: "I take off now", p: "Eu vou embora agora", x: 0 }]);
   assert.equal(ai.chunksForLine("Go", "", []), null);
-  // Traduções das versões 1.0.14 e 1.0.15 guardam a frase natural no fim: a limpeza a mantém (só a primeira); lixo sai
+  // Uma frase natural que veio junto dos blocos não sobra no meio deles
+  assert.deepEqual(ai.chunksForLine("Go", "Vá", [{ e: "Go", p: "Vá", x: 0 }, { t: "Outra" }]), [{ e: "Go", p: "Vá", x: 0 }, { t: "Vá" }]);
+  // A limpeza mantém só a primeira frase natural; lixo sai
   assert.deepEqual(ai.cleanChunks([{ e: "Go", p: "Vá", x: 0 }, { t: "  Vá  embora " }, { t: "outra" }, { t: 5 }]), [{ e: "Go", p: "Vá", x: 0 }, { t: "Vá embora" }]);
   assert.equal(ai.cleanChunks([{ t: "só a frase" }]), null);
-  // Uma resposta nova com esse formato não deixa a frase natural sobrar nos pedaços
-  assert.deepEqual(ai.chunksForLine("Go", "Vá", [{ e: "Go", p: "Vá", x: 0 }, { t: "Vá" }]), [{ e: "Go", p: "Vá", x: 0 }]);
-  // As instruções pedem a frase inteira primeiro e mostram exemplos
-  assert.match(ai.TRANSLATE_PROMPT, /first write in "t" the translation of the whole line/);
-  assert.match(ai.TRANSLATE_PROMPT, /Never translate word by word/);
-  assert.match(ai.TRANSLATE_PROMPT, /Prefer fewer, bigger chunks to any piece that sounds wrong/);
-  assert.deepEqual(ai.TRANSLATE_SCHEMA.properties.l.items.required, ["i", "t", "c"]);
   assert.equal(ai.cleanChunks("x"), null);
   assert.equal(ai.cleanMeaning([{ w: "", d: "x" }]), null);
+  // As instruções: para um aluno iniciante, blocos pela estrutura, expressões inteiras e "como entender"
+  assert.match(ai.TRANSLATE_PROMPT, /Brazilian beginner/);
+  assert.match(ai.TRANSLATE_PROMPT, /Never put the whole line in one block/);
+  assert.match(ai.TRANSLATE_PROMPT, /"beat the pants off me" = "me dado uma surra daquelas" \(x 1\)/);
+  assert.match(ai.TRANSLATE_PROMPT, /In "n" explain, in simple Brazilian Portuguese for a beginner/);
+  assert.deepEqual(ai.TRANSLATE_SCHEMA.properties.l.items.required, ["i", "t", "c", "n"]);
+  assert.deepEqual(ai.TRANSLATE_SCHEMA.properties.l.items.properties.n.items.required, ["w", "d"]);
 });
 
 test("erros da OpenAI viram mensagens em português", () => {
@@ -195,12 +206,15 @@ test("tradução alinhada embaixo de cada parte, com a formatação do inglês",
   assert.match(glossHtml(content("Don't do that"), [{ e: "Don't", p: "Não", x: 0 }]), /gl-full">Não</);
   assert.match(glossHtml(content("Don't do that"), [{ e: "Don't", p: "Não", x: 0 }, { t: "Não faça isso" }]), /gl-full">Não faça isso</);
   assert.equal(fullTranslation(chunks), "Eu tenho que ir embora agora, até mais!");
-  // Palavra por palavra lendo igual à frase natural: nada a mais embaixo
-  assert.doesNotMatch(glossHtml(c, [...chunks, { t: "Eu tenho que ir embora agora, até mais!" }]), /gl-whole/);
+  // A frase natural sempre embaixo de todos os blocos
+  assert.match(glossHtml(c, [...chunks, { t: "Eu tenho que ir embora agora, até mais!" }]), /<span class="gl-whole">Eu tenho que ir embora agora, até mais!<\/span>$/);
+  // Só não se repete quando a frase é um bloco só com a mesma tradução
+  assert.doesNotMatch(glossHtml(content("Hi"), [{ e: "Hi", p: "Oi", x: 0 }, { t: "Oi." }]), /gl-whole/);
+  assert.equal(wholeLine([{ e: "Hi there", p: "Olá", x: 0 }, { t: "Oi, tudo bem?" }]), "Oi, tudo bem?");
   assert.equal(fullTranslation([...chunks, { t: "Tenho que ir, até!" }]), "Tenho que ir, até!");
 });
 
-test("pedaços que não formam a frase natural: ela vai inteira embaixo; o papel de uma palavra em cinza", () => {
+test("traduções antigas palavra por palavra: a frase natural embaixo; o papel de uma palavra em cinza", () => {
   const car = [{ e: "She", p: "Ela", x: 0 }, { e: "has", p: "tem", x: 0 }, { e: "a", p: "um", x: 0 }, { e: "red", p: "vermelho", x: 0 }, { e: "car.", p: "carro.", x: 0 }, { t: "Ela tem um carro vermelho." }];
   const parts = alignChunks("She has a red car.", car);
   assert.equal(parts.length, 5, "a frase natural não fica embaixo de nenhuma palavra");
@@ -218,6 +232,12 @@ test("pedaços que não formam a frase natural: ela vai inteira embaixo; o papel
   assert.ok(!isRole("(eu) vou") && !isRole("vou") && !isRole("()"));
   assert.equal(wholeTranslation(q), "Ela conhece você?");
   assert.equal(wholeTranslation(car.slice(0, 5)), "");
+});
+
+test("como entender em HTML: a parte em negrito e a explicação, sem HTML solto", () => {
+  const html = notesHtml([{ w: "had beat", d: "“had” + ação = algo que <já> tinha acontecido." }, { w: "Does", d: "só mostra a pergunta." }]);
+  assert.equal(html, '<div class="nt-item"><b class="nt-w">had beat</b>: “had” + ação = algo que &lt;já&gt; tinha acontecido.</div><div class="nt-item"><b class="nt-w">Does</b>: só mostra a pergunta.</div>');
+  assert.equal(notesHtml(null), "");
 });
 
 test("meaning em HTML com a expressão destacada e o exemplo", () => {
@@ -312,7 +332,7 @@ test("chave da OpenAI separada; a chave antiga da Anthropic sai ao salvar", () =
 });
 
 /** Resumo das instruções (o mesmo no teste do Android). */
-const GPT_PROMPTS_HASH = "c0d5ece4b7e40e41";
+const GPT_PROMPTS_HASH = "ab254d8a8d4c03ea";
 
 // ---------- Identificador de expressões e Selecionador de contexto ----------
 

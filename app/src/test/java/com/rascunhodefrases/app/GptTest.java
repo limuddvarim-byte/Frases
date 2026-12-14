@@ -42,7 +42,7 @@ import java.util.UUID;
 @LooperMode(LooperMode.Mode.PAUSED)
 public class GptTest {
     /** O mesmo valor do teste do computador: as instruções têm de ser idênticas nos dois apps. */
-    private static final String GPT_PROMPTS_HASH = "c0d5ece4b7e40e41";
+    private static final String GPT_PROMPTS_HASH = "ab254d8a8d4c03ea";
     /** Identificador de expressões e Selecionador de contexto: o mesmo valor do teste do computador. */
     private static final String CONTEXT_PROMPTS_HASH = "09111796ef2dc581";
 
@@ -151,15 +151,18 @@ public class GptTest {
     @Test
     public void instructionsAreTheSameAsTheDesktopApp() throws Exception {
         assertEquals(GPT_PROMPTS_HASH, sha16(String.join("\n---\n", Gpt.SYSTEM_PROMPT, Gpt.TRANSLATE_PROMPT, Gpt.MEANING_PROMPT)));
-        assertTrue(Gpt.TRANSLATE_PROMPT.contains("idiom, phrasal verb"));
+        assertTrue(Gpt.TRANSLATE_PROMPT.contains("phrasal verb, idiom"));
         assertTrue(Gpt.MEANING_PROMPT.contains("simple English"));
     }
 
     @Test
     public void shortAnswersSmallLimitsAndSeveralPhrasesPerRequest() {
         assertEquals(8, Gpt.BATCH);
-        // Muitas partes por frase: o limite tem folga, mas continua perto do necessário
-        assertTrue(Gpt.translateLimit(Arrays.asList("I gotta take off now, see ya!")) < 400);
+        // Blocos, frase natural e "como entender": o limite tem folga, mas continua perto do necessário
+        assertTrue(Gpt.translateLimit(Arrays.asList("I gotta take off now, see ya!")) < 800);
+        String[] many = new String[8];
+        Arrays.fill(many, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx");
+        assertTrue(Gpt.translateLimit(Arrays.asList(many)) <= 12000);
         assertTrue(Gpt.meaningLimit(Arrays.asList("take off")) <= 300);
         assertTrue(Gpt.reviewLimit("hi") <= 210);
     }
@@ -175,16 +178,24 @@ public class GptTest {
 
     @Test
     public void translationSeveralPhrasesInOneRequest() throws Exception {
-        List<List<Gpt.Chunk>> got = Gpt.translateLines(FakeOpenAi.KEY,
+        List<Gpt.Translated> got = Gpt.translateLines(FakeOpenAi.KEY,
                 Arrays.asList("I don't know what you're talking about.", Gpt.lineFor(rich("I gotta take off now, see ya!", "take off", "b"))), usage);
         assertEquals(1, fake.count("/v1/responses"));
         assertEquals(2, got.size());
-        assertEquals("Eu", got.get(0).get(0).p);
-        assertEquals("não sei", got.get(0).get(1).p);
-        assertTrue(got.get(0).get(2).x);
-        assertEquals("take off", got.get(1).get(2).e);
-        assertEquals("ir embora", got.get(1).get(2).p);
-        for (Gpt.Chunk k : got.get(1)) assertFalse("sem a frase natural no fim", k.whole);
+        // Os blocos pela estrutura, a frase natural no fim e o "como entender"
+        assertEquals("I don't know", got.get(0).c.get(0).e);
+        assertEquals("Eu não sei", got.get(0).c.get(0).p);
+        assertEquals("do que", got.get(0).c.get(1).p);
+        assertFalse(got.get(0).c.get(2).x);
+        assertTrue(got.get(0).c.get(3).whole);
+        assertEquals("Não sei do que você está falando.", got.get(0).c.get(3).p);
+        assertEquals("don't", got.get(0).n.get(0).w);
+        assertEquals("talking about", got.get(0).n.get(1).w);
+        assertEquals("take off", got.get(1).c.get(1).e);
+        assertEquals("ir embora", got.get(1).c.get(1).p);
+        assertTrue(got.get(1).c.get(1).x);
+        assertEquals(5, got.get(1).c.size());
+        assertEquals(2, got.get(1).n.size());
         assertEquals("gloss", fake.last().body.getJSONObject("text").getJSONObject("format").getString("name"));
         assertEquals(Gpt.TRANSLATE_PROMPT, fake.last().body.getString("instructions"));
     }
@@ -207,9 +218,17 @@ public class GptTest {
     @Test
     public void oddAnswersEmptyPartsLeaveAndMissingLinesStayUntranslated() throws Exception {
         JSONObject o = new JSONObject("{\"l\":[{\"i\":2,\"t\":\"Oi\",\"c\":[{\"e\":\"Hi\",\"p\":\"Oi\",\"x\":0},{\"e\":\"\",\"p\":\"\",\"x\":0}]},{\"i\":9,\"t\":\"\",\"c\":[]}]}");
-        List<List<Gpt.Chunk>> got = Gpt.parseTranslation(o, Arrays.asList("Go", "Hi"));
+        List<Gpt.Translated> got = Gpt.parseTranslation(o, Arrays.asList("Go", "Hi"));
         assertNull(got.get(0));
-        assertEquals(1, got.get(1).size());
+        assertEquals(2, got.get(1).c.size());
+        assertTrue(got.get(1).c.get(1).whole);
+        assertTrue("sem \"n\": nada a explicar", got.get(1).n.isEmpty());
+        // "Como entender" com lixo: só fica o que tem a parte e a explicação
+        JSONObject withNotes = new JSONObject("{\"l\":[{\"i\":1,\"t\":\"Oi\",\"c\":[{\"e\":\"Hi\",\"p\":\"Oi\",\"x\":0}],\"n\":[{\"w\":\"**Hi**\",\"d\":\" cumprimento \"},{\"w\":\"\",\"d\":\"x\"},5]}]}");
+        List<Gpt.Note> n = Gpt.parseTranslation(withNotes, Arrays.asList("Hi")).get(0).n;
+        assertEquals(1, n.size());
+        assertEquals("Hi", n.get(0).w);
+        assertEquals("cumprimento", n.get(0).d);
         assertNull(Gpt.cleanChunks(new JSONArray("[{\"e\":\"\",\"p\":\"só português\",\"x\":0}]")));
         assertNull(Gpt.cleanMeaning(new JSONArray("[{\"w\":\"\",\"d\":\"x\",\"ex\":\"\"}]")));
         assertEquals("take off", Gpt.cleanChunks(new JSONArray("[{\"e\":\"**take off**\",\"p\":\"ir\",\"x\":1}]")).get(0).e);
@@ -222,35 +241,31 @@ public class GptTest {
     }
 
     @Test
-    public void naturalTranslationPiecesMustFormTheWholeSentence() throws Exception {
-        // O caso que saiu estranho: "me dar" + "para mim" (os pedaços não formam a frase em português)
-        List<Gpt.Chunk> bad = Gpt.chunksForLine("Can you give it all to me?", "Você pode me dar tudo?",
-                chunks("Can you", "Você pode", "0", "give it", "me dar", "0", "all", "tudo", "0", "to me?", "para mim?", "0"));
-        assertEquals(1, bad.size());
-        assertEquals("Can you give it all to me?", bad.get(0).e);
-        assertEquals("Você pode me dar tudo?", bad.get(0).p);
-        assertFalse(bad.get(0).whole);
-        // Pedaços certos (pontuação e maiúsculas não contam): ficam como vieram
-        List<Gpt.Chunk> good = Gpt.chunksForLine("Can you give it all to me?", "você pode me dar tudo",
-                chunks("Can you", "Você pode", "0", "give it all to me?", "me dar tudo?", "0"));
-        assertEquals(2, good.size());
-        assertEquals("me dar tudo?", good.get(1).p);
-        // Sem a tradução inteira: os pedaços como vieram
-        assertEquals(2, Gpt.chunksForLine("Can you give it all to me?", "", chunks("Can you", "Você pode", "0", "give it all to me?", "me dar tudo?", "0")).size());
-        // Expressão marcada com ** sai sem as marcas na parte única
-        assertEquals("I take off now", Gpt.chunksForLine("I **take off** now", "Eu vou embora agora", chunks("x", "y", "0")).get(0).e);
+    public void structureBlocksStayAsTheyCameWithTheNaturalSentenceAtTheEnd() throws Exception {
+        // A frase do usuário: cada bloco com o seu sentido, mesmo que juntos não formem a frase natural
+        String t = "Eles literalmente já tinham me dado uma surra daquelas antes.";
+        List<Gpt.Chunk> got = Gpt.chunksForLine("They had literally beat the pants off me before.", t,
+                chunks("They had literally", "Eles tinham literalmente", "0", "beat the pants off me", "me dado uma surra daquelas", "1", "before.", "antes.", "0"));
+        assertEquals(4, got.size());
+        assertEquals("me dado uma surra daquelas", got.get(1).p);
+        assertTrue(got.get(1).x);
+        assertTrue(got.get(3).whole);
+        assertEquals(t, got.get(3).p);
+        // Sem a tradução inteira: os blocos como vieram
+        assertEquals(1, Gpt.chunksForLine("Go away", "", chunks("Go away", "Vá embora", "1")).size());
+        // Sem blocos: a linha inteira num bloco só (sem as marcas **), com a frase natural
         List<Gpt.Chunk> one = Gpt.chunksForLine("I **take off** now", "Eu vou embora agora", new JSONArray());
         assertEquals(1, one.size());
+        assertEquals("I take off now", one.get(0).e);
         assertEquals("Eu vou embora agora", one.get(0).p);
         assertNull(Gpt.chunksForLine("Go", "", new JSONArray()));
         assertEquals("ação", Gpt.lettersOnly("  Ação!? "));
-        // Uma resposta nova com a frase natural no fim não a deixa sobrar nos pedaços
-        JSONArray withT = chunks("Go", "Vá", "0").put(new JSONObject().put("t", "Vá"));
-        List<Gpt.Chunk> go = Gpt.chunksForLine("Go", "Vá", withT);
-        assertEquals(1, go.size());
+        // Uma frase natural que veio junto dos blocos não sobra no meio deles
+        List<Gpt.Chunk> go = Gpt.chunksForLine("Go", "Vá", chunks("Go", "Vá", "0").put(new JSONObject().put("t", "Outra")));
+        assertEquals(2, go.size());
         assertFalse(go.get(0).whole);
-        // Traduções das versões 1.0.17 e 1.0.18 guardam a frase natural como {"t": ...}: lida e
-        // gravada de volta igual (a primeira vale; lixo sai)
+        assertEquals("Vá", go.get(1).p);
+        // A frase natural guardada como {"t": ...}: lida e gravada de volta igual (a primeira vale; lixo sai)
         String json = "[{\"e\":\"She has\",\"p\":\"Ela tem\",\"x\":0},{\"e\":\"a red car.\",\"p\":\"um carro vermelho.\",\"x\":0},{\"t\":\"Ela tem um carro vermelho.\"}]";
         List<Gpt.Chunk> stored = Gpt.chunksFrom(json.replace("}]", "},{\"t\":\"outra\"},{\"t\":5}]"));
         assertEquals(3, stored.size());
@@ -258,12 +273,13 @@ public class GptTest {
         assertEquals("Ela tem um carro vermelho.", stored.get(2).p);
         assertEquals(json, Gpt.chunksJson(stored).toString());
         assertNull(Gpt.cleanChunks(new JSONArray("[{\"t\":\"só a frase\"}]")));
-        // As instruções pedem a frase inteira primeiro; o formato traz "t" antes das partes
-        assertTrue(Gpt.TRANSLATE_PROMPT.contains("first write in \"t\" the translation of the whole line"));
-        assertTrue(Gpt.TRANSLATE_PROMPT.contains("Never translate word by word"));
-        assertTrue(Gpt.TRANSLATE_PROMPT.contains("Prefer fewer, bigger chunks to any piece that sounds wrong"));
+        // As instruções: para um aluno iniciante, blocos pela estrutura, expressões inteiras e "como entender"
+        assertTrue(Gpt.TRANSLATE_PROMPT.contains("Brazilian beginner"));
+        assertTrue(Gpt.TRANSLATE_PROMPT.contains("Never put the whole line in one block"));
+        assertTrue(Gpt.TRANSLATE_PROMPT.contains("\"beat the pants off me\" = \"me dado uma surra daquelas\" (x 1)"));
+        assertTrue(Gpt.TRANSLATE_PROMPT.contains("In \"n\" explain, in simple Brazilian Portuguese for a beginner"));
         JSONObject line = Gpt.translateSchema().getJSONObject("properties").getJSONObject("l").getJSONObject("items");
-        assertEquals("[\"i\",\"t\",\"c\"]", line.getJSONArray("required").toString());
+        assertEquals("[\"i\",\"t\",\"c\",\"n\"]", line.getJSONArray("required").toString());
     }
 
     @Test
@@ -358,10 +374,18 @@ public class GptTest {
         // Faltou um pedaço: a tradução vai inteira embaixo da frase
         assertNull(Gloss.align("Don't do that", Arrays.asList(new Gpt.Chunk("Don't", "Não", false))));
         assertEquals("Eu tenho que ir embora agora, até mais!", Gloss.fullTranslation(chunks));
-        // A frase natural guardada vale mais que as palavras juntas; lendo igual, nada a mais embaixo
+        // A frase natural sempre embaixo de todos os blocos
         List<Gpt.Chunk> with = new java.util.ArrayList<>(chunks);
         with.add(Gpt.Chunk.whole("Eu tenho que ir embora agora, até mais!"));
-        assertEquals("", Gloss.wholeLine(with));
+        assertEquals("Eu tenho que ir embora agora, até mais!", Gloss.wholeLine(with));
+        // Só não se repete quando a frase é um bloco só com a mesma tradução
+        assertEquals("", Gloss.wholeLine(Arrays.asList(new Gpt.Chunk("Hi", "Oi", false), Gpt.Chunk.whole("Oi."))));
+        assertEquals("Oi, tudo bem?", Gloss.wholeLine(Arrays.asList(new Gpt.Chunk("Hi there", "Olá", false), Gpt.Chunk.whole("Oi, tudo bem?"))));
+        // Como entender: o título e cada parte com a explicação
+        CharSequence nt = Gloss.notesText(Arrays.asList(new Gpt.Note("had beat", "“had” + ação = algo que já tinha acontecido."), new Gpt.Note("Does", "só mostra a pergunta.")));
+        assertEquals("COMO ENTENDER\nhad beat: “had” + ação = algo que já tinha acontecido.\nDoes: só mostra a pergunta.", nt.toString());
+        assertEquals("", Gloss.notesText(null).toString());
+        assertEquals("", Gloss.notesText(new java.util.ArrayList<>()).toString());
         with.set(4, Gpt.Chunk.whole("Tenho que ir, até!"));
         assertEquals("Tenho que ir, até!", Gloss.fullTranslation(with));
     }
@@ -665,7 +689,7 @@ public class GptTest {
     }
 
     @Test
-    public void identifierAsksNothingAndOldNotesLeaveWithTheNewTranslation() throws Exception {
+    public void identifierAsksNothingAndNewNotesReplaceTheOldOnes() throws Exception {
         PhraseDb db = PhraseDb.get(ctx);
         prefs.setGptKey(FakeOpenAi.KEY);
         String text = "I gotta take off now, see ya!";
@@ -684,8 +708,8 @@ public class GptTest {
         assertEquals("pt", prefs.ctxLang());
         prefs.setCtxLang("en");
         assertEquals("en", prefs.ctxLang());
-        // Explicações antigas do Identificador (versões 1.0.16 a 1.0.19): continuam guardadas e
-        // sincronizadas; do app antigo (sem o campo), ficam as daqui; do outro aparelho, vêm as de lá
+        // O "como entender" ("nt") é guardado e sincronizado; do app antigo (sem o campo), fica o
+        // daqui; do outro aparelho, vem o de lá
         db.setExtra(id, "nt", "[{\"w\":\"take off\",\"d\":\"Ir embora.\"}]", 3001);
         Phrase old = db.find(id);
         JSONObject rec = null;
@@ -700,7 +724,7 @@ public class GptTest {
         db.applyRemote(old.uid, old.modified + 20, d);
         assertEquals("Sair.", Gpt.notesFrom(db.find(id).nt).get(0).d);
         // Traduzir com o Identificador ligado: só o pedido da tradução, igual ao de sempre (o
-        // Identificador não pede nada ao ChatGPT), e as explicações antigas saem
+        // Identificador não pede nada ao ChatGPT); o "como entender" novo entra no lugar do antigo
         GptJobs jobs = GptJobs.get(ctx);
         int[] result = {-1};
         jobs.setListener(new GptJobs.Listener() {
@@ -727,7 +751,9 @@ public class GptTest {
         assertEquals(Gpt.TRANSLATE_PROMPT, fake.last().body.getString("instructions"));
         Phrase got = db.find(id);
         assertNotNull(got.tr);
-        assertNull(got.nt);
+        List<Gpt.Note> nt = Gpt.notesFrom(got.nt);
+        assertEquals(2, nt.size());
+        assertEquals("gotta", nt.get(0).w);
         // Sem tradução, sem Identificador
         prefs.setTranslateEnabled(false);
         assertFalse(prefs.exprOn());

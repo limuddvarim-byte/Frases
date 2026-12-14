@@ -1,5 +1,5 @@
-// Tradução embaixo de cada parte da frase (no azul do app, com as expressões em laranja), o
-// meaning em itálico e as contas do consumo do ChatGPT. As mesmas regras do app Android (Gloss.java).
+// Tradução embaixo de cada bloco da frase (no azul do app, com as expressões em laranja), a frase
+// natural e o "como entender" embaixo, o meaning em itálico e as contas do consumo do ChatGPT. As mesmas regras do app Android (Gloss.java).
 import { RichText, escapeHtml } from "./richtext.mjs";
 
 // Aspas e traços que o ChatGPT às vezes troca: contam como iguais
@@ -80,14 +80,19 @@ export function fullTranslation(chunks) {
 }
 
 /**
- * A frase natural vai embaixo das partes só quando lê diferente delas (os pedaços em português, em
- * ordem, deveriam formar a frase; se o ChatGPT não fizer assim, ela aparece inteira embaixo).
+ * A frase natural, embaixo de todos os blocos. Só não aparece quando a frase é um bloco só com essa
+ * mesma tradução (como "Hi" → "Oi").
  */
 export function wholeLine(chunks) {
   const whole = wholeTranslation(chunks);
   if (!whole) return "";
-  const words = (chunks || []).filter((c) => c.t === undefined).map((c) => c.p).join(" ");
-  return lettersOnly(words) === lettersOnly(whole) ? "" : whole;
+  const parts = (chunks || []).filter((c) => c.t === undefined);
+  return parts.length === 1 && lettersOnly(parts[0].p) === lettersOnly(whole) ? "" : whole;
+}
+
+/** HTML do "como entender" das partes difíceis (cinza-claro e itálico, embaixo da tradução). */
+export function notesHtml(nt) {
+  return (nt || []).map((n) => `<div class="nt-item"><b class="nt-w">${escapeHtml(n.w)}</b>: ${escapeHtml(n.d)}</div>`).join("");
 }
 
 /** "(pergunta)", "(passado)": a palavra não tem tradução e o português diz o papel dela. */

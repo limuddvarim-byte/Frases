@@ -9,7 +9,7 @@ import { counters, allTime, activeList, todayLabel, weekdayOf, LEARNED, DELETED 
 import { join } from "./lib/textjoin.mjs";
 import { icon } from "./lib/icons.mjs";
 import { reviewPrompt, meaningPrompt, boldParts, highlightParts, AI_TARGETS } from "./lib/prompts.mjs";
-import { glossHtml, meaningHtml, usageSummary, fmtCount, fmtUsd } from "./lib/gloss.mjs";
+import { glossHtml, meaningHtml, notesHtml, usageSummary, fmtCount, fmtUsd } from "./lib/gloss.mjs";
 import { Editor } from "./editor.mjs";
 
 const rf = window.rf;
@@ -893,18 +893,25 @@ function renderList(animate) {
   } else ui.empty.hidden = true;
 }
 
-/** O texto da frase (com a tradução embaixo de cada parte, se houver) e o meaning em itálico. */
+/**
+ * O texto da frase (com a tradução embaixo de cada bloco e o "como entender" das partes difíceis, se
+ * houver) e o meaning em itálico.
+ */
 function fillCard(card, p) {
   const tr = trOn() && p.tr ? p.tr : null;
+  const nt = tr && Array.isArray(p.nt) && p.nt.length ? p.nt : null;
   const text = card.querySelector(".text");
   // Identificador de expressões: as expressões ficam sublinhadas, no inglês e na tradução embaixo
   text.classList.toggle("expr", !!tr && exprOn());
-  const key = JSON.stringify([p.content, tr, p.mn || null]);
+  const key = JSON.stringify([p.content, tr, nt, p.mn || null]);
   if (card._key === key) return;
   card._key = key;
   text.classList.toggle("gloss", !!tr);
   text.dataset.s = "0";
   text.innerHTML = tr ? glossHtml(p.content, tr) : richHtml(p.content);
+  const notes = card.querySelector(".notes");
+  notes.hidden = !nt;
+  notes.innerHTML = nt ? `<div class="nt-title">Como entender</div>${notesHtml(nt)}` : "";
   const mn = card.querySelector(".meaning");
   mn.hidden = !p.mn;
   mn.innerHTML = p.mn ? meaningHtml(p.mn) : "";
@@ -912,12 +919,13 @@ function fillCard(card, p) {
 
 function makeCard(p) {
   const text = h("div", { class: "text" });
+  const notes = h("div", { class: "notes", lang: "pt-BR", hidden: true });
   const meaning = h("div", { class: "meaning", lang: "en", hidden: true });
   const del = h("button", { class: "del", type: "button", text: "Apagar", title: "Marcar como aprendida ou apagar (Delete)" });
   const card = h(
     "article",
     { class: "card", tabindex: "0", role: "listitem", title: "Clique para copiar · botão direito para mais opções" },
-    h("div", { class: "body" }, text, meaning),
+    h("div", { class: "body" }, text, notes, meaning),
     h("span", { class: "copied" }, ic("check", 15), "Copiada"),
     h("span", { class: "speaking" }, ic("speaker", 15), "Tocando"),
     del,

@@ -493,8 +493,8 @@ function handlers() {
         let ok = 0;
         group.forEach((p, i) => {
           if (got[i]) {
-            // As explicações antigas do Identificador (versões 1.0.13 a 1.0.16) saem com a tradução nova
-            store.setExtras(p.id, { tr: got[i], nt: null });
+            // Os blocos com a frase natural e o "como entender" das partes difíceis
+            store.setExtras(p.id, { tr: got[i].c, nt: got[i].n });
             ok++;
           } else failed++;
         });

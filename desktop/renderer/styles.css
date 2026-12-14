@@ -817,11 +817,17 @@ a { color: var(--blue); }
 .card .gl-full { display: block; margin-top: 4px; color: var(--tr); font-size: 13.5px; font-weight: 500; white-space: normal; }
 /* Palavra sem tradução: o papel dela entre parênteses, em cinza e itálico */
 .card .g .gp.gn { color: var(--note); font-style: italic; font-weight: 500; }
-/* A frase natural, embaixo das partes, se os pedaços em português não a formarem */
+/* A frase natural, embaixo de todos os blocos */
 .card .gl-whole {
   flex-basis: 100%; margin-top: -1px; padding-top: 6px; border-top: 1px solid var(--line2);
   color: var(--tr); font-size: 13.5px; font-weight: 500; line-height: 1.4;
 }
+/* "Como entender" as partes difíceis: cinza-claro e itálico, embaixo da tradução */
+.card .notes { font-style: italic; color: var(--note); font-size: 13.5px; line-height: 1.5; user-select: text; }
+.card .notes .nt-title { font-style: normal; font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: 2px; }
+.card .notes .nt-item + .nt-item { margin-top: 4px; }
+.card .notes .nt-w { font-weight: 700; }
+.card .notes:not([hidden]) { animation: fadeIn 0.3s var(--ease) both; }
 .card .meaning {
   font-style: italic; color: #6b7280; font-size: 13.5px; line-height: 1.5;
   padding-left: 10px; border-left: 2px solid var(--orange-mark); user-select: text;

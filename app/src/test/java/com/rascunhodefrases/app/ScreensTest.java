@@ -1313,7 +1313,7 @@ public class ScreensTest {
                     idle();
                     assertTrue("traduziu todas de novo", fake.count("/v1/responses") > calls);
                     Phrase mine = PhraseDb.get(a).find(id);
-                    assertEquals("ir embora", Gpt.chunksFrom(mine.tr).get(2).p);
+                    assertEquals("ir embora", Gpt.chunksFrom(mine.tr).get(1).p);
                     RecyclerView list = a.findViewById(R.id.list);
                     View card = cardAt(list, 1);
                     assertEquals(View.VISIBLE, card.findViewById(R.id.glossView).getVisibility());
@@ -1326,7 +1326,7 @@ public class ScreensTest {
                         if (w.equals("ir embora")) {
                             assertEquals("expressão em laranja", orange, pt.getCurrentTextColor());
                             seen++;
-                        } else if (w.equals("tenho que") || w.equals("agora,")) {
+                        } else if (w.equals("Eu tenho que") || w.equals("agora,")) {
                             assertEquals("o resto no azul do app", blue, pt.getCurrentTextColor());
                             seen++;
                         }
@@ -1406,6 +1406,7 @@ public class ScreensTest {
                 + "{\"e\":\"red\",\"p\":\"vermelho\",\"x\":0},{\"e\":\"car.\",\"p\":\"carro.\",\"x\":0},{\"t\":\"Ela tem um carro vermelho.\"}]", now);
         db.setExtra(q, "tr", "[{\"e\":\"Does\",\"p\":\"(pergunta)\",\"x\":0},{\"e\":\"she\",\"p\":\"ela\",\"x\":0},{\"e\":\"know\",\"p\":\"conhece\",\"x\":0},"
                 + "{\"e\":\"you?\",\"p\":\"você?\",\"x\":0},{\"t\":\"Ela conhece você?\"}]", now);
+        db.setExtra(q, "nt", "[{\"w\":\"Does\",\"d\":\"só mostra que a frase é uma pergunta.\"}]", now);
         try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
             sc.onActivity(a -> {
                 idle();
@@ -1436,6 +1437,21 @@ public class ScreensTest {
                 TextView ela = (TextView) ((android.view.ViewGroup) qFlow.getChildAt(1)).getChildAt(1);
                 assertEquals(Ui.color(a, R.color.translation), ela.getCurrentTextColor());
                 assertEquals("Ela conhece você?", ((TextView) qCard.findViewById(R.id.wholeText)).getText().toString());
+                // Como entender: embaixo da frase natural e em cima do meaning, em cinza e itálico
+                assertEquals(View.GONE, carCard.findViewById(R.id.notesText).getVisibility());
+                TextView notes = qCard.findViewById(R.id.notesText);
+                assertEquals(View.VISIBLE, notes.getVisibility());
+                assertEquals("COMO ENTENDER\nDoes: só mostra que a frase é uma pergunta.", notes.getText().toString());
+                assertEquals(Ui.color(a, R.color.note), notes.getCurrentTextColor());
+                Spanned ns = (Spanned) notes.getText();
+                boolean italic = false;
+                for (StyleSpan sp : ns.getSpans(0, ns.length(), StyleSpan.class)) {
+                    if (sp.getStyle() == Typeface.ITALIC && ns.getSpanStart(sp) == "COMO ENTENDER\n".length() && ns.getSpanEnd(sp) == ns.length()) italic = true;
+                }
+                assertTrue("explicações em itálico", italic);
+                android.view.ViewGroup qBox = (android.view.ViewGroup) notes.getParent();
+                assertTrue(qBox.indexOfChild(notes) > qBox.indexOfChild(qCard.findViewById(R.id.wholeText)));
+                assertTrue(qBox.indexOfChild(notes) < qBox.indexOfChild(qCard.findViewById(R.id.meaningText)));
             });
         } finally {
             prefs.setTranslateEnabled(false);
@@ -1537,7 +1553,7 @@ public class ScreensTest {
             long id = PhraseDb.get(ctx).insert(SpanCodec.encode(sb), sb.toString(), now + 60_000);
             made[0] = id;
             // Identificador de expressões: as expressões (as partes em laranja) ficam sublinhadas em cima
-            // (inglês) e embaixo (português); o resto não. Nada aparece embaixo da frase
+            // (inglês) e embaixo (português); o resto não
             try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
                 sc.onActivity(a -> {
                     idle();
@@ -1546,12 +1562,12 @@ public class ScreensTest {
                     idle();
                     Phrase mine = PhraseDb.get(a).find(id);
                     assertNotNull(mine.tr);
-                    assertNull("sem explicações", mine.nt);
+                    assertNotNull("o como entender vem com a tradução", mine.nt);
                     assertEquals("só o pedido da tradução", "gloss", fake.last().body.optJSONObject("text").optJSONObject("format").optString("name"));
                     RecyclerView list = a.findViewById(R.id.list);
                     View card = cardAt(list, 1);
                     android.view.ViewGroup flow = card.findViewById(R.id.glossView);
-                    assertEquals(5, flow.getChildCount());
+                    assertEquals(4, flow.getChildCount());
                     List<String> underlined = new ArrayList<>();
                     for (int g = 0; g < flow.getChildCount(); g++) {
                         TextView en = (TextView) ((android.view.ViewGroup) flow.getChildAt(g)).getChildAt(0);
@@ -1560,7 +1576,7 @@ public class ScreensTest {
                         if (underlined(en)) underlined.add(en.getText() + " = " + pt.getText());
                     }
                     assertEquals(Arrays.asList("take off = ir embora", "see ya! = até mais!"), underlined);
-                    assertEquals(View.GONE, card.findViewById(R.id.wholeText).getVisibility());
+                    assertEquals("Tenho que ir embora agora, até mais!", ((TextView) card.findViewById(R.id.wholeText)).getText().toString());
                     // Sem o Selecionador, o texto não é selecionável
                     TextView en = (TextView) ((android.view.ViewGroup) flow.getChildAt(0)).getChildAt(0);
                     assertFalse(en.isTextSelectable());

@@ -101,38 +101,51 @@ final class FakeOpenAi implements OpenAi.Http {
         return new JSONObject().put("e", e).put("p", p).put("x", x);
     }
 
-    /** A tradução de uma linha, em grupos pequenos de palavras, com a frase natural: {t, c}. */
-    private static JSONObject line(String t, JSONObject... c) throws JSONException {
+    /** "Como entender": pares de parte e explicação. */
+    private static JSONArray notes(String... wd) throws JSONException {
+        JSONArray a = new JSONArray();
+        for (int i = 0; i < wd.length; i += 2) a.put(new JSONObject().put("w", wd[i]).put("d", wd[i + 1]));
+        return a;
+    }
+
+    /** A tradução de uma linha: os blocos pela estrutura, a frase natural e o "como entender": {t, c, n}. */
+    private static JSONObject line(String t, JSONArray n, JSONObject... c) throws JSONException {
         JSONArray a = new JSONArray();
         for (JSONObject k : c) a.put(k);
-        return new JSONObject().put("t", t).put("c", a);
+        return new JSONObject().put("t", t).put("c", a).put("n", n);
     }
 
     private static JSONObject gloss(String line) throws JSONException {
         String low = line.toLowerCase(Locale.ROOT);
         if (low.equals("i don't know what you're talking about.")) {
-            return line("Eu não sei do que você está falando.", chunk("I", "Eu", 0), chunk("don't know", "não sei", 0),
-                    chunk("what you're talking about.", "do que você está falando.", 1));
+            return line("Não sei do que você está falando.",
+                    notes("don't", "“do” + “not”; o “do” só ajuda a negar e não se traduz.",
+                            "talking about", "“talk about” é falar sobre algo; o “about” vira o “do” de “do que”."),
+                    chunk("I don't know", "Eu não sei", 0), chunk("what", "do que", 0), chunk("you're talking about.", "você está falando.", 0));
         }
         if (low.equals("i gotta **take off** now, see ya!")) {
-            return line("Eu tenho que ir embora agora, até mais!", chunk("I", "Eu", 0), chunk("gotta", "tenho que", 0),
-                    chunk("take off", "ir embora", 1), chunk("now,", "agora,", 0), chunk("see ya!", "até mais!", 1));
+            return line("Tenho que ir embora agora, até mais!",
+                    notes("gotta", "jeito falado de “got to”: ter que.",
+                            "take off", "“take” (pegar) + “off” (para fora); juntas, falando de uma pessoa, querem dizer ir embora."),
+                    chunk("I gotta", "Eu tenho que", 0), chunk("take off", "ir embora", 1), chunk("now,", "agora,", 0), chunk("see ya!", "até mais!", 1));
         }
         if (low.equals("it's not **rocket science**, you know.")) {
-            return line("Não é nenhum bicho de sete cabeças, sabe.", chunk("It's not", "Não é", 0),
-                    chunk("rocket science,", "nenhum bicho de sete cabeças,", 1), chunk("you know.", "sabe.", 1));
+            return line("Não é nenhum bicho de sete cabeças, sabe?",
+                    notes("rocket science", "ao pé da letra, “ciência de foguetes”; quer dizer algo muito difícil. “Not rocket science” = não é difícil."),
+                    chunk("It's not", "Não é", 0), chunk("rocket science,", "nenhum bicho de sete cabeças,", 1), chunk("you know.", "sabe.", 1));
         }
         if (low.equals("she has a red car.")) {
-            return line("Ela tem um carro vermelho.", chunk("She", "Ela", 0), chunk("has", "tem", 0), chunk("a red car.", "um carro vermelho.", 0));
+            return line("Ela tem um carro vermelho.", notes(), chunk("She has", "Ela tem", 0), chunk("a red car.", "um carro vermelho.", 0));
         }
         if (low.equals("ask not whence the thunder comes.")) {
-            return line("Não pergunte de onde vem o trovão.", chunk("Ask not", "Não pergunte", 0), chunk("whence", "de onde", 0),
-                    chunk("the thunder comes.", "vem o trovão.", 0));
+            return line("Não pergunte de onde vem o trovão.",
+                    notes("Ask not", "jeito antigo e poético de dizer “Don't ask” (não pergunte).",
+                            "whence", "palavra antiga para “de onde”; hoje se diz “where ... from”."),
+                    chunk("Ask not", "Não pergunte", 0), chunk("whence", "de onde", 0), chunk("the thunder", "o trovão", 0), chunk("comes.", "vem.", 0));
         }
-        // Uma resposta em que os pedaços não formam a frase inteira: o app junta tudo numa parte só
         if (low.equals("does she know you?")) {
-            return line("Ela conhece você?", chunk("Does", "(pergunta)", 0), chunk("she", "ela", 0), chunk("know", "conhece", 0),
-                    chunk("you?", "você?", 0));
+            return line("Ela conhece você?", notes("Does", "só mostra que a frase é uma pergunta; não tem tradução."),
+                    chunk("Does she know", "Ela conhece", 0), chunk("you?", "você?", 0));
         }
         String[] words = line.replace("**", "").trim().split("\\s+");
         JSONArray out = new JSONArray();
@@ -141,7 +154,7 @@ final class FakeOpenAi implements OpenAi.Http {
             out.put(chunk(e, e.toLowerCase(Locale.ROOT), 0));
             t.append(t.length() > 0 ? " " : "").append(e.toLowerCase(Locale.ROOT));
         }
-        return new JSONObject().put("t", t.toString()).put("c", out);
+        return new JSONObject().put("t", t.toString()).put("c", out).put("n", new JSONArray());
     }
 
     private JSONObject respond(JSONObject body) throws JSONException {
@@ -164,7 +177,7 @@ final class FakeOpenAi implements OpenAi.Http {
             while (m.find()) {
                 lines++;
                 JSONObject g = gloss(m.group(2));
-                l.put(new JSONObject().put("i", Integer.parseInt(m.group(1))).put("t", g.getString("t")).put("c", g.getJSONArray("c")));
+                l.put(new JSONObject().put("i", Integer.parseInt(m.group(1))).put("t", g.getString("t")).put("c", g.getJSONArray("c")).put("n", g.getJSONArray("n")));
             }
             out = new JSONObject().put("l", l);
             cut = lines > truncateAbove;

@@ -146,15 +146,34 @@ public final class Gloss {
     }
 
     /**
-     * A frase natural vai embaixo das partes só quando lê diferente delas (os pedaços em português, em
-     * ordem, deveriam formar a frase; se o ChatGPT não fizer assim, ela aparece inteira embaixo).
+     * A frase natural, embaixo de todos os blocos. Só não aparece quando a frase é um bloco só com essa
+     * mesma tradução (como "Hi" → "Oi").
      */
     public static String wholeLine(List<Gpt.Chunk> chunks) {
         String whole = wholeTranslation(chunks);
         if (whole.isEmpty()) return "";
-        StringBuilder words = new StringBuilder();
-        for (Gpt.Chunk c : chunks) if (!c.whole) words.append(c.p).append(' ');
-        return Gpt.lettersOnly(words.toString()).equals(Gpt.lettersOnly(whole)) ? "" : whole;
+        List<Gpt.Chunk> parts = new ArrayList<>();
+        for (Gpt.Chunk c : chunks) if (!c.whole) parts.add(c);
+        return parts.size() == 1 && Gpt.lettersOnly(parts.get(0).p).equals(Gpt.lettersOnly(whole)) ? "" : whole;
+    }
+
+    /** "Como entender" as partes difíceis: o título e cada parte em negrito com a explicação, em itálico. */
+    public static CharSequence notesText(List<Gpt.Note> nt) {
+        SpannableStringBuilder sb = new SpannableStringBuilder();
+        if (nt == null || nt.isEmpty()) return sb;
+        sb.append("COMO ENTENDER");
+        sb.setSpan(new StyleSpan(Typeface.BOLD), 0, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sb.setSpan(new android.text.style.RelativeSizeSpan(0.82f), 0, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        int body = sb.length() + 1;
+        for (Gpt.Note n : nt) {
+            sb.append('\n');
+            int a = sb.length();
+            sb.append(n.w);
+            sb.setSpan(new StyleSpan(Typeface.BOLD), a, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            sb.append(": ").append(n.d);
+        }
+        sb.setSpan(new StyleSpan(Typeface.ITALIC), body, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return sb;
     }
 
     private static final java.util.regex.Pattern ROLE = java.util.regex.Pattern.compile("^\\([^()]+\\)[\\s.,!?;:…\"'”’]*$");
