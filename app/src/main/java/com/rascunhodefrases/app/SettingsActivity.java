@@ -59,7 +59,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
     private ObjectAnimator spin;
     /** A rodada foi pedida aqui (botão): mostra o resultado num aviso. */
     private boolean manualSync;
-    private TextView goalValue, lockAfterValue, apiKeyValue, exprLangValue, ctxLangValue, gptUsedSub, gptBalanceValue, gptLeftSub, bioSub, versionText, updateSub, elevenKeyValue, voiceValue, audioFolderValue;
+    private TextView goalValue, lockAfterValue, apiKeyValue, ctxLangValue, gptUsedSub, gptBalanceValue, gptLeftSub, bioSub, versionText, updateSub, elevenKeyValue, voiceValue, audioFolderValue;
     private MaterialSwitch switchLock, switchBio, switchAi, switchTranslate, switchExpr, switchCtx, switchMerge, switchAnim, switchTts;
     private PhraseAudio audio;
     /** Ligando o áudio: a chave e a voz ainda estão sendo pedidas, o botão fica ligado enquanto isso. */
@@ -98,7 +98,6 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         switchTranslate = findViewById(R.id.switchTranslate);
         switchExpr = findViewById(R.id.switchExpr);
         switchCtx = findViewById(R.id.switchCtx);
-        exprLangValue = findViewById(R.id.exprLangValue);
         ctxLangValue = findViewById(R.id.ctxLangValue);
         bioSub = findViewById(R.id.bioSub);
         versionText = findViewById(R.id.versionText);
@@ -221,8 +220,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
             }
             setCtx(on);
         });
-        findViewById(R.id.rowExprLang).setOnClickListener(v -> chooseLang(true));
-        findViewById(R.id.rowCtxLang).setOnClickListener(v -> chooseLang(false));
+        findViewById(R.id.rowCtxLang).setOnClickListener(v -> chooseCtxLang());
         findViewById(R.id.rowApiKey).setOnClickListener(v -> showApiKeyDialog());
         ((TextView) findViewById(R.id.gptUsageNote)).setText("Conta os tokens usados neste celular. Preço do " + OpenAi.MODEL + ": "
                 + Gloss.price(OpenAi.PRICE_INPUT) + " por milhão de tokens de entrada e " + Gloss.price(OpenAi.PRICE_OUTPUT)
@@ -331,9 +329,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         switchTranslate.setChecked(prefs.translateOn());
         switchExpr.setChecked(prefs.exprOn());
         switchCtx.setChecked(prefs.ctxOn());
-        exprLangValue.setText(langName(prefs.exprLang()));
         ctxLangValue.setText(langName(prefs.ctxLang()));
-        findViewById(R.id.rowExprLang).setAlpha(prefs.exprOn() ? 1f : 0.5f);
         findViewById(R.id.rowCtxLang).setAlpha(prefs.ctxOn() ? 1f : 0.5f);
         bindGptUsage();
         bindTts();
@@ -636,7 +632,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         prefs.setExprEnabled(on);
         Ui.pill(this, !on ? "Identificador de expressões desligado"
                 : hadCtx ? "Identificador de expressões ligado · o Selecionador de contexto foi desligado"
-                : "Identificador de expressões ligado · as explicações vêm com a tradução linha a linha", R.drawable.ic_book);
+                : "Identificador de expressões ligado · as expressões ficam sublinhadas na frase e na tradução", R.drawable.ic_book);
         bind();
     }
 
@@ -649,14 +645,12 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         bind();
     }
 
-    /** Idioma das explicações do Identificador (expr) ou do Selecionador. */
-    private void chooseLang(boolean expr) {
-        String now = expr ? prefs.exprLang() : prefs.ctxLang();
+    /** Idioma do "Entender significado": em português, a tradução e a explicação; em inglês, só a explicação. */
+    private void chooseCtxLang() {
         new MaterialAlertDialogBuilder(this)
-                .setTitle(expr ? "Explicações do Identificador em" : "Explicações do Selecionador em")
-                .setSingleChoiceItems(LANG_NAMES, "en".equals(now) ? 1 : 0, (d, which) -> {
-                    if (expr) prefs.setExprLang(LANGS[which]);
-                    else prefs.setCtxLang(LANGS[which]);
+                .setTitle("Explicações do Selecionador em")
+                .setSingleChoiceItems(LANG_NAMES, "en".equals(prefs.ctxLang()) ? 1 : 0, (d, which) -> {
+                    prefs.setCtxLang(LANGS[which]);
                     d.dismiss();
                     bind();
                 })

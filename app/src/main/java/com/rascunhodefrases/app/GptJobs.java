@@ -92,8 +92,6 @@ public final class GptJobs {
         done = 0;
         total = todo.size();
         String key = Prefs.get(app).gptKey();
-        // Identificador de expressões ligado: as explicações vêm junto, no idioma escolhido
-        String notes = Prefs.get(app).exprOn() ? Prefs.get(app).exprLang() : null;
         io.execute(() -> {
             int made = 0, failed = 0;
             String error = null;
@@ -119,13 +117,8 @@ public final class GptJobs {
                 for (Phrase p : group) lines.add(Gpt.lineFor(p.content));
                 double[] cost = {0};
                 List<List<Gpt.Chunk>> got;
-                List<Gpt.Translated> withNotes = null;
                 try {
-                    if (notes != null) {
-                        withNotes = Gpt.translateLinesNotes(key, lines, notes, usage(cost));
-                        got = new ArrayList<>();
-                        for (Gpt.Translated t : withNotes) got.add(t == null ? null : t.c);
-                    } else got = Gpt.translateLines(key, lines, usage(cost));
+                    got = Gpt.translateLines(key, lines, usage(cost));
                 } catch (OpenAi.AiException e) {
                     // A resposta não coube: menos frases por pedido
                     if (e.retry && size > 1) {
@@ -144,7 +137,8 @@ public final class GptJobs {
                 for (int i = 0; i < group.size(); i++) {
                     if (got.get(i) != null) {
                         db.setExtra(group.get(i).id, "tr", Gpt.chunksJson(got.get(i)).toString(), now);
-                        if (withNotes != null) db.setExtra(group.get(i).id, "nt", Gpt.notesJson(withNotes.get(i).n).toString(), now);
+                        // As explicações antigas do Identificador (versões 1.0.16 a 1.0.19) saem com a tradução nova
+                        db.setExtra(group.get(i).id, "nt", null, now);
                         ok++;
                     } else failed++;
                 }

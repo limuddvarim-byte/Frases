@@ -198,21 +198,6 @@ public final class Gloss {
         return sb;
     }
 
-    /** Identificador de expressões: cada expressão em negrito e a explicação, tudo em itálico. */
-    public static CharSequence notesText(List<Gpt.Note> nt) {
-        SpannableStringBuilder sb = new SpannableStringBuilder();
-        if (nt == null) return sb;
-        for (Gpt.Note n : nt) {
-            if (sb.length() > 0) sb.append('\n');
-            int a = sb.length();
-            sb.append(n.w);
-            sb.setSpan(new StyleSpan(Typeface.BOLD_ITALIC), a, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            sb.append(": ").append(n.d);
-        }
-        sb.setSpan(new StyleSpan(Typeface.ITALIC), 0, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        return sb;
-    }
-
     /** Selecionador de contexto: o que fazer com a parte selecionada (início e fim no texto da frase). */
     public interface Selection {
         void understand(int start, int end);
@@ -285,6 +270,22 @@ public final class Gloss {
         return sb;
     }
 
+    /** "Entender significado": um rótulo e o valor em negrito ("Tradução: ir embora"). */
+    public static CharSequence labelled(String label, String value) {
+        SpannableStringBuilder sb = new SpannableStringBuilder(label);
+        int a = sb.length();
+        sb.append(value);
+        sb.setSpan(new StyleSpan(Typeface.BOLD_ITALIC), a, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return sb;
+    }
+
+    /** Identificador de expressões: o texto sublinhado (mantendo a formatação que já tinha). */
+    static CharSequence underlined(CharSequence t) {
+        SpannableStringBuilder sb = new SpannableStringBuilder(t);
+        sb.setSpan(new android.text.style.UnderlineSpan(), 0, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return sb;
+    }
+
     /**
      * As partes lado a lado, quebrando a linha quando não cabem: cada uma com o inglês em cima e o
      * português embaixo, alinhados à esquerda.
@@ -307,11 +308,16 @@ public final class Gloss {
             show(rich, parts, null, null);
         }
 
+        public void show(CharSequence rich, List<Part> parts, Selection sel, View.OnClickListener tap) {
+            show(rich, parts, sel, tap, false);
+        }
+
         /**
          * Com sel (Selecionador de contexto), o inglês de cada parte pode ser selecionado; o toque
-         * simples vai para tap (copiar a frase).
+         * simples vai para tap (copiar a frase). Com expr (Identificador de expressões), as expressões
+         * ficam sublinhadas em cima (inglês) e embaixo (português).
          */
-        public void show(CharSequence rich, List<Part> parts, Selection sel, View.OnClickListener tap) {
+        public void show(CharSequence rich, List<Part> parts, Selection sel, View.OnClickListener tap, boolean expr) {
             removeAllViews();
             Context c = getContext();
             int blue = Ui.color(c, R.color.translation), orange = Ui.color(c, R.color.orange), ink = Ui.color(c, R.color.ink);
@@ -323,7 +329,8 @@ public final class Gloss {
                 LinearLayout col = new LinearLayout(c);
                 col.setOrientation(LinearLayout.VERTICAL);
                 TextView en = new TextView(c);
-                en.setText(rich.subSequence(a, b));
+                boolean underline = expr && s.x;
+                en.setText(underline ? underlined(rich.subSequence(a, b)) : rich.subSequence(a, b));
                 en.setTextColor(ink);
                 en.setTextSize(16);
                 en.setLineSpacing(0, 1.05f);
@@ -346,6 +353,7 @@ public final class Gloss {
                     it.setSpan(new StyleSpan(Typeface.ITALIC), 0, it.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     pt.setText(it);
                 }
+                if (underline) pt.setText(underlined(pt.getText()));
                 pt.setPadding(0, Ui.dp(c, 1), 0, 0);
                 col.addView(en);
                 col.addView(pt);

@@ -120,11 +120,6 @@ export function glossHtml(content, chunks) {
   return html;
 }
 
-/** HTML das explicações do Identificador de expressões (cinza-claro e itálico, embaixo da tradução). */
-export function notesHtml(nt) {
-  return (nt || []).map((n) => `<div class="nt-item"><b class="nt-w">${escapeHtml(n.w)}</b>: ${escapeHtml(n.d)}</div>`).join("");
-}
-
 /** HTML do meaning: a expressão e a explicação em inglês, em itálico. */
 export function meaningHtml(mn) {
   return (mn || [])

@@ -497,24 +497,23 @@ try {
     let st = await state();
     assert.equal(st.settings.exprEnabled, true);
     assert.equal(st.settings.translateEnabled, true);
-    assert.equal(st.settings.exprLang, "pt");
     assert.equal(await page.locator('.s-row:has(b:text-is("Tradução linha a linha")) input').isChecked(), true);
+    assert.equal(await page.locator('.field:has(label:text-is("Explicações do Identificador em"))').count(), 0, "o Identificador não tem idioma");
     await page.keyboard.press("Escape");
-    // Refazer a tradução de uma frase: as explicações vêm embaixo, em cinza-claro e itálico
+    await page.waitForSelector(".drawer", { state: "detached" });
+    // As expressões (as partes em laranja) ficam sublinhadas em cima e embaixo; o resto não. Nada
+    // vai para o ChatGPT e nada aparece embaixo da frase
     const fresh = page.locator('.card:has-text("take off")');
-    await fresh.locator(".text").click({ button: "right" });
-    await page.click('.menu button:has-text("Refazer a tradução linha a linha")');
-    const notes = fresh.locator(".notes:not([hidden])");
-    await notes.waitFor({ timeout: 8000 });
-    assert.match(await notes.innerText(), /^take off: Ir embora de um lugar, geralmente rápido\./);
-    assert.match(await notes.innerText(), /see ya: Explicação em português/);
-    assert.equal(await notes.evaluate((e) => getComputedStyle(e).fontStyle), "italic");
-    assert.equal(await notes.evaluate((e) => getComputedStyle(e).color), "rgb(138, 144, 156)");
-    // Embaixo da tradução da última linha (e antes de mais nada)
-    const [gl, nb] = await Promise.all([fresh.locator(".text").boundingBox(), notes.boundingBox()]);
-    assert.ok(nb.y >= gl.y + gl.height - 1, "explicações embaixo da tradução");
-    st = await state();
-    assert.equal(st.phrases.find((p) => p.plain.startsWith("I gotta")).nt[0].w, "take off");
+    await fresh.locator(".text.expr").waitFor();
+    const deco = (loc) => loc.evaluate((e) => getComputedStyle(e).textDecorationLine);
+    for (const loc of [fresh.locator(".gx .ge").first(), fresh.locator(".gx .gp").first(), fresh.locator(".gx .ge").last(), fresh.locator(".gx .gp").last()]) {
+      assert.equal(await deco(loc), "underline");
+    }
+    assert.deepEqual(await fresh.locator(".gx .ge").allInnerTexts(), ["take off", "see ya!"]);
+    assert.equal(await deco(fresh.locator(".g:not(.gx) .ge").first()), "none");
+    assert.equal(await deco(fresh.locator(".g:not(.gx) .gp").first()), "none");
+    assert.equal(await page.locator(".card .notes").count(), 0);
+    assert.equal((await state()).settings.gptUsage.calls, st.settings.gptUsage.calls, "o Identificador não gasta tokens");
     await fresh.scrollIntoViewIfNeeded();
     await shot("identificador_de_expressoes");
 
@@ -533,7 +532,9 @@ try {
     await shot("configuracoes_identificador_e_selecionador");
     await page.keyboard.press("Escape");
     await page.waitForSelector(".drawer", { state: "detached" });
-    await fresh.locator(".notes").waitFor({ state: "hidden" });
+    // Sem o Identificador, nada sublinhado
+    await fresh.locator(".text.expr").waitFor({ state: "detached" });
+    assert.equal(await deco(fresh.locator(".gx .gp").first()), "none");
     assert.equal(await page.evaluate(() => document.body.classList.contains("ctx-on")), true);
 
     // Arrastar o mouse sobre "take off": aparece "Entender significado"
@@ -550,7 +551,13 @@ try {
     const pop = page.locator(".dialog.ctx-dialog");
     await pop.locator(".ctx-d").waitFor({ timeout: 8000 });
     assert.equal(await pop.locator(".ctx-sel").innerText(), "“take off”");
-    assert.match(await pop.locator(".ctx-d").innerText(), /phrasal verb: aqui quer dizer ir embora/);
+    // Em português: a tradução e a explicação; a parte marcada já é a estrutura inteira
+    assert.equal(await pop.locator(".ctx-tr").innerText(), "Tradução: ir embora");
+    assert.equal(await pop.locator(".ctx-f").count(), 0);
+    assert.deepEqual(await pop.locator(".ctx-body > *").evaluateAll((els) => els.map((e) => e.className)), ["ctx-tr", "ctx-d", "ctx-ex"]);
+    assert.doesNotMatch(await pop.locator(".ctx-body").innerText(), /null|undefined/);
+    assert.match(await pop.locator(".ctx-d").innerText(), /^“Take off” é um phrasal verb: aqui quer dizer ir embora/);
+    assert.equal(await pop.locator(".ctx-tr").evaluate((e) => getComputedStyle(e).fontStyle), "italic");
     assert.equal(await pop.locator(".ctx-ex").innerText(), "Example: “We took off right after lunch.”");
     assert.equal(await pop.locator(".ctx-d").evaluate((e) => getComputedStyle(e).fontStyle), "italic");
     assert.equal(await pop.locator(".ctx-d").evaluate((e) => getComputedStyle(e).color), "rgb(138, 144, 156)");
@@ -584,7 +591,14 @@ try {
     await page.locator(".menu > button").first().click();
     await pop.locator(".ctx-d").waitFor({ timeout: 8000 });
     assert.equal(await pop.locator(".ctx-sel").innerText(), "“gott”");
-    assert.equal(await pop.locator(".ctx-d").innerText(), "“gott” explained in simple English.");
+    // Só um pedaço: a estrutura inteira vem primeiro. Em inglês, sem tradução e tudo em inglês
+    assert.equal(await pop.locator(".ctx-f").innerText(), "Complete structure: “gotta”");
+    assert.equal(await pop.locator(".ctx-tr").count(), 0);
+    assert.deepEqual(await pop.locator(".ctx-body > *").evaluateAll((els) => els.map((e) => e.className)), ["ctx-f", "ctx-d", "ctx-ex"]);
+    assert.doesNotMatch(await pop.locator(".ctx-body").innerText(), /null|undefined/);
+    assert.match(await pop.locator(".ctx-d").innerText(), /^“Gott” is the start of “gotta”, the spoken form of “got to”/);
+    assert.equal(await pop.locator(".ctx-ex").innerText(), "Example: “I gotta go now.”");
+    await shot("entender_significado_em_ingles");
     await page.keyboard.press("Escape");
     await page.waitForSelector(".dialog", { state: "detached" });
 

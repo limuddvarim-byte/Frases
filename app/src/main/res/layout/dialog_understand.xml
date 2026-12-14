@@ -72,7 +72,32 @@
                     android:textSize="14sp" />
             </LinearLayout>
 
-            <!-- A explicação e o exemplo: cinza-claro e itálico -->
+            <!-- Tudo em cinza-claro e itálico: a estrutura inteira (quando a parte marcada é só um
+                 pedaço dela), a tradução (só em português), a explicação e o exemplo -->
+            <TextView
+                android:id="@+id/understandFull"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp"
+                android:lineSpacingMultiplier="1.15"
+                android:textColor="@color/note"
+                android:textIsSelectable="true"
+                android:textSize="15sp"
+                android:textStyle="italic"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/understandTranslation"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp"
+                android:lineSpacingMultiplier="1.15"
+                android:textColor="@color/note"
+                android:textIsSelectable="true"
+                android:textSize="15sp"
+                android:textStyle="italic"
+                android:visibility="gone" />
+
             <TextView
                 android:id="@+id/understandText"
                 android:layout_width="match_parent"

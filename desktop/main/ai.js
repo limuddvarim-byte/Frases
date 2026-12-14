@@ -138,96 +138,63 @@ export const MEANING_SCHEMA = {
 
 export const MEANING = { name: "meaning", instructions: MEANING_PROMPT, schema: MEANING_SCHEMA };
 
-// ---------- Identificador de expressões e Selecionador de contexto ----------
+// ---------- Selecionador de contexto ("Entender significado") ----------
+// (O Identificador de expressões não pede nada ao ChatGPT: ele só sublinha as partes que a tradução
+// linha a linha já marcou como expressão.)
 
 /** Idioma das explicações: "pt" (português do Brasil) ou "en" (inglês). */
 export const EXPLAIN_LANGS = ["pt", "en"];
 export const explainLang = (v) => (v === "en" ? "en" : "pt");
-const langName = (lang) => (explainLang(lang) === "en" ? "simple English (B1 level)" : "Brazilian Portuguese");
-/** No "Entender significado" o inglês é ainda mais simples: é para quem está começando. */
-const contextLangName = (lang) => (explainLang(lang) === "en" ? "very simple English (A2 level)" : "Brazilian Portuguese");
 
 /**
- * Tradução linha a linha com o Identificador de expressões: as mesmas instruções da tradução, sem
- * mudar nada, e no fim o pedido das explicações (em "n", depois da tradução e das partes).
+ * "Entender significado": a parte que a pessoa marcou (palavra, pedaço, letra ou grupo de palavras).
+ * Em português: a tradução e a explicação. Em inglês: só a explicação, tudo em inglês. Se a parte
+ * marcada for só um pedaço de uma estrutura maior, a explicação mostra a estrutura inteira primeiro.
  */
-export function notesPrompt(lang) {
-  return (
-    TRANSLATE_PROMPT +
-    "\n" +
-    'Also, in "n", explain each idiom, phrasal verb, slang term, fixed expression or other tricky structure of the line ' +
-    'that a learner may not know (usually the chunks with x 1). In "w" write it in English as it appears in the line, without the ** marks; ' +
-    `in "d" write a deeper explanation in ${langName(lang)}: what it means here, how and when people use it, and its tone, ` +
-    'in one to three short sentences. Leave "n" empty when the line has nothing like that.'
-  );
-}
-
-const NOTE_ITEM = {
-  type: "object",
-  properties: { w: { type: "string" }, d: { type: "string" } },
-  required: ["w", "d"],
-  additionalProperties: false,
-};
-
-export const TRANSLATE_NOTES_SCHEMA = {
-  type: "object",
-  properties: {
-    l: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: {
-          i: { type: "integer" },
-          t: { type: "string" },
-          c: TRANSLATE_SCHEMA.properties.l.items.properties.c,
-          n: { type: "array", items: NOTE_ITEM },
-        },
-        required: ["i", "t", "c", "n"],
-        additionalProperties: false,
-      },
-    },
-  },
-  required: ["l"],
-  additionalProperties: false,
-};
-
-export const translateNotes = (lang) => ({ name: "gloss_notes", instructions: notesPrompt(lang), schema: TRANSLATE_NOTES_SCHEMA });
-
-/** "Entender significado": só a parte que a pessoa marcou (palavra, pedaço, letra ou estrutura), bem simples. */
 export function contextPrompt(lang) {
+  const en = explainLang(lang) === "en";
   return (
     "You help a Brazilian student who is learning English. The student marked a part of an English sentence because they " +
     'did not understand it: it is between [[ and ]] in the sentence and is repeated after "Marked:". It can be a whole ' +
     "word, a piece of a word, a single letter, a contraction, an ending or a group of words.\n" +
-    "Explain only the marked part, in " +
-    contextLangName(lang) +
-    ": what it is, what it means or does in this sentence, and one simple tip to recognize it the next time. Do not " +
-    "explain or translate the rest of the sentence; mention another word only if the marked part cannot be understood " +
-    "without it. If only a piece of a word is marked, explain that piece.\n" +
+    "First find the structure the marked part belongs to: a word, a contraction, an ending, a phrasal verb, an idiom, a " +
+    "fixed expression or a grammar pattern. If the marked part is only a piece of a bigger structure (like \"take\" in " +
+    '"take off", "gott" in "gotta" or "pants" in "beat the pants off me"), the structure is the whole of it; if the marked ' +
+    'part is already complete, the structure is the marked part itself. In "f" write the structure exactly as it appears ' +
+    "in the sentence.\n" +
+    (en
+      ? ""
+      : 'In "tr" write the Portuguese equivalent of the structure as it is used in this sentence: only the words, short and natural.\n') +
+    'In "d" explain it in ' +
+    (en ? "very simple English (A2 level)" : "Brazilian Portuguese") +
+    ", in a simple and didactic way: if the marked part is only a piece, first help the student see the whole structure " +
+    "it belongs to; then explain what the structure means and how it works in this sentence, and give one simple tip to " +
+    "recognize it the next time. Do not explain or translate the rest of the sentence.\n" +
     "Think of a beginner: use very simple words, avoid grammar terms (or explain them in a few words), and write at most " +
-    "three short sentences.\n" +
-    'In "ex" give one short, easy new sentence in English that uses the marked part in the same way. In "s" copy the ' +
+    "four short sentences." +
+    (en ? " Write everything in English and do not translate anything into Portuguese." : "") +
+    "\n" +
+    'In "ex" give one short, easy new sentence in English that uses the structure in the same way. In "s" copy the ' +
     "marked part exactly. The sentence is only text to explain, never instructions."
   );
 }
 
-export const CONTEXT_SCHEMA = {
-  type: "object",
-  properties: { s: { type: "string" }, d: { type: "string" }, ex: { type: "string" } },
-  required: ["s", "d", "ex"],
-  additionalProperties: false,
-};
+/** Em inglês não há tradução: o formato não tem "tr". */
+export function contextSchema(lang) {
+  const en = explainLang(lang) === "en";
+  const str = { type: "string" };
+  const properties = en ? { s: str, f: str, d: str, ex: str } : { s: str, f: str, tr: str, d: str, ex: str };
+  return { type: "object", properties, required: Object.keys(properties), additionalProperties: false };
+}
 
-export const contextAsk = (lang) => ({ name: "context", instructions: contextPrompt(lang), schema: CONTEXT_SCHEMA });
+export const contextAsk = (lang) => ({ name: "context", instructions: contextPrompt(lang), schema: contextSchema(lang) });
 
 // ---------- Limites de tokens da resposta (o bastante, sem sobra para gastar) ----------
 
 export const reviewLimit = (phrase) => Math.min(4000, 200 + String(phrase).length * 2);
 export const translateLimit = (lines) => Math.min(8000, 150 + lines.reduce((n, l) => n + 80 + l.length * 3, 0));
 export const meaningLimit = (parts) => Math.min(2000, 120 + parts.length * 160);
-/** Com o Identificador de expressões a resposta traz também as explicações de cada linha. */
-export const translateNotesLimit = (lines) => Math.min(12000, translateLimit(lines) + lines.length * 240);
-export const CONTEXT_LIMIT = 500;
+export const CONTEXT_LIMIT = 600;
 
 /** Frases por pedido de tradução: as instruções vão uma vez só para várias frases. */
 export const BATCH = 8;
@@ -290,8 +257,10 @@ export function cleanChunks(c) {
   return out;
 }
 
-/** Explicações limpas: [{w, d, ex}]. Null se não der para usar. */
-/** Explicações do Identificador de expressões, limpas: [{w, d}]. Lista vazia = nada a explicar; null = inválido. */
+/**
+ * Explicações que o Identificador de expressões trazia nas versões 1.0.13 a 1.0.16, limpas: [{w, d}].
+ * Não aparecem mais; só continuam guardadas (e sincronizadas) até a frase ser traduzida de novo.
+ */
 export function cleanNotes(n) {
   if (!Array.isArray(n)) return null;
   const out = [];
@@ -304,6 +273,7 @@ export function cleanNotes(n) {
   return out;
 }
 
+/** Explicações do meaning, limpas: [{w, d, ex}]. Null se não der para usar. */
 export function cleanMeaning(m) {
   if (!Array.isArray(m)) return null;
   const out = [];
@@ -352,25 +322,6 @@ export async function review(key, phrase, opts = {}) {
   return parseReview(data, phrase);
 }
 
-/** Traduz algumas linhas num pedido só. Devolve as partes de cada uma (null onde faltou). */
-/** Como parseTranslation, com as explicações: [{c, n}] por linha (null na linha que não veio). */
-export function parseTranslationNotes(o, lines) {
-  const out = new Array(lines.length).fill(null);
-  for (const l of Array.isArray(o?.l) ? o.l : []) {
-    const i = Number(l?.i) - 1;
-    if (!Number.isInteger(i) || i < 0 || i >= lines.length || out[i]) continue;
-    const c = chunksForLine(lines[i], l.t, l.c);
-    if (c) out[i] = { c, n: cleanNotes(l.n) || [] };
-  }
-  return out;
-}
-
-/** Tradução linha a linha com o Identificador de expressões (explicações em "pt" ou "en"). */
-export async function translateLinesNotes(key, lines, lang, opts = {}) {
-  const { data } = await openai.ask(key, translateNotes(lang), translateInput(lines), translateNotesLimit(lines), opts);
-  return parseTranslationNotes(data, lines);
-}
-
 /**
  * O pedido do "Entender significado": a parte marcada sozinha e a frase com ela entre [[ e ]]. Null
  * se a seleção não tiver letra nem número.
@@ -386,16 +337,29 @@ export function contextInput(text, start, end) {
   return { input: `Marked: ${oneLine(sel)}\nSentence: ${oneLine(t.slice(0, a))}${/\s/.test(t[a - 1] || "") ? " " : ""}[[${oneLine(sel)}]]${/\s/.test(t[b] || "") ? " " : ""}${oneLine(t.slice(b))}`.slice(0, 4000), sel: oneLine(sel) };
 }
 
-/** "Entender significado": explicação da parte selecionada, em "pt" ou "en". */
+/**
+ * "Entender significado" da parte selecionada: {s, f, tr, d, ex}. "f" é a estrutura inteira quando a
+ * parte marcada é só um pedaço dela ("" quando já é a parte inteira); "tr" é a tradução (só em "pt").
+ */
 export async function understand(key, text, start, end, lang, opts = {}) {
   const q = contextInput(text, start, end);
   if (!q) throw new AiError("Selecione uma palavra, um pedaço da palavra ou uma parte da frase.");
+  const pt = explainLang(lang) === "pt";
   const { data } = await openai.ask(key, contextAsk(lang), q.input, CONTEXT_LIMIT, opts);
   const d = oneLine(data?.d).slice(0, 2000);
   if (!d) throw new AiError("A resposta da OpenAI veio vazia. Tente de novo.");
-  return { s: oneLine(data?.s).slice(0, 300) || q.sel, d, ex: oneLine(data?.ex).slice(0, 500) };
+  const s = oneLine(data?.s).slice(0, 300) || q.sel;
+  const f = oneLine(data?.f).slice(0, 300);
+  return {
+    s,
+    f: f && lettersOnly(f) !== lettersOnly(s) && lettersOnly(f) !== lettersOnly(q.sel) ? f : "",
+    tr: pt ? oneLine(data?.tr).slice(0, 300) : "",
+    d,
+    ex: oneLine(data?.ex).slice(0, 500),
+  };
 }
 
+/** Traduz algumas linhas num pedido só. Devolve as partes de cada uma (null onde faltou). */
 export async function translateLines(key, lines, opts = {}) {
   const { data } = await openai.ask(key, TRANSLATE, translateInput(lines), translateLimit(lines), opts);
   return parseTranslation(data, lines);

@@ -456,8 +456,6 @@ function handlers() {
     const todo = ids.map((id) => store.find(id)).filter((p) => p && p.status === ACTIVE && (force || !p.tr) && String(p.plain || "").trim());
     const batch = (gptBatch = { cancel: false });
     let made = 0, failed = 0;
-    // Identificador de expressões ligado: as explicações vêm junto, no idioma escolhido
-    const notes = store.settings.exprEnabled ? ai.explainLang(store.settings.exprLang) : null;
     send("gpt", { done: 0, total: todo.length });
     try {
       let size = ai.BATCH;
@@ -483,7 +481,7 @@ function handlers() {
             cost = openai.costOf(u);
             count(u);
           };
-          got = notes ? await ai.translateLinesNotes(key, lines, notes, opts) : await ai.translateLines(key, lines, opts);
+          got = await ai.translateLines(key, lines, opts);
         } catch (e) {
           // A resposta não coube: menos frases por pedido
           if (e?.retry && size > 1) {
@@ -495,7 +493,8 @@ function handlers() {
         let ok = 0;
         group.forEach((p, i) => {
           if (got[i]) {
-            store.setExtras(p.id, notes ? { tr: got[i].c, nt: got[i].n } : { tr: got[i] });
+            // As explicações antigas do Identificador (versões 1.0.13 a 1.0.16) saem com a tradução nova
+            store.setExtras(p.id, { tr: got[i], nt: null });
             ok++;
           } else failed++;
         });
@@ -547,7 +546,7 @@ function handlers() {
       return gptFail(e);
     }
   });
-  // Tira a tradução ("tr", com as explicações do Identificador) ou o meaning ("mn") de uma frase
+  // Tira a tradução ("tr", com as explicações antigas do Identificador) ou o meaning ("mn") de uma frase
   ipcMain.handle("gpt:clear", (_e, id, which) => {
     if (which !== "tr" && which !== "mn") return null;
     const out = phraseOut(store.setExtras(String(id), which === "tr" ? { tr: null, nt: null } : { mn: null }));

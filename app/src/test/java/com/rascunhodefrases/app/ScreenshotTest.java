@@ -228,7 +228,7 @@ public class ScreenshotTest {
         OpenAi.http = fake;
         prefs.setGptKey(FakeOpenAi.KEY);
         prefs.setExprEnabled(true);
-        prefs.setExprLang("pt");
+        prefs.setCtxLang("pt");
         PhraseDb db = PhraseDb.get(ctx);
         java.util.List<Long> hidden = new java.util.ArrayList<>();
         long now = System.currentTimeMillis();
@@ -288,6 +288,17 @@ public class ScreenshotTest {
                         save(d.getWindow().getDecorView(), "22_entender_significado");
                         d.dismiss();
                         idle();
+                        // Em inglês e só um pedaço ("take" de "take off"): a estrutura inteira, sem tradução
+                        prefs.setCtxLang("en");
+                        a.onUnderstand(db.find(take), 8, 12, vh.itemView.findViewById(R.id.card));
+                        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50));
+                        Dialog d2 = ShadowDialog.getLatestDialog();
+                        TextView text2 = d2.findViewById(R.id.understandText);
+                        AiAudioTest.waitFor(() -> text2.getVisibility() == View.VISIBLE);
+                        idle();
+                        save(d2.getWindow().getDecorView(), "22b_entender_significado_em_ingles");
+                        d2.dismiss();
+                        idle();
                     } catch (Exception e) {
                         throw new RuntimeException(e);
                     }
@@ -297,6 +308,7 @@ public class ScreenshotTest {
             OpenAi.http = real;
             prefs.setCtxEnabled(false);
             prefs.setExprEnabled(false);
+            prefs.setCtxLang("pt");
             prefs.setTranslateEnabled(false);
             prefs.setGptKey(null);
             prefs.resetGptUsage(0);

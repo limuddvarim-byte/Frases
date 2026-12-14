@@ -3,6 +3,7 @@ package com.rascunhodefrases.app;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
@@ -36,6 +37,8 @@ import org.robolectric.shadows.ShadowDialog;
 
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 @RunWith(RobolectricTestRunner.class)
@@ -1419,10 +1422,10 @@ public class ScreensTest {
                 assertEquals(View.VISIBLE, whole.getVisibility());
                 assertEquals("Ela tem um carro vermelho.", whole.getText().toString());
                 assertEquals(Ui.color(a, R.color.translation), whole.getCurrentTextColor());
-                // Embaixo das palavras e em cima das explicações
+                // Embaixo das palavras e em cima do meaning
                 android.view.ViewGroup box = (android.view.ViewGroup) whole.getParent();
                 assertTrue(box.indexOfChild(whole) > box.indexOfChild(flow));
-                assertTrue(box.indexOfChild(whole) < box.indexOfChild(carCard.findViewById(R.id.notesText)));
+                assertTrue(box.indexOfChild(whole) < box.indexOfChild(carCard.findViewById(R.id.meaningText)));
                 // "Does" não tem tradução: o papel dele, em cinza e itálico
                 android.view.ViewGroup qFlow = qCard.findViewById(R.id.glossView);
                 TextView role = (TextView) ((android.view.ViewGroup) qFlow.getChildAt(0)).getChildAt(1);
@@ -1460,6 +1463,12 @@ public class ScreensTest {
         @Override public android.view.MenuInflater getMenuInflater() { return null; }
     }
 
+    /** Identificador de expressões: o texto tem sublinhado. */
+    private static boolean underlined(TextView t) {
+        CharSequence s = t.getText();
+        return s instanceof Spanned && ((Spanned) s).getSpans(0, s.length(), android.text.style.UnderlineSpan.class).length > 0;
+    }
+
     @Test
     public void expressionIdentifierAndContextSelector() {
         AiAudioTest.useTestKey();
@@ -1479,7 +1488,8 @@ public class ScreensTest {
                             ex = a.findViewById(R.id.switchExpr), cx = a.findViewById(R.id.switchCtx);
                     assertFalse(ex.isChecked());
                     assertFalse(cx.isChecked());
-                    assertEquals("Português (Brasil)", ((TextView) a.findViewById(R.id.exprLangValue)).getText().toString());
+                    // O Identificador não tem idioma (só o Selecionador tem)
+                    assertNotNull(a.findViewById(R.id.rowCtxLang));
                     // Ligar o Identificador também liga a tradução linha a linha
                     a.findViewById(R.id.rowExpr).performClick();
                     idle();
@@ -1526,7 +1536,8 @@ public class ScreensTest {
             sb.setSpan(new StyleSpan(Typeface.BOLD), 8, 16, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             long id = PhraseDb.get(ctx).insert(SpanCodec.encode(sb), sb.toString(), now + 60_000);
             made[0] = id;
-            // Identificador de expressões: a explicação vem embaixo da última linha, cinza claro e itálico
+            // Identificador de expressões: as expressões (as partes em laranja) ficam sublinhadas em cima
+            // (inglês) e embaixo (português); o resto não. Nada aparece embaixo da frase
             try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
                 sc.onActivity(a -> {
                     idle();
@@ -1534,28 +1545,29 @@ public class ScreensTest {
                     AiAudioTest.waitFor(() -> !GptJobs.get(a).translating());
                     idle();
                     Phrase mine = PhraseDb.get(a).find(id);
-                    assertNotNull(mine.nt);
+                    assertNotNull(mine.tr);
+                    assertNull("sem explicações", mine.nt);
+                    assertEquals("só o pedido da tradução", "gloss", fake.last().body.optJSONObject("text").optJSONObject("format").optString("name"));
                     RecyclerView list = a.findViewById(R.id.list);
                     View card = cardAt(list, 1);
-                    TextView notes = card.findViewById(R.id.notesText);
-                    assertEquals(View.VISIBLE, notes.getVisibility());
-                    assertTrue(notes.getText().toString(), notes.getText().toString().startsWith("take off: Ir embora"));
-                    assertEquals(Ui.color(a, R.color.note), notes.getCurrentTextColor());
-                    StyleSpan[] st = ((Spanned) notes.getText()).getSpans(0, notes.length(), StyleSpan.class);
-                    boolean italic = false;
-                    for (StyleSpan x : st) if (x.getStyle() == Typeface.ITALIC) italic = true;
-                    assertTrue("em itálico", italic);
-                    // Fica embaixo da tradução
-                    android.view.ViewGroup box = (android.view.ViewGroup) notes.getParent();
-                    assertTrue(box.indexOfChild(notes) > box.indexOfChild(card.findViewById(R.id.glossView)));
-                    // Sem o Selecionador, o texto não é selecionável
                     android.view.ViewGroup flow = card.findViewById(R.id.glossView);
+                    assertEquals(5, flow.getChildCount());
+                    List<String> underlined = new ArrayList<>();
+                    for (int g = 0; g < flow.getChildCount(); g++) {
+                        TextView en = (TextView) ((android.view.ViewGroup) flow.getChildAt(g)).getChildAt(0);
+                        TextView pt = (TextView) ((android.view.ViewGroup) flow.getChildAt(g)).getChildAt(1);
+                        assertEquals("inglês e português juntos", underlined(en), underlined(pt));
+                        if (underlined(en)) underlined.add(en.getText() + " = " + pt.getText());
+                    }
+                    assertEquals(Arrays.asList("take off = ir embora", "see ya! = até mais!"), underlined);
+                    assertEquals(View.GONE, card.findViewById(R.id.wholeText).getVisibility());
+                    // Sem o Selecionador, o texto não é selecionável
                     TextView en = (TextView) ((android.view.ViewGroup) flow.getChildAt(0)).getChildAt(0);
                     assertFalse(en.isTextSelectable());
                 });
             }
 
-            // Selecionador de contexto: as explicações do Identificador somem e o texto pode ser selecionado
+            // Selecionador de contexto: o sublinhado do Identificador some e o texto pode ser selecionado
             prefs.setCtxEnabled(true);
             assertFalse(prefs.exprOn());
             try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
@@ -1563,12 +1575,12 @@ public class ScreensTest {
                     idle();
                     RecyclerView list = a.findViewById(R.id.list);
                     View card = cardAt(list, 1);
-                    assertEquals(View.GONE, card.findViewById(R.id.notesText).getVisibility());
                     android.view.ViewGroup flow = card.findViewById(R.id.glossView);
                     TextView takeOff = null;
                     for (int g = 0; g < flow.getChildCount(); g++) {
                         TextView en = (TextView) ((android.view.ViewGroup) flow.getChildAt(g)).getChildAt(0);
                         assertTrue("o inglês pode ser selecionado", en.isTextSelectable());
+                        assertFalse("sem sublinhado", underlined(en) || underlined((TextView) ((android.view.ViewGroup) flow.getChildAt(g)).getChildAt(1)));
                         if (en.getText().toString().equals("take off")) takeOff = en;
                     }
                     assertNotNull(takeOff);
@@ -1578,17 +1590,23 @@ public class ScreensTest {
                     FakeMode mode = new FakeMode();
                     assertTrue(cb.onCreateActionMode(mode, menu));
                     assertEquals("Entender significado", menu.findItem(R.id.action_understand).getTitle().toString());
-                    // Seleciona "off" (parte da palavra-chave) e pede a explicação
-                    android.text.Selection.setSelection((android.text.Spannable) takeOff.getText(), 5, 8);
+                    // Seleciona "take" (só um pedaço de "take off") e pede a explicação, em inglês
+                    android.text.Selection.setSelection((android.text.Spannable) takeOff.getText(), 0, 4);
                     assertTrue(cb.onActionItemClicked(mode, menu.findItem(R.id.action_understand)));
                     assertTrue(mode.finished);
                     idle();
                     android.app.Dialog d = ShadowDialog.getLatestDialog();
                     assertTrue(d.isShowing());
-                    assertEquals("“off”", ((TextView) d.findViewById(R.id.understandSel)).getText().toString());
+                    assertEquals("“take”", ((TextView) d.findViewById(R.id.understandSel)).getText().toString());
                     TextView text = d.findViewById(R.id.understandText);
                     AiAudioTest.waitFor(() -> { idle(); return text.getVisibility() == View.VISIBLE; });
-                    assertEquals("“off” explained in simple English.", text.getText().toString());
+                    // A estrutura inteira vem primeiro; em inglês, sem tradução e tudo em inglês
+                    TextView full = d.findViewById(R.id.understandFull);
+                    assertEquals(View.VISIBLE, full.getVisibility());
+                    assertEquals("Complete structure: “take off”", full.getText().toString());
+                    assertEquals(Ui.color(a, R.color.note), full.getCurrentTextColor());
+                    assertEquals(View.GONE, d.findViewById(R.id.understandTranslation).getVisibility());
+                    assertTrue(text.getText().toString(), text.getText().toString().startsWith("“Take” is part of “take off”, a phrasal verb"));
                     assertEquals(Ui.color(a, R.color.note), text.getCurrentTextColor());
                     assertEquals(Typeface.ITALIC, text.getTypeface().getStyle() & Typeface.ITALIC);
                     // O pop-up é quadrado
@@ -1607,6 +1625,12 @@ public class ScreensTest {
                     TextView t2 = d2.findViewById(R.id.understandText);
                     AiAudioTest.waitFor(() -> { idle(); return t2.getVisibility() == View.VISIBLE; });
                     assertTrue(t2.getText().toString(), t2.getText().toString().startsWith("“Take off” é um phrasal verb"));
+                    // Em português, a tradução; a parte marcada já é a estrutura inteira
+                    TextView tr2 = d2.findViewById(R.id.understandTranslation);
+                    assertEquals(View.VISIBLE, tr2.getVisibility());
+                    assertEquals("Tradução: ir embora", tr2.getText().toString());
+                    assertEquals(Ui.color(a, R.color.note), tr2.getCurrentTextColor());
+                    assertEquals(View.GONE, d2.findViewById(R.id.understandFull).getVisibility());
                     assertEquals("Example: “We took off right after lunch.”", ((TextView) d2.findViewById(R.id.understandExample)).getText().toString());
                     d2.dismiss();
 
@@ -1622,7 +1646,6 @@ public class ScreensTest {
             prefs.setCtxEnabled(false);
             prefs.setExprEnabled(false);
             prefs.setTranslateEnabled(false);
-            prefs.setExprLang("pt");
             prefs.setCtxLang("pt");
             prefs.setGptKey(null);
             prefs.resetGptUsage(0);

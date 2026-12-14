@@ -834,10 +834,10 @@ a { color: var(--blue); }
 /* ---------- Identificador de expressões e Selecionador de contexto ---------- */
 .s-card .field.disabled { opacity: 0.45; }
 /* Explicações das expressões: cinza-claro e itálico, embaixo da tradução */
-.card .notes { font-style: italic; color: var(--note); font-size: 13.5px; line-height: 1.5; user-select: text; }
-.card .notes .nt-item + .nt-item { margin-top: 4px; }
-.card .notes .nt-w { font-weight: 700; }
-.card .notes:not([hidden]) { animation: fadeIn 0.3s var(--ease) both; }
+/* Identificador de expressões: a expressão sublinhada em cima (inglês) e embaixo (português) */
+.card .text.expr .g.gx .ge, .card .text.expr .g.gx .gp {
+  text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px;
+}
 /* Com o Selecionador ligado: dá para selecionar o inglês (o português embaixo fica de fora) */
 body.ctx-on .card .text { user-select: text; cursor: text; }
 body.ctx-on .card .gp, body.ctx-on .card .gl-full, body.ctx-on .card .gl-whole { user-select: none; }
@@ -858,6 +858,7 @@ body.ctx-on .card .gp, body.ctx-on .card .gl-full, body.ctx-on .card .gl-whole {
 .ctx-dialog .ctx-sel { margin: 12px 0 10px; font-size: 17px; font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
 .ctx-dialog .ctx-body { flex: 1; min-height: 0; overflow-y: auto; font-style: italic; color: var(--note); font-size: 14.5px; line-height: 1.6; }
 .ctx-dialog .ctx-body p { margin: 0 0 10px; color: var(--note); }
+.ctx-dialog .ctx-body b { font-weight: 700; }
 .ctx-dialog .ctx-wait { display: flex; align-items: center; gap: 10px; font-style: normal; color: var(--muted); }
 .ctx-dialog .ctx-wait .spinner { width: 20px; height: 20px; border-width: 2.5px; }
 .ctx-dialog .ctx-err { font-style: normal; color: var(--orange-dark) !important; }

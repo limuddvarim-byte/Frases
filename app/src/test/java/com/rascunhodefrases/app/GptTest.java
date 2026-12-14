@@ -44,7 +44,7 @@ public class GptTest {
     /** O mesmo valor do teste do computador: as instruções têm de ser idênticas nos dois apps. */
     private static final String GPT_PROMPTS_HASH = "c0d5ece4b7e40e41";
     /** Identificador de expressões e Selecionador de contexto: o mesmo valor do teste do computador. */
-    private static final String EXPLAIN_PROMPTS_HASH = "ce1c111bdf8bf593";
+    private static final String CONTEXT_PROMPTS_HASH = "09111796ef2dc581";
 
     private Context ctx;
     private Prefs prefs;
@@ -74,7 +74,6 @@ public class GptTest {
         OpenAi.http = real;
         prefs.setExprEnabled(false);
         prefs.setCtxEnabled(false);
-        prefs.setExprLang("pt");
         prefs.setCtxLang("pt");
         prefs.setTranslateEnabled(false);
         prefs.setGptKey(null);
@@ -599,50 +598,31 @@ public class GptTest {
     // ---------- Identificador de expressões e Selecionador de contexto ----------
 
     @Test
-    public void explainPromptsMatchTheComputerAndKeepTheTranslationInstructions() throws Exception {
-        assertEquals(EXPLAIN_PROMPTS_HASH, sha16(String.join("\n---\n",
-                Gpt.notesPrompt("pt"), Gpt.notesPrompt("en"), Gpt.contextPrompt("pt"), Gpt.contextPrompt("en"))));
-        // O pedido com o Identificador começa com as instruções da tradução, sem mudar nada
-        assertTrue(Gpt.notesPrompt("pt").startsWith(Gpt.TRANSLATE_PROMPT + "\n"));
-        assertTrue(Gpt.notesPrompt("en").contains("deeper explanation in simple English"));
-        // Entender significado: só a parte marcada, bem simples, pensando no estudante
-        assertTrue(Gpt.contextPrompt("pt").contains("Explain only the marked part, in Brazilian Portuguese"));
-        assertTrue(Gpt.contextPrompt("en").contains("Explain only the marked part, in very simple English (A2 level)"));
-        assertTrue(Gpt.contextPrompt("pt").contains("Do not explain or translate the rest of the sentence"));
-        assertTrue(Gpt.contextPrompt("pt").contains("Think of a beginner: use very simple words"));
+    public void contextPromptsMatchTheComputerAndTranslateOnlyInPortuguese() throws Exception {
+        assertEquals(CONTEXT_PROMPTS_HASH, sha16(String.join("\n---\n", Gpt.contextPrompt("pt"), Gpt.contextPrompt("en"))));
+        // Se a parte marcada for só um pedaço, primeiro a estrutura inteira
+        for (String lang : new String[]{"pt", "en"}) {
+            assertTrue(Gpt.contextPrompt(lang).contains("If the marked part is only a piece of a bigger structure"));
+            assertTrue(Gpt.contextPrompt(lang).contains("first help the student see the whole structure it belongs to"));
+            assertTrue(Gpt.contextPrompt(lang).contains("Do not explain or translate the rest of the sentence"));
+            assertTrue(Gpt.contextPrompt(lang).contains("Think of a beginner: use very simple words"));
+        }
+        // Português: tradução e explicação em português. Inglês: sem tradução, tudo em inglês
+        assertTrue(Gpt.contextPrompt("pt").contains("In \"tr\" write the Portuguese equivalent of the structure"));
+        assertTrue(Gpt.contextPrompt("pt").contains("explain it in Brazilian Portuguese"));
+        assertFalse(Gpt.contextPrompt("en").contains("\"tr\""));
+        assertTrue(Gpt.contextPrompt("en").contains("explain it in very simple English (A2 level)"));
+        assertTrue(Gpt.contextPrompt("en").contains("Write everything in English and do not translate anything into Portuguese"));
         assertEquals("pt", Gpt.explainLang("fr"));
         assertEquals("en", Gpt.explainLang("en"));
-        // A tradução vem antes das explicações; tudo obrigatório (modo estrito)
-        JSONObject line = Gpt.translateNotesSchema().getJSONObject("properties").getJSONObject("l").getJSONObject("items");
-        assertEquals("[\"i\",\"t\",\"c\",\"n\"]", line.getJSONArray("required").toString());
-        assertEquals("[\"s\",\"d\",\"ex\"]", Gpt.contextSchema().getJSONArray("required").toString());
+        // Tudo obrigatório (modo estrito); a estrutura vem antes da explicação
+        assertEquals("[\"s\",\"f\",\"tr\",\"d\",\"ex\"]", Gpt.contextSchema("pt").getJSONArray("required").toString());
+        assertEquals("[\"s\",\"f\",\"d\",\"ex\"]", Gpt.contextSchema("en").getJSONArray("required").toString());
         assertTrue(Gpt.CONTEXT_LIMIT <= 600);
-        assertTrue(Gpt.translateNotesLimit(Arrays.asList("I gotta take off now, see ya!")) < 700);
-    }
-
-    @Test
-    public void notesComeWithTheTranslationInPortugueseOrEnglish() throws Exception {
-        List<String> lines = Arrays.asList("I gotta **take off** now, see ya!", "Hello there");
-        List<Gpt.Translated> pt = Gpt.translateLinesNotes(FakeOpenAi.KEY, lines, "pt", usage);
-        assertEquals("ir embora", pt.get(0).c.get(2).p);
-        assertEquals(2, pt.get(0).n.size());
-        assertEquals("take off", pt.get(0).n.get(0).w);
-        assertTrue(pt.get(0).n.get(0).d.startsWith("Ir embora de um lugar"));
-        assertEquals("see ya", pt.get(0).n.get(1).w);
-        assertTrue("sem expressão, sem explicação", pt.get(1).n.isEmpty());
-        FakeOpenAi.Call last = fake.calls.get(fake.calls.size() - 1);
-        assertEquals("gloss_notes", last.body.getJSONObject("text").getJSONObject("format").getString("name"));
-        assertEquals(OpenAi.MODEL, last.body.getString("model"));
-        List<Gpt.Translated> en = Gpt.translateLinesNotes(FakeOpenAi.KEY, lines.subList(0, 1), "en", usage);
-        assertTrue(en.get(0).n.get(0).d.startsWith("To leave a place"));
-        // Respostas estranhas: explicação vazia sai, a tradução fica
-        JSONObject o = new JSONObject("{\"l\":[{\"i\":1,\"t\":\"Vá\",\"c\":[{\"e\":\"Go\",\"p\":\"Vá\",\"x\":0}],\"n\":[{\"w\":\"\",\"d\":\"x\"},{\"w\":\"**Go**\",\"d\":\"Ir.\"}]}]}");
-        Gpt.Translated t = Gpt.parseTranslationNotes(o, Arrays.asList("Go")).get(0);
-        assertEquals(1, t.n.size());
-        assertEquals("Go", t.n.get(0).w);
+        // Explicações antigas do Identificador (guardadas): limpas e gravadas de volta iguais
         assertNull(Gpt.cleanNotes(null));
-        assertEquals("[{\"w\":\"Go\",\"d\":\"Ir.\"}]", Gpt.notesJson(t.n).toString());
-        assertEquals(1, Gpt.notesFrom("[{\"w\":\"Go\",\"d\":\"Ir.\"}]").size());
+        String json = "[{\"w\":\"Go\",\"d\":\"Ir.\"}]";
+        assertEquals(json, Gpt.notesJson(Gpt.notesFrom("[{\"w\":\"\",\"d\":\"x\"},{\"w\":\"**Go**\",\"d\":\"Ir.\"}]")).toString());
     }
 
     @Test
@@ -652,15 +632,30 @@ public class GptTest {
         assertEquals("Marked: take off\nSentence: I gotta [[take off]] now", Gpt.contextInput("I gotta take off now", 7, 17)[0]);
         assertNull("só espaço não dá para explicar", Gpt.contextInput("Hello  world", 5, 7));
         assertEquals("Marked: go\nSentence: go and [[go]]", Gpt.contextInput("go and go", 7, 9)[0]);
+        // Em português: a tradução e a explicação; a parte marcada já é a estrutura inteira
         Gpt.Understood pt = Gpt.understand(FakeOpenAi.KEY, "I gotta take off now, see ya!", 8, 16, "pt", usage);
         assertEquals("take off", pt.s);
+        assertEquals("a estrutura inteira só aparece se for maior que a parte marcada", "", pt.f);
+        assertEquals("ir embora", pt.tr);
         assertTrue(pt.d.contains("phrasal verb: aqui quer dizer ir embora"));
         assertEquals("We took off right after lunch.", pt.ex);
         FakeOpenAi.Call last = fake.calls.get(fake.calls.size() - 1);
         assertEquals("context", last.body.getJSONObject("text").getJSONObject("format").getString("name"));
         assertEquals("Marked: take off\nSentence: I gotta [[take off]] now, see ya!", last.body.getString("input"));
-        Gpt.Understood en = Gpt.understand(FakeOpenAi.KEY, "I gotta take off now, see ya!", 8, 16, "en", usage);
-        assertTrue(en.d.contains("here it means to leave"));
+        // Só um pedaço ("take" de "take off"): a estrutura inteira vem junto
+        Gpt.Understood piece = Gpt.understand(FakeOpenAi.KEY, "I gotta take off now, see ya!", 8, 12, "pt", usage);
+        assertEquals("take off", piece.f);
+        assertEquals("ir embora", piece.tr);
+        assertTrue(piece.d.startsWith("“Take” faz parte de “take off”"));
+        // Em inglês: sem tradução, tudo em inglês
+        Gpt.Understood en = Gpt.understand(FakeOpenAi.KEY, "I gotta take off now, see ya!", 2, 6, "en", usage);
+        assertEquals("gott", en.s);
+        assertEquals("gotta", en.f);
+        assertEquals("", en.tr);
+        assertTrue(en.d.contains("the spoken form of “got to”"));
+        last = fake.calls.get(fake.calls.size() - 1);
+        JSONObject schema = last.body.getJSONObject("text").getJSONObject("format").getJSONObject("schema");
+        assertEquals("[\"s\",\"f\",\"d\",\"ex\"]", schema.getJSONArray("required").toString());
         try {
             Gpt.understand(FakeOpenAi.KEY, "Hi there", 2, 3, "pt", usage);
             fail();
@@ -670,10 +665,9 @@ public class GptTest {
     }
 
     @Test
-    public void notesAreSavedAndSyncedAndTheTwoOptionsNeverRunTogether() throws Exception {
+    public void identifierAsksNothingAndOldNotesLeaveWithTheNewTranslation() throws Exception {
         PhraseDb db = PhraseDb.get(ctx);
         prefs.setGptKey(FakeOpenAi.KEY);
-        // A frase exata que o ChatGPT de mentira conhece (com "take off" e "see ya" como expressões)
         String text = "I gotta take off now, see ya!";
         long id = db.insert(rich(text, "take off", "b"), text, 3000);
         made.add(id);
@@ -686,12 +680,27 @@ public class GptTest {
         assertFalse(prefs.exprOn());
         prefs.setExprEnabled(true);
         assertFalse(prefs.ctxOn());
-        prefs.setExprLang("en");
-        assertEquals("en", prefs.exprLang());
         prefs.setCtxLang("xx");
         assertEquals("pt", prefs.ctxLang());
-        prefs.setExprLang("pt");
-        // Traduzir com o Identificador ligado: as explicações ficam no banco e vão na sincronização
+        prefs.setCtxLang("en");
+        assertEquals("en", prefs.ctxLang());
+        // Explicações antigas do Identificador (versões 1.0.16 a 1.0.19): continuam guardadas e
+        // sincronizadas; do app antigo (sem o campo), ficam as daqui; do outro aparelho, vêm as de lá
+        db.setExtra(id, "nt", "[{\"w\":\"take off\",\"d\":\"Ir embora.\"}]", 3001);
+        Phrase old = db.find(id);
+        JSONObject rec = null;
+        for (JSONObject r : db.dirtyRecords()) if (r.getString("id").equals(old.uid)) rec = r;
+        assertNotNull(rec);
+        assertEquals("take off", rec.getJSONObject("data").getJSONArray("nt").getJSONObject(0).getString("w"));
+        JSONObject d = rec.getJSONObject("data");
+        d.remove("nt");
+        db.applyRemote(old.uid, old.modified + 10, d);
+        assertEquals(old.nt, db.find(id).nt);
+        d.put("nt", new JSONArray("[{\"w\":\"take off\",\"d\":\"Sair.\"}]"));
+        db.applyRemote(old.uid, old.modified + 20, d);
+        assertEquals("Sair.", Gpt.notesFrom(db.find(id).nt).get(0).d);
+        // Traduzir com o Identificador ligado: só o pedido da tradução, igual ao de sempre (o
+        // Identificador não pede nada ao ChatGPT), e as explicações antigas saem
         GptJobs jobs = GptJobs.get(ctx);
         int[] result = {-1};
         jobs.setListener(new GptJobs.Listener() {
@@ -708,27 +717,17 @@ public class GptTest {
             public void onMeaningFinished(long id, String error, boolean keyProblem) {
             }
         });
+        int before = fake.count("/v1/responses");
         assertTrue(jobs.translate(Arrays.asList(db.find(id)), true));
         AiAudioTest.waitFor(() -> result[0] >= 0);
         jobs.setListener(null);
         assertEquals(1, result[0]);
+        assertEquals(before + 1, fake.count("/v1/responses"));
+        assertEquals("gloss", fake.last().body.getJSONObject("text").getJSONObject("format").getString("name"));
+        assertEquals(Gpt.TRANSLATE_PROMPT, fake.last().body.getString("instructions"));
         Phrase got = db.find(id);
         assertNotNull(got.tr);
-        List<Gpt.Note> nt = Gpt.notesFrom(got.nt);
-        assertEquals("take off", nt.get(0).w);
-        assertTrue(nt.get(0).d.startsWith("Ir embora"));
-        JSONObject rec = null;
-        for (JSONObject r : db.dirtyRecords()) if (r.getString("id").equals(got.uid)) rec = r;
-        assertNotNull(rec);
-        assertEquals("take off", rec.getJSONObject("data").getJSONArray("nt").getJSONObject(0).getString("w"));
-        // Do app antigo (sem o campo): as explicações daqui ficam; do novo, vêm as de lá
-        JSONObject d = rec.getJSONObject("data");
-        d.remove("nt");
-        db.applyRemote(got.uid, got.modified + 10, d);
-        assertEquals(got.nt, db.find(id).nt);
-        d.put("nt", new JSONArray("[{\"w\":\"take off\",\"d\":\"Sair.\"}]"));
-        db.applyRemote(got.uid, got.modified + 20, d);
-        assertEquals("Sair.", Gpt.notesFrom(db.find(id).nt).get(0).d);
+        assertNull(got.nt);
         // Sem tradução, sem Identificador
         prefs.setTranslateEnabled(false);
         assertFalse(prefs.exprOn());
@@ -752,6 +751,8 @@ public class GptTest {
         AiAudioTest.waitFor(() -> err[0] != null);
         assertEquals("", err[0]);
         assertTrue(got[0].d.contains("here it means to leave"));
+        assertEquals("em inglês, sem tradução", "", got[0].tr);
+        assertEquals("", got[0].f);
         assertTrue("conta no consumo", prefs.gptUsage().calls >= 1);
     }
 }

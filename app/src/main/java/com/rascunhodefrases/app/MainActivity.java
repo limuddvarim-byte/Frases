@@ -273,7 +273,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         bindTts();
         gpt.setListener(this);
         adapter.setShowTranslation(prefs.translateOn());
-        adapter.setShowNotes(prefs.exprOn());
+        adapter.setShowExpressions(prefs.exprOn());
         adapter.setSelectable(prefs.ctxOn());
         // A tradução (ou o meaning) pode ter terminado com o app fechado: a lista vem do banco de novo,
         // senão as frases traduzidas apareceriam sem tradução e iriam de novo para o ChatGPT
@@ -505,10 +505,23 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
             w.setLayout(side, side);
         }
         d.show();
+        boolean en = "en".equals(prefs.ctxLang());
         gpt.understand(p, a, b, (got, error, keyProblem) -> {
             if (!d.isShowing()) return;
             v.findViewById(R.id.understandWait).setVisibility(View.GONE);
             if (got != null) {
+                // Só um pedaço de uma estrutura maior: a estrutura inteira vem primeiro
+                if (!got.f.isEmpty()) {
+                    TextView f = v.findViewById(R.id.understandFull);
+                    f.setText(Gloss.labelled(en ? "Complete structure: " : "Estrutura completa: ", "“" + got.f + "”"));
+                    f.setVisibility(View.VISIBLE);
+                }
+                // Em português, a tradução; em inglês, só a explicação
+                if (!en && !got.tr.isEmpty()) {
+                    TextView tr = v.findViewById(R.id.understandTranslation);
+                    tr.setText(Gloss.labelled("Tradução: ", got.tr));
+                    tr.setVisibility(View.VISIBLE);
+                }
                 TextView t = v.findViewById(R.id.understandText);
                 t.setText(got.d);
                 t.setVisibility(View.VISIBLE);

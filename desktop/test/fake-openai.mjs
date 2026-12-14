@@ -57,34 +57,36 @@ function respond(body) {
       return { i: Number(m[1]), t, c };
     });
     out = { l };
-  } else if (name === "gloss_notes") {
-    // Identificador de expressões: explica as partes que são expressões, no idioma pedido
-    const pt = /deeper explanation in Brazilian Portuguese/.test(String(body.instructions || ""));
-    const l = input.split("\n").map((line) => /^(\d+)\. (.*)$/.exec(line)).filter(Boolean).map((m) => {
-      const { t, c } = gloss(m[2]);
-      const n = c.filter((k) => k.x).map((k) => {
-        const w = k.e.replace(/[.,!?]+$/, "");
-        if (w.toLowerCase() === "take off") {
-          return { w, d: pt ? "Ir embora de um lugar, geralmente rápido. É informal e muito comum na fala." : "To leave a place, often quickly. It is informal and very common in speech." };
-        }
-        return { w, d: pt ? `Explicação em português de "${w}".` : `"${w}" explained in simple English.` };
-      });
-      return { i: Number(m[1]), t, c, n };
-    });
-    out = { l };
   } else if (name === "context") {
-    // Entender significado: a parte entre [[ e ]], no idioma pedido
-    const pt = /marked part, in Brazilian Portuguese/.test(String(body.instructions || ""));
+    // Entender significado: a parte entre [[ e ]]; em português vem a tradução, em inglês não
+    const pt = /explain it in Brazilian Portuguese/.test(String(body.instructions || ""));
     const sel = /^Marked: (.*)$/m.exec(input)?.[1] || "";
-    out = sel.toLowerCase() === "take off"
+    const low = sel.toLowerCase();
+    // "take" e "gott" são só um pedaço: a resposta traz a estrutura inteira
+    const f = low === "take" ? "take off" : low === "gott" ? "gotta" : sel;
+    out = f.toLowerCase() === "take off"
       ? {
           s: sel,
+          f,
+          tr: "ir embora",
           d: pt
-            ? "“Take off” é um phrasal verb: aqui quer dizer ir embora. Quando vir “take off” falando de uma pessoa, pense em sair de um lugar."
-            : "“Take off” is a phrasal verb: here it means to leave. When you see “take off” about a person, think of leaving a place.",
+            ? `${low === "take" ? "“Take” faz parte de “take off”, um" : "“Take off” é um"} phrasal verb: aqui quer dizer ir embora. Quando vir “take off” falando de uma pessoa, pense em sair de um lugar.`
+            : `${low === "take" ? "“Take” is part of “take off”, a" : "“Take off” is a"} phrasal verb: here it means to leave. When you see “take off” about a person, think of leaving a place.`,
           ex: "We took off right after lunch.",
         }
-      : { s: sel, d: pt ? `Explicação em português de “${sel}” nesta frase.` : `“${sel}” explained in simple English.`, ex: `An example with “${sel}”.` };
+      : f === "gotta"
+        ? {
+            s: sel,
+            f,
+            tr: "tenho que",
+            d: pt
+              ? "“Gott” é o começo de “gotta”, o jeito falado de “got to”: quer dizer “ter que”. Quando vir “gotta” antes de um verbo, pense em obrigação."
+              : "“Gott” is the start of “gotta”, the spoken form of “got to”: it means “have to”. When you see “gotta” before a verb, think of something you must do.",
+            ex: "I gotta go now.",
+          }
+        : { s: sel, f, tr: `tradução de “${sel}”`, d: pt ? `Explicação em português de “${sel}” nesta frase.` : `“${sel}” explained in simple English.`, ex: `An example with “${sel}”.` };
+    // O formato em inglês não tem tradução
+    if (!pt) delete out.tr;
   } else if (name === "meaning") {
     const parts = [...(/Explain: (.*)$/m.exec(input)?.[1] || "").matchAll(/\*\*(.+?)\*\*/g)].map((m) => m[1]);
     out = {

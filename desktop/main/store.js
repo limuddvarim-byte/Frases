@@ -32,11 +32,11 @@ const DEFAULT_SETTINGS = {
   ttsAudioDir: "",
   // ChatGPT (API da OpenAI): botão "Traduzir" na lista
   translateEnabled: false,
-  // Identificador de expressões (explicações embaixo da tradução) e Selecionador de contexto
-  // ("Entender significado" ao selecionar parte da frase): só um dos dois fica ligado.
-  // Idioma das explicações: "pt" (português do Brasil) ou "en" (inglês)
+  // Identificador de expressões (sublinha as expressões na frase e na tradução linha a linha) e
+  // Selecionador de contexto ("Entender significado" ao selecionar parte da frase): só um dos dois
+  // fica ligado. Idioma do "Entender significado": "pt" (tradução e explicação em português do
+  // Brasil) ou "en" (só a explicação, em inglês)
   exprEnabled: false,
-  exprLang: "pt",
   ctxEnabled: false,
   ctxLang: "pt",
   // Consumo do ChatGPT neste computador: tokens e dólares (preço do gpt-6-luna)
@@ -250,10 +250,10 @@ export class Store {
       else if (k === "copyMode") s.copyMode = v === "rich" ? "rich" : "chat";
       else if (OWN.has(k)) continue; // só pelos próprios métodos
       else if (k === "ttsEnabled") s.ttsEnabled = !!v && !!s.ttsVoiceId;
-      else if (k === "exprLang" || k === "ctxLang") s[k] = explainLang(v);
+      else if (k === "ctxLang") s.ctxLang = explainLang(v);
       else if (k === "exprEnabled") {
         s.exprEnabled = !!v;
-        // Não dá para usar junto com o Selecionador de contexto; e as explicações vêm com a tradução
+        // Não dá para usar junto com o Selecionador de contexto; e sublinha as partes da tradução
         if (s.exprEnabled) {
           s.ctxEnabled = false;
           s.translateEnabled = true;

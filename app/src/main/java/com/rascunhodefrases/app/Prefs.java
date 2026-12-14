@@ -273,9 +273,8 @@ public final class Prefs {
     }
 
     // Identificador de expressões e Selecionador de contexto: só um dos dois fica ligado.
-    // Idioma das explicações: "pt" (português do Brasil) ou "en" (inglês).
 
-    /** Identificador de expressões: explicações embaixo da tradução linha a linha. */
+    /** Identificador de expressões: sublinha as expressões da tradução linha a linha (inglês e português). */
     public boolean exprOn() {
         return s.getBoolean("expr_enabled", false) && translateOn();
     }
@@ -301,14 +300,7 @@ public final class Prefs {
         e.apply();
     }
 
-    public String exprLang() {
-        return Gpt.explainLang(s.getString("expr_lang", "pt"));
-    }
-
-    public void setExprLang(String lang) {
-        s.edit().putString("expr_lang", Gpt.explainLang(lang)).apply();
-    }
-
+    /** Idioma do "Entender significado": "pt" (tradução e explicação) ou "en" (só a explicação, em inglês). */
     public String ctxLang() {
         return Gpt.explainLang(s.getString("ctx_lang", "pt"));
     }

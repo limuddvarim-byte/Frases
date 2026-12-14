@@ -168,39 +168,33 @@ final class FakeOpenAi implements OpenAi.Http {
             }
             out = new JSONObject().put("l", l);
             cut = lines > truncateAbove;
-        } else if (name.equals("gloss_notes")) {
-            // Identificador de expressões: explica as partes que são expressões, no idioma pedido
-            boolean pt = body.optString("instructions", "").contains("deeper explanation in Brazilian Portuguese");
-            JSONArray l = new JSONArray();
-            Matcher m = Pattern.compile("(?m)^(\\d+)\\. (.*)$").matcher(input);
-            while (m.find()) {
-                JSONObject g = gloss(m.group(2));
-                JSONArray c = g.getJSONArray("c");
-                JSONArray n = new JSONArray();
-                for (int k = 0; k < c.length(); k++) {
-                    JSONObject ch = c.getJSONObject(k);
-                    if (ch.getInt("x") != 1) continue;
-                    String w = ch.getString("e").replaceAll("[.,!?]+$", "");
-                    String d = w.equalsIgnoreCase("take off")
-                            ? (pt ? "Ir embora de um lugar, geralmente rápido. É informal e muito comum na fala." : "To leave a place, often quickly. It is informal and very common in speech.")
-                            : (pt ? "Explicação em português de \"" + w + "\"." : "\"" + w + "\" explained in simple English.");
-                    n.put(new JSONObject().put("w", w).put("d", d));
-                }
-                l.put(new JSONObject().put("i", Integer.parseInt(m.group(1))).put("t", g.getString("t")).put("c", c).put("n", n));
-            }
-            out = new JSONObject().put("l", l);
         } else if (name.equals("context")) {
-            // Entender significado: a parte entre [[ e ]], no idioma pedido
-            boolean pt = body.optString("instructions", "").contains("marked part, in Brazilian Portuguese");
+            // Entender significado: a parte entre [[ e ]]; em português vem a tradução, em inglês não
+            boolean pt = body.optString("instructions", "").contains("explain it in Brazilian Portuguese");
             Matcher m = Pattern.compile("(?m)^Marked: (.*)$").matcher(input);
             String sel = m.find() ? m.group(1) : "";
-            out = sel.equalsIgnoreCase("take off")
-                    ? new JSONObject().put("s", sel).put("d", pt
-                    ? "“Take off” é um phrasal verb: aqui quer dizer ir embora. Quando vir “take off” falando de uma pessoa, pense em sair de um lugar."
-                    : "“Take off” is a phrasal verb: here it means to leave. When you see “take off” about a person, think of leaving a place.")
-                    .put("ex", "We took off right after lunch.")
-                    : new JSONObject().put("s", sel).put("d", pt ? "Explicação em português de “" + sel + "” nesta frase." : "“" + sel + "” explained in simple English.")
-                    .put("ex", "An example with “" + sel + "”.");
+            String low = sel.toLowerCase(Locale.ROOT);
+            // "take" e "gott" são só um pedaço: a resposta traz a estrutura inteira
+            String f = low.equals("take") ? "take off" : low.equals("gott") ? "gotta" : sel;
+            if (f.equalsIgnoreCase("take off")) {
+                out = new JSONObject().put("s", sel).put("f", f).put("tr", "ir embora").put("d", pt
+                        ? (low.equals("take") ? "“Take” faz parte de “take off”, um" : "“Take off” é um")
+                        + " phrasal verb: aqui quer dizer ir embora. Quando vir “take off” falando de uma pessoa, pense em sair de um lugar."
+                        : (low.equals("take") ? "“Take” is part of “take off”, a" : "“Take off” is a")
+                        + " phrasal verb: here it means to leave. When you see “take off” about a person, think of leaving a place.")
+                        .put("ex", "We took off right after lunch.");
+            } else if (f.equals("gotta")) {
+                out = new JSONObject().put("s", sel).put("f", f).put("tr", "tenho que").put("d", pt
+                        ? "“Gott” é o começo de “gotta”, o jeito falado de “got to”: quer dizer “ter que”. Quando vir “gotta” antes de um verbo, pense em obrigação."
+                        : "“Gott” is the start of “gotta”, the spoken form of “got to”: it means “have to”. When you see “gotta” before a verb, think of something you must do.")
+                        .put("ex", "I gotta go now.");
+            } else {
+                out = new JSONObject().put("s", sel).put("f", f).put("tr", "tradução de “" + sel + "”")
+                        .put("d", pt ? "Explicação em português de “" + sel + "” nesta frase." : "“" + sel + "” explained in simple English.")
+                        .put("ex", "An example with “" + sel + "”.");
+            }
+            // O formato em inglês não tem tradução
+            if (!pt) out.remove("tr");
         } else if (name.equals("meaning")) {
             Matcher em = Pattern.compile("(?m)Explain: (.*)$").matcher(input);
             JSONArray arr = new JSONArray();
