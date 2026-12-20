@@ -33,6 +33,8 @@ const DEFAULT_SETTINGS = {
   ttsAudioDir: "",
   // ChatGPT (API da OpenAI): botão "Traduzir" na lista
   translateEnabled: false,
+  // Tradução linha a linha automática: toda frase nova já é traduzida ao salvar
+  translateAuto: false,
   // Identificador de expressões (sublinha as expressões na frase e na tradução linha a linha) e
   // Selecionador de contexto ("Entender significado" ao selecionar parte da frase): só um dos dois
   // fica ligado. Idioma do "Entender significado": "pt" (tradução e explicação em português do
@@ -294,7 +296,14 @@ export class Store {
         if (s.ctxEnabled) s.exprEnabled = false;
       } else if (k === "translateEnabled") {
         s.translateEnabled = !!v;
-        if (!s.translateEnabled) s.exprEnabled = false;
+        if (!s.translateEnabled) {
+          s.exprEnabled = false;
+          s.translateAuto = false;
+        }
+      } else if (k === "translateAuto") {
+        s.translateAuto = !!v;
+        // Precisa da tradução linha a linha ligada
+        if (s.translateAuto) s.translateEnabled = true;
       }
       else s[k] = v;
     }

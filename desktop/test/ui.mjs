@@ -923,6 +923,66 @@ try {
     assert.equal(await page.locator(".empty").isVisible(), true);
   });
 
+  await step("tradução linha a linha automática: toda frase nova já é traduzida ao salvar", async () => {
+    await page.click('.icon-btn[aria-label^="Configurações"]');
+    const autoRow = page.locator('.s-row:has(b:text-is("Tradução linha a linha automática"))');
+    await autoRow.scrollIntoViewIfNeeded();
+    assert.equal(await autoRow.locator("input").isChecked(), false);
+    await autoRow.locator(".switch").click();
+    await page.waitForSelector('.pill:has-text("Tradução automática ligada")');
+    let st = await state();
+    assert.equal(st.settings.translateAuto, true);
+    assert.equal(st.settings.translateEnabled, true, "liga a tradução linha a linha junto");
+    assert.equal(await page.locator('.s-row:has(b:text-is("Tradução linha a linha")) input').isChecked(), true);
+    await shot("traducao_automatica_configuracao");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".drawer", { state: "detached" });
+    // Salvar a frase já pede a tradução: os blocos aparecem sem clicar no botão de tradução
+    await page.click(".textbox");
+    await page.keyboard.press("Control+A");
+    await page.keyboard.press("Delete");
+    await page.keyboard.type("She has a red car.");
+    await page.keyboard.press("Control+Enter");
+    const car = page.locator(".card").filter({ has: page.locator(".ge", { hasText: /^a red car\.$/ }) });
+    await car.locator(".gl-whole").waitFor({ timeout: 8000 });
+    assert.deepEqual(await car.locator(".gp").allInnerTexts(), ["Ela tem", "um carro vermelho."]);
+    assert.equal(await car.evaluate((e) => e.classList.contains("loading-audio")), false);
+    st = await state();
+    assert.ok(st.phrases.find((p) => p.plain === "She has a red car." && p.status === 0)?.tr, "a tradução ficou guardada");
+    // Duas frases seguidas: as duas são traduzidas, uma depois da outra
+    for (const phrase of ["Does she know you?", "I don't know what you're talking about."]) {
+      await page.click(".textbox");
+      await page.keyboard.press("Control+A");
+      await page.keyboard.press("Delete");
+    await page.keyboard.press("Control+A");
+    await page.keyboard.press("Delete");
+      await page.keyboard.type(phrase);
+      await page.keyboard.press("Control+Enter");
+      await page.locator(`.card:has-text("${phrase.split(" ")[0]}")`).first().waitFor();
+    }
+    const q = page.locator(".card").filter({ has: page.locator(".ge", { hasText: /^Does she know$/ }) });
+    await q.locator(".gl-whole").waitFor({ timeout: 8000 });
+    const tk = page.locator(".card").filter({ has: page.locator(".ge", { hasText: /^I don't know$/ }) });
+    await tk.locator(".gl-whole").waitFor({ timeout: 8000 });
+    await shot("traducao_automatica");
+    // Desligar a tradução linha a linha desliga a automática junto; frase nova sem a automática não vai ao ChatGPT
+    await page.evaluate(() => window.rf.setSettings({ translateEnabled: false }));
+    assert.equal((await state()).settings.translateAuto, false);
+    await page.evaluate(() => window.rf.setSettings({ translateEnabled: true }));
+    const before = (await state()).settings.gptUsage.calls;
+    await page.evaluate(() => window.rf.setSettings({ aiEnabled: false }));
+    await page.click(".textbox");
+    await page.keyboard.press("Control+A");
+    await page.keyboard.press("Delete");
+    await page.keyboard.type("We should hang out sometime.");
+    await page.keyboard.press("Control+Enter");
+    await page.locator('.card:has-text("We should hang out sometime.")').waitFor();
+    await page.waitForTimeout(600);
+    st = await state();
+    assert.equal(st.phrases.find((p) => p.plain === "We should hang out sometime.")?.tr ?? null, null);
+    assert.equal(st.settings.gptUsage.calls, before, "sem a automática, nada vai para o ChatGPT");
+  });
+
   assert.deepEqual(errors, [], "erros no console");
   console.log("\nTudo certo na tela do app de computador.");
 } catch (e) {

@@ -1391,6 +1391,7 @@ async function askAi(target, prompt) {
 // ---------- ChatGPT: tradução embaixo das partes e meaning ----------
 
 const trOn = () => !!(S.settings.translateEnabled && S.hasApiKey);
+const trAuto = () => !!(S.settings.translateAuto && trOn());
 /** Identificador de expressões: sublinha as expressões da tradução linha a linha (inglês e português). */
 const exprOn = () => trOn() && !!S.settings.exprEnabled;
 /** Selecionador de contexto: selecionar parte da frase e "Entender significado". */
@@ -1793,7 +1794,7 @@ async function setSettings(patch) {
   if ("dailyGoal" in patch) refreshCounters();
   if ("ttsEnabled" in patch) renderTts(true);
   if ("examplesEnabled" in patch) renderTranslate();
-  if ("translateEnabled" in patch || "exprEnabled" in patch || "ctxEnabled" in patch) {
+  if ("translateEnabled" in patch || "translateAuto" in patch || "exprEnabled" in patch || "ctxEnabled" in patch) {
     renderTranslate();
     renderList(false);
   }
@@ -2327,6 +2328,13 @@ function openSettings(focusKey = null, openKey = false) {
     renderGptRows();
     pill(trOn() ? "Tradução linha a linha ligada: o botão fica ao lado da contagem de frases" : "Tradução linha a linha desligada", "translate");
   }, "Tradução linha a linha");
+  const autoSw = toggle(trAuto(), async (v) => {
+    autoSw.input.checked = false;
+    if (v && !S.hasApiKey && !(await apiKeyDialog())) return renderGptRows();
+    await setSettings({ translateAuto: v });
+    renderGptRows();
+    pill(trAuto() ? "Tradução automática ligada: toda frase nova já vem com a tradução linha a linha" : "Tradução automática desligada", "translate");
+  }, "Tradução linha a linha automática");
   // Identificador de expressões e Selecionador de contexto: só um dos dois ligado
   const exprSw = toggle(exprOn(), async (v) => {
     exprSw.input.checked = false;
@@ -2482,6 +2490,7 @@ function openSettings(focusKey = null, openKey = false) {
     keyRow.sub.textContent = S.hasApiKey ? "Configurada" : "Não configurada";
     aiSw.input.checked = !!S.settings.aiEnabled;
     trSw.input.checked = trOn();
+    autoSw.input.checked = trAuto();
     exprSw.input.checked = exprOn();
     ctxSw.input.checked = ctxOn();
     ctxLang.classList.toggle("disabled", !ctxOn());
@@ -2498,6 +2507,7 @@ function openSettings(focusKey = null, openKey = false) {
       { class: "s-card" },
       row("sparkle", "", "Sugerir correções antes de salvar", "Só erros de digitação, frases em inglês", aiSw),
       row("translate", "", "Tradução linha a linha", "Botão ao lado da contagem: o português fica embaixo de cada parte da frase", trSw),
+      row("refresh", "", "Tradução linha a linha automática", "Toda frase nova já é traduzida ao salvar (gasta tokens a cada frase)", autoSw),
       row("book", "", "Identificador de expressões", "Sublinha as expressões e phrasal verbs na frase e na tradução linha a linha", exprSw),
       row("highlighter", "", "Selecionador de contexto", "Selecione uma palavra, letra ou parte da frase e clique em “Entender significado”: a tradução e a explicação", ctxSw),
       ctxLang,
@@ -2508,7 +2518,7 @@ function openSettings(focusKey = null, openKey = false) {
     ),
     h("p", {
       class: "s-note",
-      text: `Sempre o modelo ${S.gpt.model}, com respostas curtas para gastar poucos tokens. Meaning: clique com o botão direito numa frase com uma palavra em negrito ou sublinhado e escolha “Meaning”: a explicação em inglês fica embaixo da frase, em itálico. O Identificador de expressões só sublinha as expressões que a tradução linha a linha já marcou (não gasta tokens). O Identificador e o Selecionador de contexto não funcionam juntos: ligar um desliga o outro. No Selecionador em Inglês vem só a explicação, em inglês, sem tradução. O Gerador de exemplos de uso pede e recebe tudo em inglês; se a definição escrita estiver errada para a palavra, os exemplos não são gerados, para você não aprender errado.`,
+      text: `Sempre o modelo ${S.gpt.model}, com respostas curtas para gastar poucos tokens. Meaning: clique com o botão direito numa frase com uma palavra em negrito ou sublinhado e escolha “Meaning”: a explicação em inglês fica embaixo da frase, em itálico. Com a tradução automática, cada frase nova vai para o ChatGPT logo depois de salvar; as frases que já estavam na lista continuam pelo botão de tradução. O Identificador de expressões só sublinha as expressões que a tradução linha a linha já marcou (não gasta tokens). O Identificador e o Selecionador de contexto não funcionam juntos: ligar um desliga o outro. No Selecionador em Inglês vem só a explicação, em inglês, sem tradução. O Gerador de exemplos de uso pede e recebe tudo em inglês; se a definição escrita estiver errada para a palavra, os exemplos não são gerados, para você não aprender errado.`,
     }),
   );
 
@@ -3820,6 +3830,13 @@ async function boot() {
     if (!trProgress) return;
     if (d.done >= 0) trProgress = d;
     renderTranslate();
+  });
+  // Tradução linha a linha automática de uma frase nova: a frase fica "carregando" até a tradução chegar
+  rf.on("gpt-auto", (d) => {
+    for (const id of d.ids || []) cards.get(id)?.classList.toggle("loading-audio", !!d.busy);
+    if (d.busy) return;
+    if (d.error) gptError(d, "traduzir a frase nova");
+    else if (d.failed) pill("A tradução linha a linha da frase nova não veio · clique com o botão direito nela → Tradução linha a linha", "translate");
   });
   rf.on("tts", (d) => {
     if (!ttsProgress) return;

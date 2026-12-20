@@ -47,6 +47,9 @@ let ttsBatch = null;
 // ChatGPT (API da OpenAI)
 let gptFetch = fetch;
 let gptBatch = null;
+// Tradução linha a linha automática: as frases novas esperando a vez
+const autoPending = new Set();
+let autoTranslate = async () => {};
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -370,6 +373,12 @@ function handlers() {
   ipcMain.handle("phrase:add", (_e, content, plain) => {
     const p = store.add(String(content), String(plain));
     scheduleSync();
+    // Tradução linha a linha automática: a frase nova já vai para o ChatGPT
+    const st = store.settings;
+    if (st.translateAuto && st.translateEnabled && secure.gptKey() && String(plain).trim()) {
+      autoPending.add(p.id);
+      setTimeout(() => autoTranslate(), 0);
+    }
     const { dirty, ...rest } = p;
     return rest;
   });
@@ -457,12 +466,28 @@ function handlers() {
 
   // Traduz as frases que ainda não têm tradução, várias por pedido, avisando o progresso
   ipcMain.handle("gpt:translate", async (_e, rawIds, force) => {
+    // Espera a tradução automática de uma frase nova que esteja andando
+    while (gptBatch?.auto) await gptBatch.done;
+    return translateIds(rawIds, force);
+  });
+  // Tradução linha a linha automática: as frases novas, uma depois da outra (sem atrapalhar o botão)
+  autoTranslate = async () => {
+    if (gptBatch || !autoPending.size) return;
+    const ids = [...autoPending];
+    autoPending.clear();
+    send("gpt-auto", { ids, busy: true });
+    const r = await translateIds(ids, false, true);
+    send("gpt-auto", { ids, busy: false, ...r });
+    autoTranslate();
+  };
+  async function translateIds(rawIds, force, auto = false) {
     if (gptBatch) return { busy: true };
     const key = secure.gptKey();
     if (!key) return { error: "Coloque a chave da API da OpenAI nas configurações para traduzir.", keyProblem: true };
     const ids = [...new Set((Array.isArray(rawIds) ? rawIds : []).map(String))];
     const todo = ids.map((id) => store.find(id)).filter((p) => p && p.status === ACTIVE && (force || !p.tr) && String(p.plain || "").trim());
-    const batch = (gptBatch = { cancel: false });
+    let finish;
+    const batch = (gptBatch = { cancel: false, auto, done: new Promise((ok) => (finish = ok)) });
     let made = 0, failed = 0;
     send("gpt", { done: 0, total: todo.length });
     try {
@@ -519,9 +544,12 @@ function handlers() {
       return { made, failed, total: todo.length, ...gptFail(e) };
     } finally {
       gptBatch = null;
+      finish();
       send("gpt", { done: -1, total: 0 });
+      // Frases novas que chegaram durante uma tradução pelo botão
+      if (!auto) setTimeout(() => autoTranslate(), 0);
     }
-  });
+  }
   ipcMain.handle("gpt:cancel", () => {
     if (gptBatch) gptBatch.cancel = true;
     return true;

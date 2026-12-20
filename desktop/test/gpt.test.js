@@ -529,6 +529,12 @@ test("Gerador de exemplos: configurações (destaque, cor e quantidade) ficam de
   assert.deepEqual([st.settings.examplesEnabled, st.settings.examplesMark, st.settings.examplesColor, st.settings.examplesCount], [true, "b", "green", 12]);
   st.setSettings({ examplesMark: "x", examplesColor: "pink", examplesCount: 500 });
   assert.deepEqual([st.settings.examplesMark, st.settings.examplesColor, st.settings.examplesCount], ["u", "blue", 20]);
+  // Tradução automática: liga a tradução linha a linha junto; desligar a tradução desliga a automática
+  assert.equal(st.settings.translateAuto, false);
+  st.setSettings({ translateAuto: true });
+  assert.deepEqual([st.settings.translateAuto, st.settings.translateEnabled], [true, true]);
+  st.setSettings({ translateEnabled: false });
+  assert.deepEqual([st.settings.translateAuto, st.settings.translateEnabled], [false, false]);
   // Cor da paleta: guardada como #rrggbb (uma cor pronta volta a ser a chave dela)
   st.setSettings({ examplesColor: "#0E7490" });
   assert.equal(st.settings.examplesColor, "#0e7490");
