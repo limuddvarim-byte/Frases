@@ -75,3 +75,29 @@ export function whenLabel(t, now = new Date()) {
 export function weekdayOf(t) {
   return WEEK[new Date(t).getDay()];
 }
+
+/** "Hoje", "Ontem" ou "Sexta-feira, 11 de dezembro" (com o ano, se não for o deste ano). */
+export function dayLabel(start, now = new Date()) {
+  const [from] = today(now);
+  const d = new Date(start);
+  if (start >= from && start < from + 86400000) return "Hoje";
+  const y = new Date(from);
+  y.setDate(y.getDate() - 1);
+  if (start >= y.getTime() && start < from) return "Ontem";
+  return `${WEEK[d.getDay()]}, ${d.getDate()} de ${MONTHS[d.getMonth()]}${d.getFullYear() !== now.getFullYear() ? ` de ${d.getFullYear()}` : ""}`;
+}
+
+/**
+ * As frases da lista (as ativas) separadas por dia, do dia mais novo para o mais antigo:
+ * [{start, label, ids}]. Para "Apagar as frases de um dia".
+ */
+export function dayGroups(phrases, now = new Date()) {
+  const days = new Map();
+  for (const p of activeList(phrases)) {
+    const d = new Date(p.created);
+    const start = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    if (!days.has(start)) days.set(start, { start, label: dayLabel(start, now), ids: [] });
+    days.get(start).ids.push(p.id);
+  }
+  return [...days.values()].sort((a, b) => b.start - a.start);
+}

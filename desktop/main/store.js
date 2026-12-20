@@ -170,6 +170,26 @@ export class Store {
   }
 
   /**
+   * Apaga de uma vez as frases da lista com esses ids (as aprendidas ou já apagadas ficam como estão).
+   * Vai para o celular pela sincronização. Devolve as frases apagadas.
+   */
+  deleteMany(ids) {
+    const want = new Set(ids);
+    const t = this.now();
+    const out = [];
+    for (const p of this.data.phrases) {
+      if (!want.has(p.id) || p.status !== ACTIVE) continue;
+      p.status = DELETED;
+      p.statusAt = t;
+      p.modified = Math.max(t, p.modified + 1);
+      p.dirty = true;
+      out.push(p);
+    }
+    if (out.length) this.changed("phrases");
+    return out;
+  }
+
+  /**
    * Tradução ({tr}), meaning ({mn}) ou explicações do Identificador de expressões ({nt}) de uma frase;
    * null apaga. Vai para o celular pela sincronização.
    */

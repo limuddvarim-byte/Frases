@@ -697,6 +697,51 @@ try {
     await resize(1240, 860);
   });
 
+  await step("apagar as frases de um dia e de todos os dias (configurações)", async () => {
+    const active = async () => (await state()).phrases.filter((p) => p.status === 0);
+    const before = await state();
+    const n = before.phrases.filter((p) => p.status === 0).length;
+    const learnedIds = before.phrases.filter((p) => p.status === 1).map((p) => p.id);
+    assert.ok(n >= 2 && learnedIds.length >= 1);
+    await page.waitForSelector(".drawer", { state: "detached" });
+    await page.click('.icon-btn[aria-label^="Configurações"]');
+    const sec = page.locator('.s-section:has(h3:text-is("Apagar frases"))');
+    await sec.scrollIntoViewIfNeeded();
+    const allRow = sec.locator('.s-row:has(b:text-is("Frases de todos os dias"))');
+    const dayRow = sec.locator('.s-row:has(b:text-is("Frases de um dia"))');
+    assert.equal(await allRow.locator(".t span").innerText(), `${n} frases na lista`);
+    assert.equal(await dayRow.locator(".t span").innerText(), "Escolha o dia · 1 dia com frases na lista");
+    await shot("configuracoes_apagar_frases");
+    // Apagar todas: Cancelar não apaga nada
+    await allRow.locator('.btn:has-text("Apagar todas")').click();
+    await page.waitForSelector(`.dialog h3:text-is("Apagar todas as ${n} frases da lista?")`);
+    assert.match(await text(".dialog p"), /saem da lista e do total\. As frases já marcadas como aprendidas continuam contando\./);
+    await page.click('.dialog .btn:has-text("Cancelar")');
+    await page.waitForSelector(".dialog", { state: "detached" });
+    assert.equal((await active()).length, n);
+    // As frases de um dia: a lista dos dias com quantas frases cada um tem
+    await dayRow.locator('.btn:has-text("Escolher dia")').click();
+    await page.waitForSelector('.dialog h3:text-is("Apagar as frases de um dia")');
+    assert.deepEqual(await page.locator(".dialog .day-opt").allInnerTexts(), [`Hoje\n${n} frases`]);
+    await shot("apagar_frases_de_um_dia");
+    await page.click(".dialog .day-opt");
+    await page.waitForSelector(`.dialog h3:text-is("Apagar as ${n} frases de hoje?")`);
+    await page.click('.dialog .btn:has-text("Apagar")');
+    await page.waitForSelector(`.pill:has-text("${n} frases de hoje apagadas")`);
+    // Saíram da lista; as aprendidas continuam aprendidas
+    const after = await state();
+    assert.equal(after.phrases.filter((p) => p.status === 0).length, 0);
+    assert.deepEqual(after.phrases.filter((p) => p.status === 1).map((p) => p.id), learnedIds);
+    assert.equal(await allRow.locator(".t span").innerText(), "Nenhuma frase na lista");
+    assert.equal(await dayRow.locator(".t span").innerText(), "Nenhuma frase na lista");
+    assert.equal(await allRow.locator(".btn").isDisabled(), true);
+    assert.equal(await dayRow.locator(".btn").isDisabled(), true);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".drawer", { state: "detached" });
+    await page.waitForFunction(() => document.querySelectorAll(".card:not(.exiting)").length === 0, null, { timeout: 8000 });
+    assert.equal(await page.locator(".empty").isVisible(), true);
+  });
+
   assert.deepEqual(errors, [], "erros no console");
   console.log("\nTudo certo na tela do app de computador.");
 } catch (e) {

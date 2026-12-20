@@ -383,6 +383,14 @@ function handlers() {
     return rest;
   });
 
+  // Apagar as frases de um dia ou todas (das configurações)
+  ipcMain.handle("phrases:delete", (_e, ids) => {
+    if (!Array.isArray(ids)) return [];
+    const out = store.deleteMany(ids.slice(0, 100000).map(String));
+    if (out.length) scheduleSync();
+    return out.map(({ dirty, ...rest }) => rest);
+  });
+
   ipcMain.handle("settings:set", (_e, patch) => {
     const before = { ...store.settings };
     store.setSettings(patch);

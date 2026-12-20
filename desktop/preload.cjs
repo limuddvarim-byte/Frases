@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld("rf", {
   state: call("state"),
   addPhrase: call("phrase:add"),
   setStatus: call("phrase:status"),
+  deletePhrases: call("phrases:delete"),
   setSettings: call("settings:set"),
   setDraft: call("draft:set"),
   resetCounters: call("counters:reset"),

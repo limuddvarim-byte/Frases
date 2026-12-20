@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { RichText, typedStyle, diffText, PLAIN } from "../renderer/lib/richtext.mjs";
 import * as wd from "../renderer/lib/worddiff.mjs";
-import { counters, allTime, activeList, whenLabel } from "../renderer/lib/stats.mjs";
+import { counters, allTime, activeList, whenLabel, dayGroups, dayLabel } from "../renderer/lib/stats.mjs";
 import { join, cleanSent } from "../renderer/lib/textjoin.mjs";
 
 const BLUE = -14329898; // 0xFF2557D6 como int do Java
@@ -145,4 +145,27 @@ test("juntar linhas de legenda e texto enviado de outro programa", () => {
   assert.equal(join(["one", " ", "two"], false), "one\ntwo");
   assert.equal(cleanSent("  Hello there\r\nhow   are you  "), "Hello there how are you");
   assert.equal(cleanSent("x".repeat(5000)).length, 4000);
+});
+
+test("apagar frases de um dia: as frases da lista separadas por dia, do mais novo ao mais antigo", () => {
+  const now = new Date(2026, 11, 14, 15, 0);
+  const at = (d, h) => new Date(2026, 11, d, h).getTime();
+  const phrases = [
+    { id: "a", created: at(14, 9), status: 0 },
+    { id: "b", created: at(14, 0), status: 0 },
+    { id: "c", created: at(13, 23), status: 0 },
+    { id: "d", created: at(11, 8), status: 0 },
+    // Aprendidas e apagadas não estão na lista: não entram
+    { id: "e", created: at(11, 9), status: 1 },
+    { id: "f", created: at(10, 9), status: 2 },
+    { id: "g", created: new Date(2025, 0, 3, 10).getTime(), status: 0 },
+  ];
+  const days = dayGroups(phrases, now);
+  assert.deepEqual(days.map((d) => d.label), ["Hoje", "Ontem", "Sexta-feira, 11 de dezembro", "Sexta-feira, 3 de janeiro de 2025"]);
+  assert.deepEqual(days.map((d) => d.ids), [["a", "b"], ["c"], ["d"], ["g"]]);
+  assert.equal(days[0].start, new Date(2026, 11, 14).getTime());
+  assert.deepEqual(dayGroups([], now), []);
+  assert.equal(dayLabel(new Date(2026, 11, 13).getTime(), now), "Ontem");
+  // Virada do mês
+  assert.equal(dayLabel(new Date(2026, 10, 30).getTime(), new Date(2026, 11, 1, 8)), "Ontem");
 });

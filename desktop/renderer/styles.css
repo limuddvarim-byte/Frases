@@ -436,6 +436,17 @@ input, select, textarea { font: inherit; color: inherit; }
 .option b { display: block; font-size: 15px; }
 .option span.sub { color: var(--muted); font-size: 12.5px; }
 
+/* Apagar as frases de um dia: a lista dos dias com frases */
+.day-list { display: flex; flex-direction: column; gap: 8px; max-height: 340px; overflow-y: auto; padding: 2px; }
+.day-opt {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 14px;
+  border: 1px solid var(--line); background: #fff; cursor: pointer; text-align: left; font: inherit; color: var(--ink);
+  transition: border-color 0.18s, background-color 0.18s, transform 0.18s var(--ease);
+}
+.day-opt:hover, .day-opt:focus-visible { border-color: var(--orange); background: #fffaf6; transform: translateY(-1px); }
+.day-opt b { font-size: 14.5px; font-weight: 600; }
+.day-opt span { color: var(--muted); font-size: 13px; flex: none; }
+
 .info-grid { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; margin-top: 4px; }
 .info-grid dt { color: var(--muted); font-size: 13px; }
 .info-grid dd { margin: 0; font-weight: 600; }

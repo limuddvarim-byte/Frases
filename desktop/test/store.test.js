@@ -78,6 +78,27 @@ test("zerar contadores marca para sincronizar e não apaga frases", () => {
   assert.deepEqual(recs, [["dayReset", 1_000_000], ["allReset", 1_000_005]]);
 });
 
+test("apagar várias frases de uma vez: só as da lista; marca para sincronizar", () => {
+  let now = 2_000_000;
+  const s = new Store(tmp(), { now: () => now });
+  const a = s.add("{}", "a");
+  const b = s.add("{}", "b");
+  const c = s.add("{}", "c");
+  s.setStatus(c.id, LEARNED);
+  s.markClean(s.dirtyRecords());
+  now += 10;
+  const out = s.deleteMany([a.id, c.id, "nao-existe"]);
+  assert.deepEqual(out.map((p) => p.id), [a.id], "a aprendida fica como está");
+  assert.equal(s.find(a.id).status, 2);
+  assert.equal(s.find(a.id).statusAt, 2_000_010);
+  assert.equal(s.find(b.id).status, 0);
+  assert.equal(s.find(c.id).status, LEARNED);
+  const recs = s.dirtyRecords().filter((r) => r.kind === "phrase");
+  assert.deepEqual(recs.map((r) => [r.id, r.data.status]), [[a.id, 2]]);
+  // De novo: nada a apagar
+  assert.deepEqual(s.deleteMany([a.id]), []);
+});
+
 test("sincroniza dois computadores pelo servidor, sem repetir nada", async () => {
   const srv = fakeServer();
   let clock = 1000;

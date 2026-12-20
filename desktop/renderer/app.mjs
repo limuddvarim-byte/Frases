@@ -5,7 +5,7 @@ import {
   css, toHex, fromHex, escapeHtml, styleCss,
 } from "./lib/richtext.mjs";
 import * as wd from "./lib/worddiff.mjs";
-import { counters, allTime, activeList, todayLabel, weekdayOf, LEARNED, DELETED } from "./lib/stats.mjs";
+import { counters, allTime, activeList, dayGroups, todayLabel, weekdayOf, LEARNED, DELETED } from "./lib/stats.mjs";
 import { join } from "./lib/textjoin.mjs";
 import { icon } from "./lib/icons.mjs";
 import { reviewPrompt, meaningPrompt, boldParts, highlightParts, AI_TARGETS } from "./lib/prompts.mjs";
@@ -1477,6 +1477,22 @@ async function setStatus(p, status) {
   pill(status === LEARNED ? "+1 aprendida" : "Frase apagada", status === LEARNED ? "check" : "trash");
 }
 
+/** Apaga de uma vez as frases com esses ids (das configurações): elas saem da lista e do total. */
+async function deletePhrases(ids, done) {
+  for (const id of ids) exitReason.set(id, "deleted");
+  const out = await rf.deletePhrases(ids);
+  for (const id of ids) if (!out.some((r) => r.id === id)) exitReason.delete(id);
+  for (const r of out) {
+    const i = S.phrases.findIndex((x) => x.id === r.id);
+    if (i >= 0) S.phrases[i] = r;
+  }
+  refreshAll(true);
+  pill(out.length ? done(out.length) : "Nenhuma frase para apagar", "trash");
+  return out.length;
+}
+
+const phrasesWord = (n) => `${n} ${n === 1 ? "frase" : "frases"}`;
+
 function openDeleteSheet(p) {
   const d = dialog({ label: "Apagar frase" });
   const opt = (cls, iconName, title, sub, status) =>
@@ -1872,6 +1888,74 @@ function openSettings(focusKey = null, openKey = false) {
     "Contadores",
     h("div", { class: "s-card" }, dayRow, allRow),
     h("p", { class: "s-note", text: "Zerar não apaga frases: os contadores só passam a contar de novo a partir de agora. Com a sincronização ligada, o celular também zera." }),
+  );
+
+  // Apagar frases: as de um dia escolhido ou todas
+  const delDayBtn = h("button", { class: "btn secondary small", type: "button", text: "Escolher dia" });
+  const delAllBtn = h("button", { class: "btn secondary small", type: "button", text: "Apagar todas" });
+  const delDayRow = row("trash", "orange", "Frases de um dia", "", delDayBtn);
+  const delAllRow = row("layers", "gray", "Frases de todos os dias", "", delAllBtn);
+  const renderDelete = () => {
+    const days = dayGroups(S.phrases);
+    const n = days.reduce((k, d) => k + d.ids.length, 0);
+    delDayRow.sub.textContent = n ? `Escolha o dia · ${days.length === 1 ? "1 dia" : `${days.length} dias`} com frases na lista` : "Nenhuma frase na lista";
+    delAllRow.sub.textContent = n ? `${phrasesWord(n)} na lista` : "Nenhuma frase na lista";
+    delDayBtn.disabled = delAllBtn.disabled = !n;
+  };
+  const afterDelete = () => {
+    renderDelete();
+    renderCounts();
+  };
+  const confirmDelete = async (ids, title, what) => {
+    const v = await ask({
+      title,
+      text: `${what} ${ids.length === 1 ? "sai" : "saem"} da lista e do total. As frases já marcadas como aprendidas continuam contando.${S.sync.url && S.sync.code ? " Com a sincronização ligada, somem no celular também." : ""}`,
+      buttons: [
+        { label: "Cancelar", value: false, cls: "ghost" },
+        { label: "Apagar", value: true, cls: "danger" },
+      ],
+    });
+    return !!v;
+  };
+  delDayBtn.onclick = () => {
+    const days = dayGroups(S.phrases);
+    if (!days.length) return renderDelete();
+    const d = dialog({ label: "Apagar as frases de um dia" });
+    const pick = async (day) => {
+      d.close();
+      // "de hoje", "de ontem", "de sexta-feira, 11 de dezembro"
+      const of = `de ${day.label.charAt(0).toLowerCase()}${day.label.slice(1)}`;
+      if (!(await confirmDelete(day.ids, `Apagar ${day.ids.length === 1 ? "a frase" : `as ${day.ids.length} frases`} ${of}?`, day.ids.length === 1 ? "A frase" : "Elas"))) return;
+      await deletePhrases(day.ids, (k) => `${phrasesWord(k)} ${of} ${k === 1 ? "apagada" : "apagadas"}`);
+      afterDelete();
+    };
+    d.box.append(
+      h("h3", { text: "Apagar as frases de um dia" }),
+      h("p", { text: "Escolha o dia. Só as frases da lista adicionadas nesse dia são apagadas." }),
+      h(
+        "div",
+        { class: "day-list" },
+        days.map((day) =>
+          h("button", { class: "day-opt", type: "button", onclick: () => pick(day) }, h("b", { text: day.label }), h("span", { text: phrasesWord(day.ids.length) })),
+        ),
+      ),
+      h("div", { class: "actions-row" }, h("button", { class: "btn ghost", type: "button", text: "Cancelar", onclick: () => d.close() })),
+    );
+    d.box.querySelector(".day-opt")?.focus();
+  };
+  delAllBtn.onclick = async () => {
+    const ids = activeList(S.phrases).map((p) => p.id);
+    if (!ids.length) return renderDelete();
+    if (!(await confirmDelete(ids, ids.length === 1 ? "Apagar a frase da lista?" : `Apagar todas as ${ids.length} frases da lista?`, ids.length === 1 ? "A frase" : "Todas"))) return;
+    await deletePhrases(ids, (k) => (k === 1 ? "1 frase apagada" : `${k} frases apagadas`));
+    afterDelete();
+  };
+  renderDelete();
+  section(
+    "delete",
+    "Apagar frases",
+    h("div", { class: "s-card" }, delDayRow, delAllRow),
+    h("p", { class: "s-note", text: "Apaga as frases da lista: elas saem da lista e do total, como “Apagar” numa frase. As já marcadas como aprendidas não são apagadas e continuam contando." }),
   );
 
   // Sincronização (o endereço do servidor do app já vem preenchido)
