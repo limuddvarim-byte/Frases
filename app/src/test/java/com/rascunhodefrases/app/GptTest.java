@@ -862,6 +862,37 @@ public class GptTest {
     }
 
     @Test
+    public void examplePaletteAnyColorAndTranslationText() {
+        // A mesma paleta do computador: 5 linhas de 12 cores
+        assertEquals(5, Examples.PALETTE.length);
+        for (String[] row : Examples.PALETTE) {
+            assertEquals(12, row.length);
+            for (String c : row) assertEquals(c, Examples.hex(c));
+        }
+        String[] custom = Examples.color("#0E7490");
+        assertEquals("custom", custom[0]);
+        assertEquals("Personalizada · #0E7490", custom[1]);
+        assertEquals("#0e7490", custom[2]);
+        assertEquals("Azul", Examples.color("#2557d6")[1]);
+        assertEquals("#0e7490", Examples.colorValue("0e7490"));
+        assertEquals("purple", Examples.colorValue("purple"));
+        assertEquals("blue", Examples.colorValue("#zzzzzz"));
+        assertEquals(0xFF0E7490, Examples.colorInt("#0e7490"));
+        assertEquals(1, Math.round(Examples.contrastOnWhite(0xFFFFFFFF)));
+        assertEquals(21, Math.round(Examples.contrastOnWhite(0xFF000000)));
+        assertTrue(Examples.tooLight(0xFFFBBF24));
+        assertFalse(Examples.tooLight(0xFF2557D6));
+        for (String[] c : Examples.COLORS) assertFalse(c[1], Examples.tooLight(android.graphics.Color.parseColor(c[2])));
+        // O exemplo vai para a tradução linha a linha com a expressão entre ** (a parte para entender)
+        assertEquals("Can you **pick** me **up**?", Examples.forTranslation("Can you [[pick]] me [[up]]?", ""));
+        assertEquals("Please **keep on** talking.", Examples.forTranslation("Please keep on talking.", "keep on"));
+        assertEquals("No mark here.", Examples.forTranslation("No mark here.", ""));
+        CharSequence st = Examples.styledText("He [[backed away]].", "back away", "b", 0xFF15803D);
+        assertEquals("He backed away.", st.toString());
+        assertEquals("He backed away.", Examples.plain("He [[backed away]]."));
+    }
+
+    @Test
     public void exampleTextMarksTheTermAndSettingsStayValid() {
         List<Examples.Seg> s = Examples.segments("Can you [[pick]] me [[up]]?", "");
         assertEquals(5, s.size());
@@ -895,6 +926,13 @@ public class GptTest {
         prefs.setExamplesColor("green");
         assertEquals("b", prefs.examplesMark());
         assertEquals("green", prefs.examplesColor());
+        // Cor da paleta: guardada como #rrggbb (uma cor pronta volta a ser a chave dela)
+        prefs.setExamplesColor("#0E7490");
+        assertEquals("#0e7490", prefs.examplesColor());
+        prefs.setExamplesColor("#15803D");
+        assertEquals("green", prefs.examplesColor());
+        prefs.setExamplesColor("#12345");
+        assertEquals("blue", prefs.examplesColor());
         prefs.setExamplesMark("u");
         prefs.setExamplesColor("blue");
         prefs.setExamplesCount(Examples.DEFAULT);

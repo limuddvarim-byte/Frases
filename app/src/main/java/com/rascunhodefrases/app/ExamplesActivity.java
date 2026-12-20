@@ -24,6 +24,8 @@ import androidx.core.widget.NestedScrollView;
 
 import com.google.android.material.button.MaterialButton;
 
+import java.util.List;
+
 /**
  * Gerador de exemplos de uso: a palavra, expressão ou phrasal verb, a definição em inglês (opcional) e
  * a quantidade. Depois de gerar, a tela mostra só os exemplos: numerados, em itálico, na cor escolhida
@@ -220,22 +222,7 @@ public class ExamplesActivity extends AppCompatActivity {
                 resultsList.addView(h);
             }
             first = false;
-            for (int i = 0; i < s.ex.size(); i++) {
-                String ex = s.ex.get(i);
-                TextView t = new TextView(this);
-                t.setText(Examples.styled(i + 1, ex, term, mark, color, muted));
-                t.setTextSize(16.5f);
-                t.setLineSpacing(0, 1.2f);
-                t.setTypeface(androidx.core.content.res.ResourcesCompat.getFont(this, R.font.inter));
-                t.setTextColor(color);
-                t.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
-                t.setBackgroundResource(R.drawable.bg_example_row);
-                t.setTag("example");
-                String plain = Examples.plain(ex);
-                t.setContentDescription((i + 1) + ". " + plain);
-                t.setOnClickListener(v -> copy(plain));
-                resultsList.addView(t);
-            }
+            for (int i = 0; i < s.ex.size(); i++) resultsList.addView(exampleRow(i + 1, s.ex.get(i), term, mark, color, muted));
         }
         title.setText(term);
         formScroll.setVisibility(View.GONE);
@@ -247,6 +234,138 @@ public class ExamplesActivity extends AppCompatActivity {
             for (int i = 0; i < all.length; i++) all[i] = resultsList.getChildAt(i);
             Ui.staggerIn(all);
         }
+    }
+
+    /**
+     * Um exemplo: o número, o exemplo (tocar copia) e o ícone de tradução. O ícone pede a tradução linha
+     * a linha ao ChatGPT e mostra o português embaixo de cada bloco do exemplo, a frase natural e o
+     * "como entender"; tocar de novo volta ao exemplo sozinho (a tradução fica guardada na tela).
+     */
+    private View exampleRow(int number, String ex, String term, String mark, int color, int muted) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 2), Ui.dp(this, 8));
+        row.setBackgroundResource(R.drawable.bg_example_row);
+        row.setTag("example");
+        String plain = Examples.plain(ex);
+        row.setContentDescription(number + ". " + plain);
+        row.setOnClickListener(v -> copy(plain));
+
+        TextView num = new TextView(this);
+        num.setText(number + " - ");
+        num.setTextColor(muted);
+        num.setTextSize(16.5f);
+        num.setTypeface(androidx.core.content.res.ResourcesCompat.getFont(this, R.font.inter));
+        num.setTag("n");
+        row.addView(num, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        CharSequence styled = Examples.styledText(ex, term, mark, color);
+        TextView t = new TextView(this);
+        t.setText(styled);
+        t.setTextSize(16.5f);
+        t.setLineSpacing(0, 1.2f);
+        t.setTypeface(androidx.core.content.res.ResourcesCompat.getFont(this, R.font.inter));
+        t.setTextColor(color);
+        t.setTag("t");
+        body.addView(t);
+        Gloss.FlowView flow = new Gloss.FlowView(this);
+        flow.setVisibility(View.GONE);
+        flow.setPadding(0, Ui.dp(this, 2), 0, 0);
+        flow.setTag("gloss");
+        body.addView(flow, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        TextView whole = new TextView(this);
+        whole.setBackgroundResource(R.drawable.bg_whole_line);
+        whole.setTypeface(androidx.core.content.res.ResourcesCompat.getFont(this, R.font.inter_medium));
+        whole.setTextColor(Ui.color(this, R.color.translation));
+        whole.setTextSize(13.5f);
+        whole.setLineSpacing(0, 1.1f);
+        whole.setPadding(0, Ui.dp(this, 6), 0, 0);
+        whole.setVisibility(View.GONE);
+        whole.setTag("whole");
+        LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        wp.topMargin = Ui.dp(this, 8);
+        body.addView(whole, wp);
+        TextView notes = new TextView(this);
+        notes.setTextColor(Ui.color(this, R.color.note));
+        notes.setTextSize(13.5f);
+        notes.setLineSpacing(0, 1.12f);
+        notes.setVisibility(View.GONE);
+        notes.setTag("notes");
+        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        np.topMargin = Ui.dp(this, 6);
+        body.addView(notes, np);
+        row.addView(body, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        android.widget.FrameLayout trBox = new android.widget.FrameLayout(this);
+        ImageButton tr = new ImageButton(this);
+        tr.setImageResource(R.drawable.ic_translate);
+        tr.setBackgroundResource(R.drawable.bg_icon_button);
+        tr.setImageTintList(android.content.res.ColorStateList.valueOf(muted));
+        tr.setContentDescription("Tradução linha a linha");
+        tr.setTag("tr");
+        int box = Ui.dp(this, 40);
+        trBox.addView(tr, new android.widget.FrameLayout.LayoutParams(box, box));
+        android.widget.ProgressBar spin = new android.widget.ProgressBar(this);
+        spin.setIndeterminate(true);
+        spin.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.color(this, R.color.blue)));
+        spin.setVisibility(View.GONE);
+        int sp = Ui.dp(this, 20);
+        android.widget.FrameLayout.LayoutParams spl = new android.widget.FrameLayout.LayoutParams(sp, sp, android.view.Gravity.CENTER);
+        trBox.addView(spin, spl);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(box, box);
+        tl.topMargin = -Ui.dp(this, 4);
+        tl.leftMargin = Ui.dp(this, 4);
+        row.addView(trBox, tl);
+
+        Gpt.Translated[] got = {null};
+        boolean[] busy = {false};
+        Runnable[] show = new Runnable[1];
+        boolean[] on = {false};
+        show[0] = () -> {
+            boolean blocks = flow.getChildCount() > 0;
+            t.setVisibility(on[0] && blocks ? View.GONE : View.VISIBLE);
+            flow.setVisibility(on[0] && blocks ? View.VISIBLE : View.GONE);
+            whole.setVisibility(on[0] && whole.length() > 0 ? View.VISIBLE : View.GONE);
+            notes.setVisibility(on[0] && notes.length() > 0 ? View.VISIBLE : View.GONE);
+            tr.setImageTintList(android.content.res.ColorStateList.valueOf(on[0] ? Ui.color(this, R.color.blue) : muted));
+            tr.setBackgroundResource(on[0] ? R.drawable.bg_icon_tint_blue : R.drawable.bg_icon_button);
+            tr.setContentDescription(on[0] ? "Esconder a tradução" : "Tradução linha a linha");
+        };
+        tr.setOnClickListener(v -> {
+            if (busy[0]) return;
+            if (got[0] != null) {
+                on[0] = !on[0];
+                show[0].run();
+                return;
+            }
+            busy[0] = true;
+            tr.setVisibility(View.INVISIBLE);
+            spin.setVisibility(View.VISIBLE);
+            GptJobs.get(this).translateLine(Examples.forTranslation(ex, term), (g, error, keyProblem) -> {
+                busy[0] = false;
+                tr.setVisibility(View.VISIBLE);
+                spin.setVisibility(View.GONE);
+                if (isFinishing() || isDestroyed()) return;
+                if (g == null) {
+                    Ui.pill(this, error != null ? error : "Não deu para traduzir o exemplo agora", keyProblem ? R.drawable.ic_key : R.drawable.ic_translate);
+                    return;
+                }
+                got[0] = g;
+                List<Gloss.Part> parts = Gloss.align(plain, g.c);
+                if (parts != null) {
+                    flow.show(styled, parts);
+                    whole.setText(Gloss.wholeLine(g.c));
+                } else {
+                    whole.setText(Gloss.fullTranslation(g.c));
+                }
+                notes.setText(g.n == null || g.n.isEmpty() ? "" : Gloss.notesText(g.n));
+                on[0] = true;
+                show[0].run();
+            });
+        });
+        return row;
     }
 
     private void copy(String text) {

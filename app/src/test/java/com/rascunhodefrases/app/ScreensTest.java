@@ -1821,13 +1821,32 @@ public class ScreensTest {
                     idle();
                     assertEquals("b", prefs.examplesMark());
                     assertEquals("Negrito", ((TextView) a.findViewById(R.id.exMarkValue)).getText().toString());
-                    // Cor: as sete opções, a padrão é o azul do app
-                    a.findViewById(R.id.rowExColor).performClick();
+                    // Cor: as sete prontas, a paleta e o código de qualquer cor; a padrão é o azul do app
+                    View pal = openPalette(a);
+                    assertEquals(Examples.COLORS.length, viewsWith(pal, "preset").size());
+                    assertEquals(60, ((android.view.ViewGroup) pal.findViewWithTag("exPaletteGrid")).getChildCount());
+                    assertEquals("Azul", ((TextView) pal.findViewWithTag("exPaletteName")).getText().toString());
+                    assertEquals("2557D6", ((TextView) pal.findViewWithTag("exPaletteHex")).getText().toString());
+                    described(pal, "#0E7490").performClick();
+                    assertEquals("Personalizada · #0E7490", ((TextView) pal.findViewWithTag("exPaletteName")).getText().toString());
+                    assertEquals("0E7490", ((TextView) pal.findViewWithTag("exPaletteHex")).getText().toString());
+                    assertEquals(View.GONE, pal.findViewWithTag("exPaletteWarn").getVisibility());
+                    ((androidx.appcompat.app.AlertDialog) ShadowDialog.getLatestDialog()).getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
                     idle();
-                    androidx.appcompat.app.AlertDialog c = (androidx.appcompat.app.AlertDialog) ShadowDialog.getLatestDialog();
-                    assertEquals(Examples.COLORS.length, c.getListView().getAdapter().getCount());
-                    assertEquals("●  Azul", c.getListView().getAdapter().getItem(0).toString());
-                    Shadows.shadowOf(c.getListView()).performItemClick(3);
+                    assertEquals("#0e7490", prefs.examplesColor());
+                    assertEquals("Personalizada · #0E7490", ((TextView) a.findViewById(R.id.exColorValue)).getText().toString());
+                    // Código de uma cor clara: avisa; Cancelar não muda nada
+                    pal = openPalette(a);
+                    ((TextView) pal.findViewWithTag("exPaletteHex")).setText("FBBF24");
+                    assertEquals("Personalizada · #FBBF24", ((TextView) pal.findViewWithTag("exPaletteName")).getText().toString());
+                    assertEquals(View.VISIBLE, pal.findViewWithTag("exPaletteWarn").getVisibility());
+                    ((androidx.appcompat.app.AlertDialog) ShadowDialog.getLatestDialog()).getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick();
+                    idle();
+                    assertEquals("#0e7490", prefs.examplesColor());
+                    // Uma cor pronta: verde
+                    pal = openPalette(a);
+                    described(pal, "Verde").performClick();
+                    ((androidx.appcompat.app.AlertDialog) ShadowDialog.getLatestDialog()).getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
                     idle();
                     assertEquals("green", prefs.examplesColor());
                     assertEquals("Verde", ((TextView) a.findViewById(R.id.exColorValue)).getText().toString());
@@ -1864,18 +1883,18 @@ public class ScreensTest {
                     assertEquals(View.GONE, a.findViewById(R.id.formScroll).getVisibility());
                     assertEquals(View.VISIBLE, a.findViewById(R.id.resultsScroll).getVisibility());
                     assertEquals(5, list.getChildCount());
-                    TextView first = (TextView) list.getChildAt(0);
+                    View first = list.getChildAt(0);
                     assertEquals("example", first.getTag());
-                    assertEquals("1 - The dog barked, so I backed away.", first.getText().toString());
-                    assertTrue(((TextView) list.getChildAt(4)).getText().toString().startsWith("5 - As the flames spread"));
+                    assertEquals("1 - The dog barked, so I backed away.", exampleText(first));
+                    assertTrue(exampleText(list.getChildAt(4)).startsWith("5 - As the flames spread"));
                     assertEquals("back away", ((TextView) a.findViewById(R.id.title)).getText().toString());
                     // Itálico, verde e a expressão em negrito
-                    android.text.Spanned sp = (android.text.Spanned) first.getText();
+                    android.text.Spanned sp = (android.text.Spanned) ((TextView) first.findViewWithTag("t")).getText();
                     boolean bold = false, green = false;
                     for (android.text.style.StyleSpan st : sp.getSpans(0, sp.length(), android.text.style.StyleSpan.class)) {
                         if (st.getStyle() == android.graphics.Typeface.BOLD_ITALIC && sp.subSequence(sp.getSpanStart(st), sp.getSpanEnd(st)).toString().equals("backed away")) bold = true;
                     }
-                    for (android.text.style.ForegroundColorSpan f : sp.getSpans(4, 10, android.text.style.ForegroundColorSpan.class)) {
+                    for (android.text.style.ForegroundColorSpan f : sp.getSpans(0, 6, android.text.style.ForegroundColorSpan.class)) {
                         if (f.getForegroundColor() == 0xFF15803D) green = true;
                     }
                     assertTrue(bold);
@@ -1884,6 +1903,38 @@ public class ScreensTest {
                     list.getChildAt(1).performClick();
                     android.content.ClipboardManager cm = a.getSystemService(android.content.ClipboardManager.class);
                     assertEquals("He backed away from the snake.", cm.getPrimaryClip().getItemAt(0).getText().toString());
+                    // O ícone de tradução: o português embaixo de cada bloco, a frase natural e o "como entender"
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("x", "nada"));
+                    int before = fake.count("/v1/responses");
+                    android.widget.ImageButton tr = first.findViewWithTag("tr");
+                    assertEquals("Tradução linha a linha", tr.getContentDescription().toString());
+                    tr.performClick();
+                    Gloss.FlowView flow = first.findViewWithTag("gloss");
+                    AiAudioTest.waitFor(() -> flow.getVisibility() == View.VISIBLE);
+                    assertEquals("nada", cm.getPrimaryClip().getItemAt(0).getText().toString());
+                    assertEquals("The dog barked, so I **backed away**.", FakeOpenAi.translatedLine(fake.last().body));
+                    assertEquals(View.GONE, first.findViewWithTag("t").getVisibility());
+                    assertEquals(3, flow.getChildCount());
+                    android.view.ViewGroup block = (android.view.ViewGroup) flow.getChildAt(2);
+                    assertEquals("backed away.", ((TextView) block.getChildAt(0)).getText().toString());
+                    assertEquals("me afastei.", ((TextView) block.getChildAt(1)).getText().toString());
+                    assertEquals(Ui.color(a, R.color.orange), ((TextView) block.getChildAt(1)).getCurrentTextColor());
+                    // O inglês continua em itálico, na cor escolhida, com a expressão em negrito
+                    android.text.Spanned en = (android.text.Spanned) ((TextView) block.getChildAt(0)).getText();
+                    assertEquals(0xFF15803D, en.getSpans(0, en.length(), android.text.style.ForegroundColorSpan.class)[0].getForegroundColor());
+                    TextView whole = first.findViewWithTag("whole");
+                    assertEquals(View.VISIBLE, whole.getVisibility());
+                    assertEquals("O cachorro latiu, então eu me afastei.", whole.getText().toString());
+                    String notes = ((TextView) first.findViewWithTag("notes")).getText().toString();
+                    assertTrue(notes, notes.startsWith("COMO ENTENDER\nbacked away: “back” (para trás)"));
+                    assertEquals("Esconder a tradução", tr.getContentDescription().toString());
+                    // Tocar de novo esconde; a terceira vez mostra de novo sem chamar a API
+                    tr.performClick();
+                    assertEquals(View.GONE, flow.getVisibility());
+                    assertEquals(View.VISIBLE, first.findViewWithTag("t").getVisibility());
+                    tr.performClick();
+                    assertEquals(View.VISIBLE, flow.getVisibility());
+                    assertEquals(before + 1, fake.count("/v1/responses"));
                     // Nova busca: sem definição, separados por significado
                     a.findViewById(R.id.btnNew).performClick();
                     assertEquals(View.VISIBLE, a.findViewById(R.id.formScroll).getVisibility());
@@ -1897,13 +1948,13 @@ public class ScreensTest {
                     List<String> senses = new java.util.ArrayList<>();
                     int examples = 0;
                     for (int i = 0; i < list.getChildCount(); i++) {
-                        TextView t = (TextView) list.getChildAt(i);
-                        if ("sense".equals(t.getTag())) senses.add(t.getText().toString());
+                        View t = list.getChildAt(i);
+                        if ("sense".equals(t.getTag())) senses.add(((TextView) t).getText().toString());
                         else examples++;
                     }
                     assertEquals(java.util.Arrays.asList("To choose someone or something from a group.", "To take or remove something with your fingers.", "To harvest fruit or crops by hand."), senses);
                     assertEquals(9, examples);
-                    assertEquals("1 - He picked a flower.", ((TextView) list.getChildAt(5)).getText().toString());
+                    assertEquals("1 - He picked a flower.", exampleText(list.getChildAt(5)));
                     assertEquals(3, prefs.examplesCount());
                     // Definição errada: nenhum exemplo e o porquê
                     a.findViewById(R.id.btnNew).performClick();
@@ -1925,5 +1976,39 @@ public class ScreensTest {
             prefs.setGptKey(null);
             prefs.resetGptUsage(0);
         }
+    }
+
+    /** O número e o texto de um exemplo do gerador ("1 - The dog barked..."). */
+    private static String exampleText(View row) {
+        return ((TextView) row.findViewWithTag("n")).getText().toString() + ((TextView) row.findViewWithTag("t")).getText().toString();
+    }
+
+    /** Abre a escolha da cor dos exemplos (paleta) e devolve o conteúdo da janela. */
+    private static View openPalette(SettingsActivity a) {
+        a.findViewById(R.id.rowExColor).performClick();
+        idle();
+        return ShadowDialog.getLatestDialog().getWindow().getDecorView();
+    }
+
+    private static List<View> viewsWith(View root, Object tag) {
+        List<View> out = new java.util.ArrayList<>();
+        collect(root, tag, out);
+        return out;
+    }
+
+    private static void collect(View v, Object tag, List<View> out) {
+        if (tag.equals(v.getTag())) out.add(v);
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) collect(g.getChildAt(i), tag, out);
+        }
+    }
+
+    /** A vista com essa descrição (o nome de uma cor pronta ou o código de uma cor da paleta). */
+    private static View described(View root, String desc) {
+        java.util.ArrayList<View> out = new java.util.ArrayList<>();
+        root.findViewsWithText(out, desc, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+        assertFalse("nada com a descrição " + desc, out.isEmpty());
+        return out.get(0);
     }
 }

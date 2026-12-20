@@ -376,6 +376,14 @@ public class ScreenshotTest {
                         AiAudioTest.waitFor(() -> list.getChildCount() > 0);
                         idle();
                         save(a.getWindow().getDecorView(), "23e_exemplos_com_definicao");
+                        // O ícone de tradução nos dois primeiros exemplos
+                        for (int i = 0; i < 2; i++) {
+                            View row = list.getChildAt(i);
+                            row.findViewWithTag("tr").performClick();
+                            AiAudioTest.waitFor(() -> row.findViewWithTag("gloss").getVisibility() == View.VISIBLE);
+                        }
+                        idle();
+                        save(a.getWindow().getDecorView(), "23e2_exemplo_traduzido");
                     } catch (Exception e) {
                         throw new RuntimeException(e);
                     }

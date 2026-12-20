@@ -224,6 +224,34 @@ public final class GptJobs {
         });
     }
 
+    public interface LineCallback {
+        void onLine(Gpt.Translated got, String error, boolean keyProblem);
+    }
+
+    /** Tradução linha a linha de um exemplo do gerador (não fica guardada: só aparece embaixo dele). */
+    public void translateLine(String line, LineCallback cb) {
+        String key = Prefs.get(app).gptKey();
+        io.execute(() -> {
+            Gpt.Translated got = null;
+            String error = null;
+            boolean keyProblem = false;
+            try {
+                List<Gpt.Translated> r = Gpt.translateLines(key, java.util.Collections.singletonList(line), usage(null));
+                got = r.isEmpty() ? null : r.get(0);
+                if (got == null) error = "A tradução não veio. Tente de novo.";
+            } catch (OpenAi.AiException e) {
+                error = e.getMessage();
+                keyProblem = e.keyProblem;
+            } catch (RuntimeException e) {
+                error = "Não deu para traduzir o exemplo agora (" + e.getClass().getSimpleName() + ").";
+            }
+            Gpt.Translated g = got;
+            String err = error;
+            boolean kp = keyProblem;
+            main.post(() -> cb.onLine(g, err, kp));
+        });
+    }
+
     /** O meaning do que está em negrito ou sublinhado na frase. */
     public void meaning(Phrase p) {
         meaningFor = p.id;

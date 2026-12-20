@@ -54,6 +54,12 @@ final class FakeOpenAi implements OpenAi.Http {
         return calls.isEmpty() ? null : calls.get(calls.size() - 1);
     }
 
+    /** A primeira linha mandada para a tradução linha a linha ("1. ..."). */
+    static String translatedLine(JSONObject body) {
+        Matcher m = Pattern.compile("(?m)^1\\. (.*)$").matcher(body == null ? "" : body.optString("input", ""));
+        return m.find() ? m.group(1) : null;
+    }
+
     synchronized int count(String path) {
         int n = 0;
         for (Call c : calls) if (c.path.equals(path)) n++;
@@ -142,6 +148,16 @@ final class FakeOpenAi implements OpenAi.Http {
                     notes("Ask not", "jeito antigo e poético de dizer “Don't ask” (não pergunte).",
                             "whence", "palavra antiga para “de onde”; hoje se diz “where ... from”."),
                     chunk("Ask not", "Não pergunte", 0), chunk("whence", "de onde", 0), chunk("the thunder", "o trovão", 0), chunk("comes.", "vem.", 0));
+        }
+        // Exemplos do gerador (o ícone de tradução de cada exemplo)
+        if (low.equals("the dog barked, so i **backed away**.")) {
+            return line("O cachorro latiu, então eu me afastei.",
+                    notes("backed away", "“back” (para trás) + “away” (para longe); juntas querem dizer se afastar, dar uns passos para trás."),
+                    chunk("The dog barked,", "O cachorro latiu,", 0), chunk("so I", "então eu", 0), chunk("backed away.", "me afastei.", 1));
+        }
+        if (low.equals("he **backed away** from the snake.")) {
+            return line("Ele se afastou da cobra.", notes("backed away", "“back” + “away”: se afastar de algo, andando para trás."),
+                    chunk("He", "Ele", 0), chunk("backed away", "se afastou", 1), chunk("from the snake.", "da cobra.", 0));
         }
         if (low.equals("does she know you?")) {
             return line("Ela conhece você?", notes("Does", "só mostra que a frase é uma pergunta; não tem tradução."),

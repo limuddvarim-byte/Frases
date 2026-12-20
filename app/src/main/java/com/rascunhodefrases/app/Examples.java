@@ -18,7 +18,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Gerador de exemplos de uso: as cores que a pessoa pode escolher, a quantidade de exemplos e o texto
+ * Gerador de exemplos de uso: as cores que a pessoa pode escolher (prontas ou na paleta), a quantidade de exemplos e o texto
  * de cada exemplo com a palavra/expressão marcada (o ChatGPT devolve a expressão entre [[ e ]]).
  * As mesmas regras do app de computador (desktop/renderer/lib/examples.mjs).
  */
@@ -37,13 +37,61 @@ public final class Examples {
             {"red", "Vermelho", "#B91C1C"},
     };
 
+    /**
+     * A paleta de cores: 12 tons (colunas), do mais claro ao mais escuro (linhas). Qualquer outra cor
+     * também vale (guardada como "#rrggbb"). A mesma do app de computador.
+     */
+    public static final String[][] PALETTE = {
+            {"#ef4444", "#f97316", "#f59e0b", "#22c55e", "#14b8a6", "#06b6d4", "#0ea5e9", "#3b82f6", "#6366f1", "#8b5cf6", "#ec4899", "#6b7280"},
+            {"#dc2626", "#ea580c", "#d97706", "#16a34a", "#0d9488", "#0891b2", "#0284c7", "#2563eb", "#4f46e5", "#7c3aed", "#db2777", "#4b5563"},
+            {"#b91c1c", "#c2410c", "#b45309", "#15803d", "#0f766e", "#0e7490", "#0369a1", "#1d4ed8", "#4338ca", "#6d28d9", "#be185d", "#374151"},
+            {"#991b1b", "#9a3412", "#92400e", "#166534", "#115e59", "#155e75", "#075985", "#1e40af", "#3730a3", "#5b21b6", "#9d174d", "#1f2937"},
+            {"#7f1d1d", "#7c2d12", "#78350f", "#14532d", "#134e4a", "#164e63", "#0c4a6e", "#1e3a8a", "#312e81", "#4c1d95", "#831843", "#111827"},
+    };
+
+    private static final Pattern HEX = Pattern.compile("^#?([0-9a-fA-F]{6})$");
+
+    /** "#rrggbb" em minúsculas, ou "" se não for uma cor. */
+    public static String hex(String v) {
+        if (v == null) return "";
+        Matcher m = HEX.matcher(v.trim());
+        return m.matches() ? "#" + m.group(1).toLowerCase(Locale.ROOT) : "";
+    }
+
+    /** {chave, nome, cor} de uma cor pronta ou de uma cor da paleta ("custom"). */
     public static String[] color(String key) {
+        String h = hex(key);
+        if (!h.isEmpty()) {
+            for (String[] c : COLORS) if (c[2].equalsIgnoreCase(h)) return c;
+            return new String[]{"custom", "Personalizada · " + h.toUpperCase(Locale.ROOT), h};
+        }
         for (String[] c : COLORS) if (c[0].equals(key)) return c;
         return COLORS[0];
     }
 
+    /** O que fica guardado: a chave de uma cor pronta ou "#rrggbb". */
+    public static String colorValue(String key) {
+        String[] c = color(key);
+        return "custom".equals(c[0]) ? c[2] : c[0];
+    }
+
     public static int colorInt(String key) {
         return android.graphics.Color.parseColor(color(key)[2]);
+    }
+
+    /** Contraste da cor com o fundo branco (1 a 21). Abaixo de 3, o texto fica difícil de ler. */
+    public static double contrastOnWhite(int color) {
+        double l = 0.2126 * lin((color >> 16) & 0xff) + 0.7152 * lin((color >> 8) & 0xff) + 0.0722 * lin(color & 0xff);
+        return 1.05 / (l + 0.05);
+    }
+
+    private static double lin(int v) {
+        double c = v / 255.0;
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    }
+
+    public static boolean tooLight(int color) {
+        return contrastOnWhite(color) < 3;
     }
 
     /** Destaque da expressão: "u" (sublinhado) ou "b" (negrito). */
@@ -133,6 +181,29 @@ public final class Examples {
         b.setSpan(new StyleSpan(Typeface.ITALIC), start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         b.setSpan(new ForegroundColorSpan(color), start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return b;
+    }
+
+    /** O exemplo sem número, em itálico, na cor escolhida e com a expressão destacada (em cima da tradução). */
+    public static CharSequence styledText(String text, String term, String mark, int color) {
+        SpannableStringBuilder b = new SpannableStringBuilder();
+        for (Seg s : segments(text, term)) {
+            int a = b.length();
+            b.append(s.t);
+            if (s.m) {
+                Object span = "b".equals(mark(mark)) ? new StyleSpan(Typeface.BOLD_ITALIC) : new UnderlineSpan();
+                b.setSpan(span, a, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+        }
+        b.setSpan(new StyleSpan(Typeface.ITALIC), 0, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setSpan(new ForegroundColorSpan(color), 0, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return b;
+    }
+
+    /** O exemplo do jeito que vai para a tradução linha a linha: a expressão entre ** (a parte para entender). */
+    public static String forTranslation(String text, String term) {
+        StringBuilder b = new StringBuilder();
+        for (Seg s : segments(text, term)) b.append(s.m ? "**" + s.t + "**" : s.t);
+        return b.toString();
     }
 
     /** Por que os exemplos não foram gerados, em português (a nota do ChatGPT, em inglês, vem embaixo). */

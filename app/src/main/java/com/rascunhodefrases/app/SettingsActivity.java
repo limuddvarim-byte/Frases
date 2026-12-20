@@ -16,6 +16,7 @@ import android.view.ViewGroup;
 import android.view.animation.LinearInterpolator;
 import android.widget.ImageButton;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.activity.result.ActivityResultLauncher;
@@ -751,7 +752,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         switchExamples.setChecked(on);
         String mark = prefs.examplesMark();
         String[] c = Examples.color(prefs.examplesColor());
-        int color = Examples.colorInt(c[0]);
+        int color = Examples.colorInt(prefs.examplesColor());
         exMarkValue.setText("b".equals(mark) ? "Negrito" : "Sublinhado");
         exColorValue.setText(c[1]);
         exColorDot.setBackgroundTintList(android.content.res.ColorStateList.valueOf(color));
@@ -777,26 +778,197 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
                 .show();
     }
 
-    /** Cor dos exemplos: cada nome já aparece na sua cor. */
+    /**
+     * Cor dos exemplos: as cores prontas, a paleta (60 cores) e o código de qualquer cor. A prévia muda
+     * junto; uma cor clara demais avisa que pode ficar difícil de ler.
+     */
     private void chooseExColor() {
-        CharSequence[] names = new CharSequence[Examples.COLORS.length];
-        int sel = 0;
-        for (int i = 0; i < names.length; i++) {
-            String[] c = Examples.COLORS[i];
-            android.text.SpannableString s = new android.text.SpannableString("●  " + c[1]);
-            s.setSpan(new android.text.style.ForegroundColorSpan(android.graphics.Color.parseColor(c[2])), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            names[i] = s;
-            if (c[0].equals(prefs.examplesColor())) sel = i;
+        String[] chosen = {prefs.examplesColor()};
+        String mark = prefs.examplesMark();
+        int muted = Ui.color(this, R.color.muted);
+        int pad = Ui.dp(this, 22);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(pad, Ui.dp(this, 2), pad, Ui.dp(this, 4));
+
+        TextView preview = new TextView(this);
+        preview.setTextSize(16);
+        preview.setTypeface(androidx.core.content.res.ResourcesCompat.getFont(this, R.font.inter));
+        preview.setTag("exPalettePreview");
+        box.addView(preview);
+        TextView name = new TextView(this);
+        name.setTextSize(13);
+        name.setTextColor(muted);
+        name.setPadding(0, Ui.dp(this, 2), 0, 0);
+        name.setTag("exPaletteName");
+        box.addView(name);
+
+        box.addView(paletteLabel("Cores prontas"));
+        LinearLayout presets = new LinearLayout(this);
+        presets.setOrientation(LinearLayout.HORIZONTAL);
+        box.addView(presets);
+        List<View> presetViews = new ArrayList<>();
+        for (String[] c : Examples.COLORS) {
+            View dot = new View(this);
+            dot.setContentDescription(c[1]);
+            dot.setTag("preset");
+            int size = Ui.dp(this, 30);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
+            lp.setMarginEnd(Ui.dp(this, 7));
+            presets.addView(dot, lp);
+            presetViews.add(dot);
         }
+
+        box.addView(paletteLabel("Paleta"));
+        android.widget.GridLayout grid = new android.widget.GridLayout(this);
+        grid.setColumnCount(12);
+        grid.setTag("exPaletteGrid");
+        box.addView(grid, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        List<View> tiles = new ArrayList<>();
+        for (String[] row : Examples.PALETTE) {
+            for (String hex : row) {
+                View tile = new View(this);
+                tile.setContentDescription(hex.toUpperCase(java.util.Locale.ROOT));
+                tile.setTag("tile");
+                android.widget.GridLayout.LayoutParams gp = new android.widget.GridLayout.LayoutParams(
+                        android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED),
+                        android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f));
+                gp.width = 0;
+                gp.height = Ui.dp(this, 26);
+                int m = Ui.dp(this, 1.5f);
+                gp.setMargins(m, m, m, m);
+                grid.addView(tile, gp);
+                tiles.add(tile);
+            }
+        }
+
+        box.addView(paletteLabel("Código da cor"));
+        LinearLayout hexRow = new LinearLayout(this);
+        hexRow.setOrientation(LinearLayout.HORIZONTAL);
+        hexRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        View hexDot = new View(this);
+        int hd = Ui.dp(this, 22);
+        LinearLayout.LayoutParams hdl = new LinearLayout.LayoutParams(hd, hd);
+        hdl.setMarginEnd(Ui.dp(this, 10));
+        hexRow.addView(hexDot, hdl);
+        TextView hash = new TextView(this);
+        hash.setText("#");
+        hash.setTextSize(16);
+        hash.setTextColor(muted);
+        hexRow.addView(hash);
+        android.widget.EditText hexInput = new android.widget.EditText(this);
+        hexInput.setSingleLine(true);
+        hexInput.setTextSize(16);
+        hexInput.setHint("0E7490");
+        hexInput.setContentDescription("Código da cor");
+        hexInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        hexInput.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(6), new android.text.InputFilter.AllCaps()});
+        hexInput.setTag("exPaletteHex");
+        hexRow.addView(hexInput, new LinearLayout.LayoutParams(Ui.dp(this, 120), LinearLayout.LayoutParams.WRAP_CONTENT));
+        box.addView(hexRow);
+        TextView warn = new TextView(this);
+        warn.setText("Cor clara: pode ficar difícil de ler no fundo branco.");
+        warn.setTextColor(0xFFB45309);
+        warn.setTextSize(12.5f);
+        warn.setTag("exPaletteWarn");
+        box.addView(warn);
+
+        boolean[] typing = {false};
+        Runnable[] render = new Runnable[1];
+        render[0] = () -> {
+            String[] c = Examples.color(chosen[0]);
+            int color = Examples.colorInt(chosen[0]);
+            preview.setText(Examples.styled(1, "I always [[pick]] the window seat.", "pick", mark, color, muted));
+            name.setText(c[1]);
+            for (int i = 0; i < presetViews.size(); i++) {
+                String[] p = Examples.COLORS[i];
+                presetViews.get(i).setBackground(swatch(android.graphics.Color.parseColor(p[2]), true, p[0].equals(c[0])));
+            }
+            int k = 0;
+            for (String[] row : Examples.PALETTE) {
+                for (String hex : row) tiles.get(k++).setBackground(swatch(android.graphics.Color.parseColor(hex), false, hex.equalsIgnoreCase(c[2])));
+            }
+            hexDot.setBackground(swatch(color, true, false));
+            if (!typing[0]) hexInput.setText(c[2].substring(1).toUpperCase(java.util.Locale.ROOT));
+            warn.setVisibility(Examples.tooLight(color) ? View.VISIBLE : View.GONE);
+        };
+        for (int i = 0; i < presetViews.size(); i++) {
+            String key = Examples.COLORS[i][0];
+            presetViews.get(i).setOnClickListener(v -> {
+                chosen[0] = key;
+                render[0].run();
+            });
+        }
+        int t = 0;
+        for (String[] row : Examples.PALETTE) {
+            for (String hex : row) {
+                tiles.get(t++).setOnClickListener(v -> {
+                    chosen[0] = Examples.colorValue(hex);
+                    render[0].run();
+                });
+            }
+        }
+        hexInput.addTextChangedListener(new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int st, int c, int a) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int st, int b, int c) {
+            }
+
+            @Override
+            public void afterTextChanged(android.text.Editable s) {
+                if (typing[0]) return;
+                String hex = Examples.hex(s.toString());
+                if (hex.isEmpty() || Examples.colorValue(hex).equals(chosen[0])) return;
+                chosen[0] = Examples.colorValue(hex);
+                typing[0] = true;
+                render[0].run();
+                typing[0] = false;
+            }
+        });
+        render[0].run();
+
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(box);
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Cor dos exemplos")
-                .setSingleChoiceItems(names, sel, (d, which) -> {
-                    prefs.setExamplesColor(Examples.COLORS[which][0]);
-                    d.dismiss();
+                .setView(scroll)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Usar esta cor", (d, w) -> {
+                    prefs.setExamplesColor(chosen[0]);
                     bind();
                 })
-                .setNegativeButton("Cancelar", null)
                 .show();
+    }
+
+    private TextView paletteLabel(String text) {
+        TextView l = new TextView(this);
+        l.setText(text);
+        l.setTextSize(12.5f);
+        l.setTextColor(Ui.color(this, R.color.muted));
+        l.setTypeface(androidx.core.content.res.ResourcesCompat.getFont(this, R.font.inter_semibold));
+        l.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 6));
+        return l;
+    }
+
+    /** Uma cor da paleta: a escolhida ganha um anel da mesma cor, com um espaço branco (como no computador). */
+    private android.graphics.drawable.Drawable swatch(int color, boolean oval, boolean sel) {
+        android.graphics.drawable.GradientDrawable fill = new android.graphics.drawable.GradientDrawable();
+        fill.setShape(oval ? android.graphics.drawable.GradientDrawable.OVAL : android.graphics.drawable.GradientDrawable.RECTANGLE);
+        if (!oval) fill.setCornerRadius(Ui.dp(this, sel ? 3 : 6));
+        fill.setColor(color);
+        if (!sel) return fill;
+        android.graphics.drawable.GradientDrawable ring = new android.graphics.drawable.GradientDrawable();
+        ring.setShape(oval ? android.graphics.drawable.GradientDrawable.OVAL : android.graphics.drawable.GradientDrawable.RECTANGLE);
+        if (!oval) ring.setCornerRadius(Ui.dp(this, 7));
+        ring.setColor(android.graphics.Color.TRANSPARENT);
+        ring.setStroke(Ui.dp(this, 2), color);
+        android.graphics.drawable.LayerDrawable l = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{ring, fill});
+        int in = Ui.dp(this, 4);
+        l.setLayerInset(1, in, in, in, in);
+        return l;
     }
 
     /** Idioma do "Entender significado": em português, a tradução e a explicação; em inglês, só a explicação. */

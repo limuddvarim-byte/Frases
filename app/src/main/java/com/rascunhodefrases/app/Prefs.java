@@ -330,11 +330,11 @@ public final class Prefs {
 
     /** Chave da cor dos exemplos (Examples.COLORS); a padrão é o azul do app. */
     public String examplesColor() {
-        return Examples.color(s.getString("examples_color", "blue"))[0];
+        return Examples.colorValue(s.getString("examples_color", "blue"));
     }
 
     public void setExamplesColor(String v) {
-        s.edit().putString("examples_color", Examples.color(v)[0]).apply();
+        s.edit().putString("examples_color", Examples.colorValue(v)).apply();
     }
 
     public int examplesCount() {
