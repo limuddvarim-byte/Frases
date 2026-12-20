@@ -121,6 +121,16 @@ final class FakeOpenAi implements OpenAi.Http {
         return new JSONObject().put("t", t).put("c", a).put("n", n);
     }
 
+    /** A outra tradução de "take off" (o pedido de outra tradução possível). */
+    private static JSONObject other(JSONObject g) throws JSONException {
+        JSONArray c = g.getJSONArray("c");
+        for (int i = 0; i < c.length(); i++) {
+            JSONObject b = c.getJSONObject(i);
+            b.put("p", b.getString("p").replace("ir embora", "dar o fora"));
+        }
+        return g.put("t", g.getString("t").replace("ir embora", "dar o fora"));
+    }
+
     private static JSONObject gloss(String line) throws JSONException {
         String low = line.toLowerCase(Locale.ROOT);
         if (low.equals("i don't know what you're talking about.")) {
@@ -257,6 +267,8 @@ final class FakeOpenAi implements OpenAi.Http {
             while (m.find()) {
                 lines++;
                 JSONObject g = gloss(m.group(2));
+                // "Line N again": outra tradução possível (Refazer numa frase já traduzida)
+                if (input.contains("Line " + m.group(1) + " again")) g = other(g);
                 l.put(new JSONObject().put("i", Integer.parseInt(m.group(1))).put("t", g.getString("t")).put("c", g.getJSONArray("c")).put("n", g.getJSONArray("n")));
             }
             out = new JSONObject().put("l", l);

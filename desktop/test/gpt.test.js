@@ -546,3 +546,27 @@ test("Gerador de exemplos: configurações (destaque, cor e quantidade) ficam de
   st.setSettings({ examplesCount: -3 });
   assert.equal(st.settings.examplesCount, 5);
 });
+
+// O pedido de outra tradução tem as mesmas palavras no celular (GptTest.alternativeTranslationAsksForAnotherMeaning)
+const ALT_INPUT_HASH = "9a9cff38bf401eeb";
+test("Refazer numa frase traduzida: manda a tradução anterior e pede outra tradução possível", () => {
+  const tr = [
+    { e: "She saw", p: "Ela viu", x: false },
+    { e: "her  duck.", p: "o pato\ndela.", x: false },
+    { t: "Ela viu o pato dela." },
+  ];
+  const prev = ai.previousOf(tr);
+  assert.deepEqual(prev, { t: "Ela viu o pato dela.", c: [{ e: "She saw", p: "Ela viu" }, { e: "her duck.", p: "o pato dela." }] });
+  // Sem a frase natural guardada, vale o português dos blocos
+  assert.deepEqual(ai.previousOf(tr.slice(0, 2)).t, "Ela viu o pato dela.");
+  assert.equal(ai.previousOf(null), null);
+  assert.equal(ai.previousOf([]), null);
+  const input = ai.translateInput(["Hi", "She saw her duck."], [null, prev]);
+  assert.ok(input.startsWith("1. Hi\n2. She saw her duck.\nLine 2 again: the learner asked for another translation"));
+  assert.ok(input.includes('Previous: t: "Ela viu o pato dela." c: "She saw" = "Ela viu"; "her duck." = "o pato dela.". Give a different possible translation of line 2.'));
+  assert.ok(input.endsWith("Do not repeat the previous translation. Follow all the rules."));
+  assert.equal(input.split("\n").length, 3);
+  // Sem tradução anterior, o pedido é o de sempre
+  assert.equal(ai.translateInput(["Hi"], [null]), "1. Hi");
+  assert.equal(crypto.createHash("sha256").update(input).digest("hex").slice(0, 16), ALT_INPUT_HASH);
+});

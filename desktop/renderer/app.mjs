@@ -1427,10 +1427,10 @@ function gptError(r, what) {
   if (r.keyProblem) openSettings("ai");
 }
 
-async function runTranslate(ids, force = false) {
+async function runTranslate(ids, force = false, alt = false) {
   trProgress = { done: 0, total: 0 };
   renderTranslate();
-  const r = await rf.gptTranslate(ids, force);
+  const r = await rf.gptTranslate(ids, force, alt);
   if (r?.busy) return null;
   trProgress = null;
   renderTranslate();
@@ -1470,13 +1470,15 @@ async function onTranslateAll() {
 
 async function translateOne(p, card) {
   if (trProgress) return pill("Espere terminar a tradução linha a linha que está andando", "translate");
+  // Já traduzida: "Refazer" pede outra tradução possível (o sentido anterior não bateu com o contexto)
+  const again = !!p.tr;
   card?.classList.add("loading-audio");
-  const r = await runTranslate([p.id], true);
+  const r = await runTranslate([p.id], true, again);
   card?.classList.remove("loading-audio");
   if (!r) return;
   if (r.error) gptError(r, "traduzir");
   else if (!r.made) pill("O ChatGPT não mandou a tradução linha a linha. Tente de novo.", "translate");
-  else pill("Frase traduzida", "translate");
+  else pill(again ? "Outra tradução linha a linha: o ChatGPT tentou outro sentido" : "Frase traduzida", "translate");
 }
 
 async function askMeaning(p, card) {

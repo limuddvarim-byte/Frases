@@ -268,9 +268,38 @@ export function lineFor(content) {
   return withHighlightMarks(RichText.decode(content));
 }
 
-/** As linhas numeradas de um pedido de tradução. */
-export function translateInput(lines) {
-  return lines.map((l, k) => `${k + 1}. ${oneLine(l)}`).join("\n");
+/**
+ * As linhas numeradas de um pedido de tradução. Com prev[k] (a tradução anterior da linha), pede outra
+ * tradução possível: a pessoa tocou em "Refazer" porque o sentido não bateu com o contexto.
+ */
+export function translateInput(lines, prev = []) {
+  return lines
+    .map((l, k) => {
+      const s = `${k + 1}. ${oneLine(l)}`;
+      return prev[k] ? `${s}\n${altNote(k + 1, prev[k])}` : s;
+    })
+    .join("\n");
+}
+
+/** O pedido de outra tradução de uma linha, com a anterior (as mesmas palavras do app Android). */
+export function altNote(n, p) {
+  const c = p.c.map((b) => `"${b.e}" = "${b.p}"`).join("; ");
+  return (
+    `Line ${n} again: the learner asked for another translation because the previous one did not fit the context or did not make sense to them. ` +
+    `Previous: t: "${p.t}"${c ? ` c: ${c}` : ""}. ` +
+    `Give a different possible translation of line ${n}. First look for another meaning: a word with another sense (like a noun that can also be a verb), an expression read in another way, or another way the line is built. ` +
+    "Only when no other meaning is possible, give the same meaning in simpler, clearer Portuguese. " +
+    '"t", "c" and "n" must all follow the new reading. Do not repeat the previous translation. Follow all the rules.'
+  );
+}
+
+/** A tradução guardada de uma frase, do jeito que vai no pedido de outra tradução ({t, c}); null sem tradução. */
+export function previousOf(tr) {
+  const all = Array.isArray(tr) ? tr : [];
+  const c = all.filter((b) => b && b.t === undefined && b.e).map((b) => ({ e: oneLine(b.e), p: oneLine(b.p) }));
+  const w = all.find((b) => b && b.t !== undefined);
+  const t = oneLine(w?.t || c.map((b) => b.p).join(" "));
+  return t || c.length ? { t, c } : null;
 }
 
 /** O pedido do meaning: a frase com as marcas e a lista do que explicar. Null se não houver destaque. */
@@ -421,8 +450,8 @@ export async function understand(key, text, start, end, lang, opts = {}) {
 }
 
 /** Traduz algumas linhas num pedido só. Devolve {c: blocos, n: como entender} de cada uma (null onde faltou). */
-export async function translateLines(key, lines, opts = {}) {
-  const { data } = await openai.ask(key, TRANSLATE, translateInput(lines), translateLimit(lines), opts);
+export async function translateLines(key, lines, opts = {}, prev = []) {
+  const { data } = await openai.ask(key, TRANSLATE, translateInput(lines, prev), translateLimit(lines), opts);
   return parseTranslation(data, lines);
 }
 

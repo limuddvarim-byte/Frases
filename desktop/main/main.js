@@ -465,10 +465,11 @@ function handlers() {
   });
 
   // Traduz as frases que ainda não têm tradução, várias por pedido, avisando o progresso
-  ipcMain.handle("gpt:translate", async (_e, rawIds, force) => {
+  // alt: "Refazer" numa frase já traduzida pede outra tradução possível (vai junto a anterior)
+  ipcMain.handle("gpt:translate", async (_e, rawIds, force, alt) => {
     // Espera a tradução automática de uma frase nova que esteja andando
     while (gptBatch?.auto) await gptBatch.done;
-    return translateIds(rawIds, force);
+    return translateIds(rawIds, force, false, !!alt);
   });
   // Tradução linha a linha automática: as frases novas, uma depois da outra (sem atrapalhar o botão)
   autoTranslate = async () => {
@@ -480,7 +481,7 @@ function handlers() {
     send("gpt-auto", { ids, busy: false, ...r });
     autoTranslate();
   };
-  async function translateIds(rawIds, force, auto = false) {
+  async function translateIds(rawIds, force, auto = false, alt = false) {
     if (gptBatch) return { busy: true };
     const key = secure.gptKey();
     if (!key) return { error: "Coloque a chave da API da OpenAI nas configurações para traduzir.", keyProblem: true };
@@ -514,7 +515,7 @@ function handlers() {
             cost = openai.costOf(u);
             count(u);
           };
-          got = await ai.translateLines(key, lines, opts);
+          got = await ai.translateLines(key, lines, opts, alt ? group.map((p) => ai.previousOf(p.tr)) : []);
         } catch (e) {
           // A resposta não coube: menos frases por pedido
           if (e?.retry && size > 1) {

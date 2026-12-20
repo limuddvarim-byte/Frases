@@ -263,12 +263,69 @@ public final class Gpt {
 
     /** As linhas numeradas de um pedido de tradução. */
     static String translateInput(List<String> lines) {
+        return translateInput(lines, null);
+    }
+
+    /**
+     * As linhas numeradas de um pedido de tradução. Com prev.get(k) (a tradução anterior da linha), pede outra
+     * tradução possível: a pessoa tocou em "Refazer" porque o sentido não bateu com o contexto.
+     */
+    static String translateInput(List<String> lines, List<Previous> prev) {
         StringBuilder sb = new StringBuilder();
         for (int k = 0; k < lines.size(); k++) {
             if (k > 0) sb.append('\n');
             sb.append(k + 1).append(". ").append(AiPrompts.oneLine(lines.get(k)));
+            Previous p = prev != null && k < prev.size() ? prev.get(k) : null;
+            if (p != null) sb.append('\n').append(altNote(k + 1, p));
         }
         return sb.toString();
+    }
+
+    /** A tradução anterior de uma linha, do jeito que vai no pedido de outra tradução: a frase e os blocos. */
+    public static final class Previous {
+        final String t;
+        final List<String[]> c;
+
+        Previous(String t, List<String[]> c) {
+            this.t = t;
+            this.c = c;
+        }
+    }
+
+    /** O pedido de outra tradução de uma linha, com a anterior (as mesmas palavras do app de computador). */
+    static String altNote(int n, Previous p) {
+        StringBuilder c = new StringBuilder();
+        for (String[] b : p.c) {
+            if (c.length() > 0) c.append("; ");
+            c.append('"').append(b[0]).append("\" = \"").append(b[1]).append('"');
+        }
+        return "Line " + n + " again: the learner asked for another translation because the previous one did not fit the context or did not make sense to them. "
+                + "Previous: t: \"" + p.t + "\"" + (c.length() > 0 ? " c: " + c : "") + ". "
+                + "Give a different possible translation of line " + n + ". First look for another meaning: a word with another sense (like a noun that can also be a verb), an expression read in another way, or another way the line is built. "
+                + "Only when no other meaning is possible, give the same meaning in simpler, clearer Portuguese. "
+                + "\"t\", \"c\" and \"n\" must all follow the new reading. Do not repeat the previous translation. Follow all the rules.";
+    }
+
+    /** A tradução guardada de uma frase (as partes), para o pedido de outra tradução. Null sem tradução. */
+    static Previous previousOf(List<Chunk> tr) {
+        if (tr == null) return null;
+        List<String[]> c = new ArrayList<>();
+        String whole = null;
+        StringBuilder joined = new StringBuilder();
+        for (Chunk b : tr) {
+            if (b == null) continue;
+            if (b.whole) {
+                if (whole == null) whole = b.p;
+                continue;
+            }
+            if (b.e == null || b.e.isEmpty()) continue;
+            String p = AiPrompts.oneLine(b.p == null ? "" : b.p);
+            c.add(new String[] {AiPrompts.oneLine(b.e), p});
+            if (joined.length() > 0) joined.append(' ');
+            joined.append(p);
+        }
+        String t = AiPrompts.oneLine(whole != null && !whole.isEmpty() ? whole : joined.toString());
+        return t.isEmpty() && c.isEmpty() ? null : new Previous(t, c);
     }
 
     /** O pedido do meaning: a frase com as marcas e a lista do que explicar. Null se não houver destaque. */
@@ -561,7 +618,12 @@ public final class Gpt {
 
     /** Traduz algumas linhas num pedido só. Devolve os blocos e o "como entender" de cada uma (null onde faltou). */
     public static List<Translated> translateLines(String key, List<String> lines, OpenAi.UsageListener usage) throws OpenAi.AiException {
-        JSONObject o = OpenAi.ask(OpenAi.http, key, TRANSLATE, translateInput(lines), translateLimit(lines), usage);
+        return translateLines(key, lines, null, usage);
+    }
+
+    /** Como o de cima; com prev (a tradução anterior de cada linha, null onde não há), pede outra tradução possível. */
+    public static List<Translated> translateLines(String key, List<String> lines, List<Previous> prev, OpenAi.UsageListener usage) throws OpenAi.AiException {
+        JSONObject o = OpenAi.ask(OpenAi.http, key, TRANSLATE, translateInput(lines, prev), translateLimit(lines), usage);
         return parseTranslation(o, lines);
     }
 

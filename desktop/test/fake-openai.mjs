@@ -50,6 +50,9 @@ const GLOSS = {
   },
 };
 
+// A outra tradução de "take off" (o pedido de outra tradução possível)
+const other = (s) => s.replace("ir embora", "dar o fora");
+
 function gloss(line) {
   const known = GLOSS[line.toLowerCase()];
   if (known) return known;
@@ -117,6 +120,8 @@ function respond(body) {
   } else if (name === "gloss") {
     const l = input.split("\n").map((line) => /^(\d+)\. (.*)$/.exec(line)).filter(Boolean).map((m) => {
       const { t, c, n } = gloss(m[2]);
+      // "Line N again": outra tradução possível (Refazer numa frase já traduzida)
+      if (input.includes(`Line ${m[1]} again`)) return { i: Number(m[1]), t: other(t), c: c.map((b) => ({ ...b, p: other(b.p) })), n };
       return { i: Number(m[1]), t, c, n };
     });
     out = { l };

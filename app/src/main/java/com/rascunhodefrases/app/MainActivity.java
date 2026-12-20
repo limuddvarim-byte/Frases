@@ -464,9 +464,14 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
             Ui.pill(this, "Espere terminar a tradução linha a linha que está andando", R.drawable.ic_translate);
             return;
         }
-        List<Phrase> one = new ArrayList<>();
-        one.add(p);
-        gpt.translate(one, true);
+        if (p.tr != null) {
+            // Refazer: pede outra tradução possível, mandando a que não fez sentido
+            gpt.translateAgain(p);
+        } else {
+            List<Phrase> one = new ArrayList<>();
+            one.add(p);
+            gpt.translate(one, true);
+        }
         bindTranslate();
     }
 
@@ -578,6 +583,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         else if (cancelled) Ui.pill(this, "Parado: " + n, R.drawable.ic_translate);
         else if (made == 0) Ui.pill(this, "O ChatGPT não mandou a tradução linha a linha. Tente de novo.", R.drawable.ic_translate);
         else if (failed > 0) Ui.pill(this, n + " · " + failed + " sem resposta, toque no botão de novo", R.drawable.ic_translate);
+        else if (gpt.lastAlt()) Ui.pill(this, "Outra tradução linha a linha: o ChatGPT tentou outro sentido", R.drawable.ic_translate);
         else Ui.pill(this, made == 1 ? "Frase traduzida" : n, R.drawable.ic_translate);
     }
 

@@ -1392,6 +1392,7 @@ public class ScreensTest {
                     AiAudioTest.waitFor(() -> !GptJobs.get(a).translating());
                     idle();
                     assertTrue("traduziu todas de novo", fake.count("/v1/responses") > calls);
+                    assertFalse("refazer todas não pede outra tradução", fake.last().body.optString("input").contains(" again: "));
                     Phrase mine = PhraseDb.get(a).find(id);
                     assertEquals("ir embora", Gpt.chunksFrom(mine.tr).get(1).p);
                     RecyclerView list = a.findViewById(R.id.list);
@@ -1435,6 +1436,19 @@ public class ScreensTest {
                         italic |= st.getStyle() == Typeface.ITALIC && mt.getSpanStart(st) == 0 && mt.getSpanEnd(st) == mt.length();
                     }
                     assertTrue(italic);
+
+                    // Refazer numa frase já traduzida: vai a tradução anterior e volta outra tradução possível
+                    cardAt(list, 1).performLongClick();
+                    idle();
+                    ((android.app.Dialog) ShadowDialog.getLatestDialog()).findViewById(R.id.menuTranslate).performClick();
+                    idle();
+                    AiAudioTest.waitFor(() -> !GptJobs.get(a).translating());
+                    idle();
+                    String sent = fake.last().body.optString("input");
+                    assertTrue(sent, sent.startsWith("1. I gotta **take off** now, see ya!\nLine 1 again: "));
+                    assertTrue(sent, sent.contains("\"take off\" = \"ir embora\""));
+                    assertTrue(GptJobs.get(a).lastAlt());
+                    assertEquals("dar o fora", Gpt.chunksFrom(PhraseDb.get(a).find(id).tr).get(1).p);
                 });
             }
 

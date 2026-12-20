@@ -37,6 +37,8 @@ public final class GptJobs {
     private volatile boolean running, cancel;
     /** A tradução andando é a automática (de frases novas); lastAuto: a que acabou de terminar. */
     private volatile boolean auto, lastAuto;
+    /** A última tradução foi o pedido de outra tradução (Refazer numa frase já traduzida). */
+    private volatile boolean lastAlt;
     /** Frases novas esperando a tradução automática (só na linha principal). */
     private final java.util.LinkedHashSet<Long> autoPending = new java.util.LinkedHashSet<>();
     private volatile int done, total;
@@ -57,6 +59,10 @@ public final class GptJobs {
     /** A tradução que acabou de terminar era a automática (de uma frase nova). */
     public boolean lastAuto() {
         return lastAuto;
+    }
+
+    public boolean lastAlt() {
+        return lastAlt;
     }
 
     /**
@@ -108,10 +114,24 @@ public final class GptJobs {
 
     /** Traduz as frases (com force, traduz de novo as que já têm tradução). */
     public boolean translate(List<Phrase> phrases, boolean force) {
-        return translate(phrases, force, false);
+        return translate(phrases, force, false, false);
+    }
+
+    /**
+     * Refazer a tradução de uma frase já traduzida: manda a anterior e pede outra tradução possível (o sentido
+     * não bateu com o contexto). Se a frase não tiver mais tradução no banco, traduz normalmente.
+     */
+    public boolean translateAgain(Phrase phrase) {
+        List<Phrase> one = new ArrayList<>();
+        one.add(phrase);
+        return translate(one, true, false, true);
     }
 
     private boolean translate(List<Phrase> phrases, boolean force, boolean isAuto) {
+        return translate(phrases, force, isAuto, false);
+    }
+
+    private boolean translate(List<Phrase> phrases, boolean force, boolean isAuto, boolean alt) {
         if (running) return false;
         auto = isAuto;
         List<Phrase> todo = new ArrayList<>();
@@ -150,11 +170,16 @@ public final class GptJobs {
                     continue;
                 }
                 List<String> lines = new ArrayList<>();
-                for (Phrase p : group) lines.add(Gpt.lineFor(p.content));
+                List<Gpt.Previous> prev = alt ? new ArrayList<>() : null;
+                for (Phrase p : group) {
+                    lines.add(Gpt.lineFor(p.content));
+                    // Outra tradução: vai junto a que a pessoa já tem, para o ChatGPT não repetir
+                    if (prev != null) prev.add(Gpt.previousOf(Gpt.chunksFrom(p.tr)));
+                }
                 double[] cost = {0};
                 List<Gpt.Translated> got;
                 try {
-                    got = Gpt.translateLines(key, lines, usage(cost));
+                    got = Gpt.translateLines(key, lines, prev, usage(cost));
                 } catch (OpenAi.AiException e) {
                     // A resposta não coube: menos frases por pedido
                     if (e.retry && size > 1) {
@@ -195,6 +220,7 @@ public final class GptJobs {
             main.post(() -> {
                 running = false;
                 lastAuto = isAuto;
+                lastAlt = alt;
                 if (listener != null) listener.onTranslateFinished(m, f, todo.size(), stopped, err, kp);
                 // Frases novas que chegaram enquanto esta tradução andava
                 kickAuto();

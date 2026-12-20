@@ -169,6 +169,31 @@ public class GptTest {
         assertTrue(Gpt.reviewLimit("hi") <= 210);
     }
 
+    /** O pedido de outra tradução tem as mesmas palavras no computador (gpt.test.js, "Refazer numa frase traduzida"). */
+    private static final String ALT_INPUT_HASH = "9a9cff38bf401eeb";
+
+    @Test
+    public void alternativeTranslationAsksForAnotherMeaning() throws Exception {
+        List<Gpt.Chunk> tr = Gpt.chunksFrom("[{\"e\":\"She saw\",\"p\":\"Ela viu\",\"x\":0},{\"e\":\"her  duck.\",\"p\":\"o pato\\ndela.\",\"x\":0},{\"t\":\"Ela viu o pato dela.\"}]");
+        Gpt.Previous prev = Gpt.previousOf(tr);
+        assertEquals("Ela viu o pato dela.", prev.t);
+        assertEquals(2, prev.c.size());
+        assertEquals("her duck.", prev.c.get(1)[0]);
+        assertEquals("o pato dela.", prev.c.get(1)[1]);
+        // Sem a frase natural guardada, vale o português dos blocos
+        assertEquals("Ela viu o pato dela.", Gpt.previousOf(tr.subList(0, 2)).t);
+        assertNull(Gpt.previousOf(null));
+        assertNull(Gpt.previousOf(new ArrayList<>()));
+        String input = Gpt.translateInput(Arrays.asList("Hi", "She saw her duck."), Arrays.asList(null, prev));
+        assertTrue(input.startsWith("1. Hi\n2. She saw her duck.\nLine 2 again: the learner asked for another translation"));
+        assertTrue(input.contains("Previous: t: \"Ela viu o pato dela.\" c: \"She saw\" = \"Ela viu\"; \"her duck.\" = \"o pato dela.\". Give a different possible translation of line 2."));
+        assertTrue(input.endsWith("Do not repeat the previous translation. Follow all the rules."));
+        assertEquals(3, input.split("\n").length);
+        // Sem tradução anterior, o pedido é o de sempre
+        assertEquals("1. Hi", Gpt.translateInput(Arrays.asList("Hi"), Arrays.asList((Gpt.Previous) null)));
+        assertEquals(ALT_INPUT_HASH, sha16(input));
+    }
+
     @Test
     public void sentTextIsOneLineWithBoldAndUnderlineMarked() {
         String c = rich("I gotta take off\nnow, see ya!", "take off", "b", "see ya", "u");

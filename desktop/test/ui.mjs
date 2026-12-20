@@ -447,12 +447,17 @@ try {
     assert.equal(await fresh.locator(".meaning").evaluate((e) => getComputedStyle(e).fontStyle), "italic");
     await fresh.scrollIntoViewIfNeeded();
     await shot("traducao_e_meaning");
+    // Refazer numa frase já traduzida: o ChatGPT recebe a tradução anterior e manda outra tradução possível
+    await fresh.locator(".text").click({ button: "right" });
+    await page.click('.menu button:has-text("Refazer a tradução linha a linha")');
+    await page.waitForSelector('.pill:has-text("Outra tradução linha a linha: o ChatGPT tentou outro sentido")', { timeout: 8000 });
+    assert.equal(await fresh.locator(".gx .gp").first().innerText(), "dar o fora");
     // Consumo: tokens usados e quanto ainda dá para usar com o saldo informado
     await page.waitForSelector(".drawer", { state: "detached" });
     await page.click('.icon-btn[aria-label^="Configurações"]');
     const used = page.locator('.s-row:has(b:text-is("Tokens usados"))');
     await used.scrollIntoViewIfNeeded();
-    assert.match(await used.innerText(), /de entrada · .* de saída\) · US\$ 0,0\d+ gastos · 5 frases traduzidas/);
+    assert.match(await used.innerText(), /de entrada · .* de saída\) · US\$ 0,0\d+ gastos · 6 frases traduzidas/);
     await page.fill('input[aria-label="Saldo da conta em dólares"]', "5");
     await page.click('.s-section:has-text("Consumo do ChatGPT") .btn:has-text("Salvar")');
     await page.waitForSelector('.pill:has-text("Saldo de US$ 5,00 salvo")');
