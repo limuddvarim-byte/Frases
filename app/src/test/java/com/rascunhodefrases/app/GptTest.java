@@ -45,6 +45,8 @@ public class GptTest {
     private static final String GPT_PROMPTS_HASH = "ab254d8a8d4c03ea";
     /** Identificador de expressões e Selecionador de contexto: o mesmo valor do teste do computador. */
     private static final String CONTEXT_PROMPTS_HASH = "09111796ef2dc581";
+    /** Resumo das instruções do gerador de exemplos (o mesmo no teste do computador). */
+    private static final String EXAMPLES_PROMPT_HASH = "7bff660537df4e2d";
 
     private Context ctx;
     private Prefs prefs;
@@ -780,5 +782,131 @@ public class GptTest {
         assertEquals("em inglês, sem tradução", "", got[0].tr);
         assertEquals("", got[0].f);
         assertTrue("conta no consumo", prefs.gptUsage().calls >= 1);
+    }
+
+    // ---------- Gerador de exemplos de uso ----------
+
+    @Test
+    public void examplesPromptMatchesTheComputerAndAsksLittle() throws Exception {
+        assertEquals(EXAMPLES_PROMPT_HASH, sha16(Gpt.EXAMPLES_PROMPT));
+        // Definição errada, termo que não existe ou definição em português: nenhum exemplo
+        assertTrue(Gpt.EXAMPLES_PROMPT.contains("never write examples when there is a problem"));
+        assertTrue(Gpt.EXAMPLES_PROMPT.contains("wrong_definition"));
+        assertTrue(Gpt.EXAMPLES_PROMPT.contains("from short and easy to long and hard"));
+        assertFalse("as instruções vão em inglês", java.util.regex.Pattern.compile("[áéíóúãõç]").matcher(Gpt.EXAMPLES_PROMPT).find());
+        assertEquals("Term: back away\nDefinition: (none)\nExamples per meaning: 5", Gpt.examplesInput("  back   away ", "", 5));
+        assertEquals("Term: pick\nDefinition: to choose\nExamples per meaning: 20", Gpt.examplesInput("pick", "to choose", 99));
+        assertEquals("Term: pick\nDefinition: (none)\nExamples per meaning: 5", Gpt.examplesInput("pick", "", 0));
+        assertEquals(600, Gpt.examplesLimit(5, true));
+        assertEquals(7500, Gpt.examplesLimit(20, false));
+        assertEquals("[\"ok\",\"why\",\"note\",\"senses\"]", Gpt.examplesSchema().getJSONArray("required").toString());
+    }
+
+    @Test
+    public void examplesWithAndWithoutDefinitionComeCutToTheAskedCount() throws Exception {
+        Examples.Result one = Gpt.examples(FakeOpenAi.KEY, "back away", "to move backwards because you are afraid", 3, usage);
+        assertTrue(one.ok);
+        assertEquals(1, one.senses.size());
+        assertEquals("a resposta trouxe 4: o app mostra só os 3 pedidos", 3, one.senses.get(0).ex.size());
+        assertEquals("The dog barked, so I [[backed away]].", one.senses.get(0).ex.get(0));
+        JSONObject body = fake.last().body;
+        assertEquals("examples", body.getJSONObject("text").getJSONObject("format").getString("name"));
+        assertEquals("Term: back away\nDefinition: to move backwards because you are afraid\nExamples per meaning: 3", body.getString("input"));
+        assertEquals(300 + 3 * 60, body.getInt("max_output_tokens"));
+        assertFalse(used.isEmpty());
+        // Sem definição: um grupo para cada significado, cada um com a quantidade pedida
+        Examples.Result many = Gpt.examples(FakeOpenAi.KEY, "pick", "", 2, usage);
+        assertEquals(3, many.senses.size());
+        assertEquals("To choose someone or something from a group.", many.senses.get(0).d);
+        assertEquals("To harvest fruit or crops by hand.", many.senses.get(2).d);
+        for (Examples.Sense s : many.senses) assertEquals(2, s.ex.size());
+        assertEquals(300 + 6 * 2 * 60, fake.last().body.getInt("max_output_tokens"));
+    }
+
+    @Test
+    public void wrongOrPortugueseDefinitionOrUnknownTermGiveNoExamples() throws Exception {
+        Examples.Result wrong = Gpt.examples(FakeOpenAi.KEY, "pick", "to cook food in an oven", 3, usage);
+        assertFalse(wrong.ok);
+        assertEquals("wrong_definition", wrong.why);
+        assertTrue(wrong.senses.isEmpty());
+        assertEquals("Essa definição não está certa para “pick”. Os exemplos não foram gerados, para você não aprender errado.", wrong.error);
+        assertEquals("“Pick” means to choose or select, not to cook food in an oven.", wrong.note);
+        Examples.Result pt = Gpt.examples(FakeOpenAi.KEY, "back away", "se afastar de algo com medo", 3, usage);
+        assertEquals("not_english", pt.why);
+        assertTrue(pt.error.startsWith("Escreva em inglês"));
+        Examples.Result unknown = Gpt.examples(FakeOpenAi.KEY, "blorfing", "", 3, usage);
+        assertEquals("unknown_term", unknown.why);
+        assertTrue(unknown.error.startsWith("“blorfing” não parece uma palavra"));
+        // Antes de pedir: termo vazio ou grande demais (nada vai para a OpenAI)
+        int before = fake.count("/v1/responses");
+        assertThrowsMessage("Escreva uma palavra", () -> Gpt.examples(FakeOpenAi.KEY, "   ", "", 3, usage));
+        assertThrowsMessage("até 80 letras", () -> Gpt.examples(FakeOpenAi.KEY, new String(new char[81]).replace('\0', 'x'), "", 3, usage));
+        assertThrowsMessage("até 300 letras", () -> Gpt.examples(FakeOpenAi.KEY, "pick", new String(new char[301]).replace('\0', 'y'), 3, usage));
+        assertEquals(before, fake.count("/v1/responses"));
+    }
+
+    private interface ThrowingCall {
+        void run() throws Exception;
+    }
+
+    private static void assertThrowsMessage(String part, ThrowingCall c) {
+        try {
+            c.run();
+        } catch (OpenAi.AiException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains(part));
+            return;
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        }
+        throw new AssertionError("devia recusar: " + part);
+    }
+
+    @Test
+    public void exampleTextMarksTheTermAndSettingsStayValid() {
+        List<Examples.Seg> s = Examples.segments("Can you [[pick]] me [[up]]?", "");
+        assertEquals(5, s.size());
+        assertEquals("pick", s.get(1).t);
+        assertTrue(s.get(1).m);
+        assertEquals(" me ", s.get(2).t);
+        assertFalse(s.get(2).m);
+        assertTrue(s.get(3).m);
+        // Sem marcas: procura o termo; marcas soltas somem
+        List<Examples.Seg> f = Examples.segments("Please Keep on talking.", "keep on");
+        assertEquals("Keep on", f.get(1).t);
+        assertTrue(f.get(1).m);
+        assertEquals("He kept on working", Examples.segments("He kept on [[working", "keep on").get(0).t);
+        assertEquals("Can you pick me up?", Examples.plain("Can you [[pick]] me [[up]]?"));
+        assertEquals(5, Examples.clampCount(0));
+        assertEquals(20, Examples.clampCount(99));
+        assertEquals(1, Examples.clampCount(1));
+        assertEquals("blue", Examples.color("nada")[0]);
+        assertEquals("#7C3AED", Examples.color("purple")[2]);
+        assertEquals("u", Examples.mark("x"));
+        assertEquals("b", Examples.mark("b"));
+        // As preferências guardam só valores válidos; sem a chave, o gerador não liga
+        Prefs prefs = Prefs.get(ApplicationProvider.getApplicationContext());
+        prefs.setExamplesMark("x");
+        prefs.setExamplesColor("pink");
+        prefs.setExamplesCount(500);
+        assertEquals("u", prefs.examplesMark());
+        assertEquals("blue", prefs.examplesColor());
+        assertEquals(20, prefs.examplesCount());
+        prefs.setExamplesMark("b");
+        prefs.setExamplesColor("green");
+        assertEquals("b", prefs.examplesMark());
+        assertEquals("green", prefs.examplesColor());
+        prefs.setExamplesMark("u");
+        prefs.setExamplesColor("blue");
+        prefs.setExamplesCount(Examples.DEFAULT);
+        // O texto na tela: número, itálico, cor e a expressão em negrito
+        CharSequence t = Examples.styled(2, "He [[backed away]].", "back away", "b", 0xFF15803D, 0xFF5B6170);
+        assertEquals("2 - He backed away.", t.toString());
+        android.text.Spanned sp = (android.text.Spanned) t;
+        boolean bold = false;
+        for (android.text.style.StyleSpan st : sp.getSpans(0, sp.length(), android.text.style.StyleSpan.class)) {
+            if (st.getStyle() == android.graphics.Typeface.BOLD_ITALIC && t.subSequence(sp.getSpanStart(st), sp.getSpanEnd(st)).toString().equals("backed away")) bold = true;
+        }
+        assertTrue(bold);
+        assertEquals(0, ((android.text.Spanned) Examples.styled(1, "He [[backed away]].", "", "u", 0, 0)).getSpans(0, 5, android.text.style.UnderlineSpan.class).length);
     }
 }

@@ -850,6 +850,121 @@
             <View style="@style/Rascunho.SettingsDivider" />
 
             <LinearLayout
+                android:id="@+id/rowExamples"
+                style="@style/Rascunho.SettingsRow">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Text.RowTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Gerador de exemplos de uso" />
+
+                    <TextView
+                        style="@style/Text.RowSub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Botão ao lado de “Frases”: exemplos de uma palavra, expressão ou phrasal verb, do fácil ao difícil" />
+                </LinearLayout>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchExamples"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:contentDescription="Gerador de exemplos de uso" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/rowExMark"
+                style="@style/Rascunho.SettingsRow"
+                android:minHeight="44dp"
+                android:paddingTop="4dp"
+                android:contentDescription="Destaque da expressão nos exemplos">
+
+                <TextView
+                    style="@style/Text.RowSub"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Destaque da expressão nos exemplos" />
+
+                <TextView
+                    android:id="@+id/exMarkValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="Sublinhado"
+                    android:textColor="@color/muted"
+                    android:textSize="14sp" />
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginStart="4dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_chevron_right"
+                    app:tint="@color/faint" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/rowExColor"
+                style="@style/Rascunho.SettingsRow"
+                android:minHeight="44dp"
+                android:paddingTop="4dp"
+                android:contentDescription="Cor dos exemplos">
+
+                <TextView
+                    style="@style/Text.RowSub"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Cor dos exemplos" />
+
+                <View
+                    android:id="@+id/exColorDot"
+                    android:layout_width="14dp"
+                    android:layout_height="14dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_circle_chip" />
+
+                <TextView
+                    android:id="@+id/exColorValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="Azul"
+                    android:textColor="@color/muted"
+                    android:textSize="14sp" />
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginStart="4dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_chevron_right"
+                    app:tint="@color/faint" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/exPreview"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/inter"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="12dp"
+                android:textSize="15sp" />
+
+            <View style="@style/Rascunho.SettingsDivider" />
+
+            <LinearLayout
                 android:id="@+id/rowApiKey"
                 style="@style/Rascunho.SettingsRow">
 
@@ -886,7 +1001,7 @@
                 android:paddingStart="16dp"
                 android:paddingEnd="16dp"
                 android:paddingBottom="14dp"
-                android:text="Sempre o modelo gpt-6-luna, com respostas curtas para gastar poucos tokens. Meaning: segure uma frase com uma palavra em negrito ou sublinhado e escolha Meaning: a explicação em inglês fica embaixo da frase, em itálico. O Identificador de expressões só sublinha as expressões que a tradução linha a linha já marcou (não gasta tokens). O Identificador e o Selecionador não funcionam juntos: ligar um desliga o outro. No Selecionador em Inglês vem só a explicação, em inglês, sem tradução."
+                android:text="Sempre o modelo gpt-6-luna, com respostas curtas para gastar poucos tokens. Meaning: segure uma frase com uma palavra em negrito ou sublinhado e escolha Meaning: a explicação em inglês fica embaixo da frase, em itálico. O Identificador de expressões só sublinha as expressões que a tradução linha a linha já marcou (não gasta tokens). O Identificador e o Selecionador não funcionam juntos: ligar um desliga o outro. No Selecionador em Inglês vem só a explicação, em inglês, sem tradução. O Gerador de exemplos de uso pede e recebe tudo em inglês; se a definição escrita estiver errada para a palavra, os exemplos não são gerados, para você não aprender errado."
                 android:textColor="@color/muted"
                 android:textSize="12sp" />
 

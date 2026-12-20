@@ -91,6 +91,8 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
     private TextView ttsProgress;
     private GptJobs gpt;
     private ImageButton btnTranslate;
+    /** Gerador de exemplos de uso (ao lado de "Frases"): só com ele ligado nas configurações. */
+    private TextView btnExamples;
     private TextView trProgress;
     private ActivityResultLauncher<Intent> ocrLauncher;
     private ActivityResultLauncher<Intent> reviewLauncher;
@@ -126,6 +128,8 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         btnTranslate = header.findViewById(R.id.btnTranslate);
         trProgress = header.findViewById(R.id.trProgress);
         btnTranslate.setOnClickListener(v -> onTranslateAll());
+        btnExamples = header.findViewById(R.id.btnExamples);
+        btnExamples.setOnClickListener(v -> startActivity(new Intent(this, ExamplesActivity.class)));
         emptyText = header.findViewById(R.id.emptyText);
         editorCard = header.findViewById(R.id.editorCard);
         editorHeader = header.findViewById(R.id.editorHeader);
@@ -275,6 +279,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         adapter.setShowTranslation(prefs.translateOn());
         adapter.setShowExpressions(prefs.exprOn());
         adapter.setSelectable(prefs.ctxOn());
+        btnExamples.setVisibility(prefs.examplesOn() ? View.VISIBLE : View.GONE);
         // A tradução (ou o meaning) pode ter terminado com o app fechado: a lista vem do banco de novo,
         // senão as frases traduzidas apareceriam sem tradução e iriam de novo para o ChatGPT
         adapter.replaceAll(db.active());

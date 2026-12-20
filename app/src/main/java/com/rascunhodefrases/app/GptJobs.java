@@ -197,6 +197,33 @@ public final class GptJobs {
         });
     }
 
+    /** Resposta do gerador de exemplos (na linha principal): os exemplos, ou o erro. */
+    public interface ExamplesCallback {
+        void onExamples(Examples.Result got, String error, boolean keyProblem);
+    }
+
+    /** Gerador de exemplos de uso: tudo vai e volta em inglês. Não guarda nada. */
+    public void examples(String term, String def, int n, ExamplesCallback cb) {
+        String key = Prefs.get(app).gptKey();
+        io.execute(() -> {
+            Examples.Result got = null;
+            String error = null;
+            boolean keyProblem = false;
+            try {
+                got = Gpt.examples(key, term, def, n, usage(null));
+            } catch (OpenAi.AiException e) {
+                error = e.getMessage();
+                keyProblem = e.keyProblem;
+            } catch (RuntimeException e) {
+                error = "Não deu para gerar os exemplos agora (" + e.getClass().getSimpleName() + ").";
+            }
+            Examples.Result g = got;
+            String err = error;
+            boolean kp = keyProblem;
+            main.post(() -> cb.onExamples(g, err, kp));
+        });
+    }
+
     /** O meaning do que está em negrito ou sublinhado na frase. */
     public void meaning(Phrase p) {
         meaningFor = p.id;

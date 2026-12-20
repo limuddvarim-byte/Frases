@@ -157,6 +157,70 @@ final class FakeOpenAi implements OpenAi.Http {
         return new JSONObject().put("t", t.toString()).put("c", out).put("n", new JSONArray());
     }
 
+    // Gerador de exemplos de uso: alguns termos com exemplos de verdade (para as capturas de tela)
+    private static JSONObject sense(String d, String... ex) throws JSONException {
+        return new JSONObject().put("d", d).put("ex", new JSONArray(java.util.Arrays.asList(ex)));
+    }
+
+    private static JSONArray knownExamples(String t) throws JSONException {
+        switch (t) {
+            case "back away":
+                return new JSONArray().put(sense("To move backward from something, often because you are afraid.",
+                        "The dog barked, so I [[backed away]].",
+                        "He [[backed away]] from the snake.",
+                        "When the stranger shouted, Mia [[backed away]] slowly.",
+                        "The horse kicked at the fence, and the children [[backed away]] in fear.",
+                        "As the flames spread across the kitchen, everyone [[backed away]] from the doorway and called for help."));
+            case "pick":
+                return new JSONArray()
+                        .put(sense("To choose someone or something from a group.", "You can [[pick]] any seat you like.", "Maya [[picked]] the blue jacket because it matched her shoes.", "We need to [[pick]] a date for the trip, so check your calendar and tell me what works."))
+                        .put(sense("To take or remove something with your fingers.", "He [[picked]] a flower.", "She [[picked]] the loose thread from her sweater before leaving.", "I [[picked]] the splinter out of my finger with tweezers, then cleaned the tiny cut."))
+                        .put(sense("To harvest fruit or crops by hand.", "We [[picked]] apples at the farm.", "They [[pick]] strawberries every summer.", "The farm lets visitors [[pick]] their own berries, then pay for what they take home."));
+            case "keep on":
+                // Sem as marcas [[ ]]: o app procura o termo no exemplo
+                return new JSONArray().put(sense("To continue doing something.", "Please keep on talking.", "He kept on working after dinner.", "Keep on trying, friend."));
+            default:
+                return null;
+        }
+    }
+
+    private static JSONObject examples(String input) throws JSONException {
+        Matcher tm = Pattern.compile("(?m)^Term: (.*)$").matcher(input);
+        Matcher dm = Pattern.compile("(?m)^Definition: (.*)$").matcher(input);
+        Matcher nm = Pattern.compile("(?m)^Examples per meaning: (\\d+)$").matcher(input);
+        String term = tm.find() ? tm.group(1) : "";
+        String def = dm.find() ? dm.group(1) : "(none)";
+        int n = nm.find() ? Integer.parseInt(nm.group(1)) : 3;
+        String t = term.toLowerCase(Locale.ROOT);
+        if (t.equals("blorfing") || t.equals("pegar")) {
+            return no(t.equals("pegar") ? "not_english" : "unknown_term", t.equals("pegar")
+                    ? "“Pegar” is a Portuguese word, not an English term." : "“Blorfing” is not a recognized English word or expression.");
+        }
+        if (!def.equals("(none)") && Pattern.compile("[áéíóúãõç]|\\b(se|de|com|para|algo)\\b", Pattern.CASE_INSENSITIVE).matcher(def).find()) {
+            return no("not_english", "The definition is in Portuguese; please write it in English.");
+        }
+        if (t.equals("pick") && (def.contains("cook") || def.contains("oven"))) {
+            return no("wrong_definition", "“Pick” means to choose or select, not to cook food in an oven.");
+        }
+        JSONArray known = knownExamples(t);
+        if (known == null) known = new JSONArray().put(sense("A meaning of “" + term + "”."));
+        JSONArray senses = new JSONArray();
+        for (int i = 0; i < known.length(); i++) {
+            JSONObject s = known.getJSONObject(i);
+            JSONArray ex = s.getJSONArray("ex");
+            JSONArray out = new JSONArray();
+            // Um exemplo a mais do que o pedido: o app corta
+            for (int k = 0; k < n + 1; k++) out.put(k < ex.length() ? ex.getString(k) : "Example " + (k + 1) + " with [[" + term + "]].");
+            senses.put(new JSONObject().put("d", def.equals("(none)") ? s.getString("d") : def).put("ex", out));
+            if (!def.equals("(none)")) break;
+        }
+        return new JSONObject().put("ok", true).put("why", "none").put("note", "").put("senses", senses);
+    }
+
+    private static JSONObject no(String why, String note) throws JSONException {
+        return new JSONObject().put("ok", false).put("why", why).put("note", note).put("senses", new JSONArray());
+    }
+
     private JSONObject respond(JSONObject body) throws JSONException {
         String name = body.getJSONObject("text").getJSONObject("format").getString("name");
         String input = body.optString("input", "");
@@ -208,6 +272,8 @@ final class FakeOpenAi implements OpenAi.Http {
             }
             // O formato em inglês não tem tradução
             if (!pt) out.remove("tr");
+        } else if (name.equals("examples")) {
+            out = examples(input);
         } else if (name.equals("meaning")) {
             Matcher em = Pattern.compile("(?m)Explain: (.*)$").matcher(input);
             JSONArray arr = new JSONArray();

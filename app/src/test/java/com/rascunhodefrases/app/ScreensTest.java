@@ -1788,4 +1788,142 @@ public class ScreensTest {
         assertTrue(Prefs.get(ctx).checkPin("1234"));
         assertTrue(!Prefs.get(ctx).checkPin("4321"));
     }
+
+    /** Gerador de exemplos de uso: liga nas configurações, botão ao lado de "Frases" e, depois de gerar, só os exemplos. */
+    @Test
+    public void examplesGeneratorShowsOnlyNumberedExamples() {
+        AiAudioTest.useTestKey();
+        FakeOpenAi fake = new FakeOpenAi();
+        OpenAi.Http real = OpenAi.http;
+        OpenAi.http = fake;
+        Prefs prefs = Prefs.get(ctx);
+        try {
+            prefs.setExamplesCount(Examples.DEFAULT);
+            // Sem a chave da OpenAI: não liga e não há botão
+            prefs.setExamplesEnabled(true);
+            assertFalse(prefs.examplesOn());
+            try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+                sc.onActivity(a -> assertEquals(View.GONE, a.findViewById(R.id.btnExamples).getVisibility()));
+            }
+            prefs.setGptKey(FakeOpenAi.KEY);
+            try (ActivityScenario<SettingsActivity> sc = ActivityScenario.launch(SettingsActivity.class)) {
+                sc.onActivity(a -> {
+                    idle();
+                    a.findViewById(R.id.rowExamples).performClick();
+                    idle();
+                    assertTrue(prefs.examplesOn());
+                    // Destaque: negrito
+                    a.findViewById(R.id.rowExMark).performClick();
+                    idle();
+                    androidx.appcompat.app.AlertDialog d = (androidx.appcompat.app.AlertDialog) ShadowDialog.getLatestDialog();
+                    assertEquals("Sublinhado", d.getListView().getAdapter().getItem(0));
+                    Shadows.shadowOf(d.getListView()).performItemClick(1);
+                    idle();
+                    assertEquals("b", prefs.examplesMark());
+                    assertEquals("Negrito", ((TextView) a.findViewById(R.id.exMarkValue)).getText().toString());
+                    // Cor: as sete opções, a padrão é o azul do app
+                    a.findViewById(R.id.rowExColor).performClick();
+                    idle();
+                    androidx.appcompat.app.AlertDialog c = (androidx.appcompat.app.AlertDialog) ShadowDialog.getLatestDialog();
+                    assertEquals(Examples.COLORS.length, c.getListView().getAdapter().getCount());
+                    assertEquals("●  Azul", c.getListView().getAdapter().getItem(0).toString());
+                    Shadows.shadowOf(c.getListView()).performItemClick(3);
+                    idle();
+                    assertEquals("green", prefs.examplesColor());
+                    assertEquals("Verde", ((TextView) a.findViewById(R.id.exColorValue)).getText().toString());
+                    assertEquals("1 - I always pick the window seat.", ((TextView) a.findViewById(R.id.exPreview)).getText().toString());
+                });
+            }
+            // O botão fica logo depois de "Frases" e abre o gerador
+            try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+                sc.onActivity(a -> {
+                    TextView chip = a.findViewById(R.id.btnExamples);
+                    assertEquals(View.VISIBLE, chip.getVisibility());
+                    assertEquals("Exemplos de uso", chip.getText().toString());
+                    android.view.ViewGroup row = (android.view.ViewGroup) chip.getParent();
+                    assertEquals("Frases", ((TextView) row.getChildAt(row.indexOfChild(chip) - 1)).getText().toString());
+                    assertTrue(row.indexOfChild(chip) < row.indexOfChild(a.findViewById(R.id.listCount)));
+                    chip.performClick();
+                    android.content.Intent next = Shadows.shadowOf(a).getNextStartedActivity();
+                    assertEquals(ExamplesActivity.class.getName(), next.getComponent().getClassName());
+                });
+            }
+            try (ActivityScenario<ExamplesActivity> sc = ActivityScenario.launch(ExamplesActivity.class)) {
+                sc.onActivity(a -> {
+                    TextView count = a.findViewById(R.id.countText);
+                    TextView hint = a.findViewById(R.id.countHint);
+                    assertEquals("5", count.getText().toString());
+                    assertEquals("exemplos para cada significado", hint.getText().toString());
+                    ((android.widget.EditText) a.findViewById(R.id.termInput)).setText("back away");
+                    ((android.widget.EditText) a.findViewById(R.id.defInput)).setText("to move backwards away from something because you are afraid");
+                    assertEquals("exemplos com essa definição", hint.getText().toString());
+                    a.findViewById(R.id.btnGenerate).performClick();
+                    android.view.ViewGroup list = a.findViewById(R.id.resultsList);
+                    AiAudioTest.waitFor(() -> list.getChildCount() > 0);
+                    // Só os exemplos: sem os campos, sem título de significado (há definição), numerados
+                    assertEquals(View.GONE, a.findViewById(R.id.formScroll).getVisibility());
+                    assertEquals(View.VISIBLE, a.findViewById(R.id.resultsScroll).getVisibility());
+                    assertEquals(5, list.getChildCount());
+                    TextView first = (TextView) list.getChildAt(0);
+                    assertEquals("example", first.getTag());
+                    assertEquals("1 - The dog barked, so I backed away.", first.getText().toString());
+                    assertTrue(((TextView) list.getChildAt(4)).getText().toString().startsWith("5 - As the flames spread"));
+                    assertEquals("back away", ((TextView) a.findViewById(R.id.title)).getText().toString());
+                    // Itálico, verde e a expressão em negrito
+                    android.text.Spanned sp = (android.text.Spanned) first.getText();
+                    boolean bold = false, green = false;
+                    for (android.text.style.StyleSpan st : sp.getSpans(0, sp.length(), android.text.style.StyleSpan.class)) {
+                        if (st.getStyle() == android.graphics.Typeface.BOLD_ITALIC && sp.subSequence(sp.getSpanStart(st), sp.getSpanEnd(st)).toString().equals("backed away")) bold = true;
+                    }
+                    for (android.text.style.ForegroundColorSpan f : sp.getSpans(4, 10, android.text.style.ForegroundColorSpan.class)) {
+                        if (f.getForegroundColor() == 0xFF15803D) green = true;
+                    }
+                    assertTrue(bold);
+                    assertTrue(green);
+                    // Tocar copia o exemplo, sem as marcas
+                    list.getChildAt(1).performClick();
+                    android.content.ClipboardManager cm = a.getSystemService(android.content.ClipboardManager.class);
+                    assertEquals("He backed away from the snake.", cm.getPrimaryClip().getItemAt(0).getText().toString());
+                    // Nova busca: sem definição, separados por significado
+                    a.findViewById(R.id.btnNew).performClick();
+                    assertEquals(View.VISIBLE, a.findViewById(R.id.formScroll).getVisibility());
+                    ((android.widget.EditText) a.findViewById(R.id.termInput)).setText("pick");
+                    ((android.widget.EditText) a.findViewById(R.id.defInput)).setText("");
+                    a.findViewById(R.id.btnMinus).performClick();
+                    a.findViewById(R.id.btnMinus).performClick();
+                    assertEquals("3", count.getText().toString());
+                    a.findViewById(R.id.btnGenerate).performClick();
+                    AiAudioTest.waitFor(() -> list.getChildCount() > 0);
+                    List<String> senses = new java.util.ArrayList<>();
+                    int examples = 0;
+                    for (int i = 0; i < list.getChildCount(); i++) {
+                        TextView t = (TextView) list.getChildAt(i);
+                        if ("sense".equals(t.getTag())) senses.add(t.getText().toString());
+                        else examples++;
+                    }
+                    assertEquals(java.util.Arrays.asList("To choose someone or something from a group.", "To take or remove something with your fingers.", "To harvest fruit or crops by hand."), senses);
+                    assertEquals(9, examples);
+                    assertEquals("1 - He picked a flower.", ((TextView) list.getChildAt(5)).getText().toString());
+                    assertEquals(3, prefs.examplesCount());
+                    // Definição errada: nenhum exemplo e o porquê
+                    a.findViewById(R.id.btnNew).performClick();
+                    ((android.widget.EditText) a.findViewById(R.id.defInput)).setText("to cook food in an oven");
+                    a.findViewById(R.id.btnGenerate).performClick();
+                    AiAudioTest.waitFor(() -> a.findViewById(R.id.errorBox).getVisibility() == View.VISIBLE);
+                    assertEquals("Essa definição não está certa para “pick”. Os exemplos não foram gerados, para você não aprender errado.",
+                            ((TextView) a.findViewById(R.id.errorMsg)).getText().toString());
+                    assertEquals("“Pick” means to choose or select, not to cook food in an oven.", ((TextView) a.findViewById(R.id.errorNote)).getText().toString());
+                    assertEquals(View.GONE, a.findViewById(R.id.resultsScroll).getVisibility());
+                });
+            }
+        } finally {
+            OpenAi.http = real;
+            prefs.setExamplesEnabled(false);
+            prefs.setExamplesMark("u");
+            prefs.setExamplesColor("blue");
+            prefs.setExamplesCount(Examples.DEFAULT);
+            prefs.setGptKey(null);
+            prefs.resetGptUsage(0);
+        }
+    }
 }

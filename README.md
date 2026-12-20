@@ -43,6 +43,12 @@ A chave de assinatura está no repositório, mas criptografada (`signing/release
   - **Se a parte marcada for só um pedaço** de uma estrutura maior (como "take" de "take off"), o pop-up mostra primeiro a estrutura completa, e a explicação ajuda a reconhecê-la e entender o que ela quer dizer.
   - No celular, segure o texto para selecionar e arraste as alças; tocar na frase continua copiando.
 - **Só um dos dois de cada vez**: o Identificador de expressões e o Selecionador de contexto não ficam ligados juntos. Ligar um desliga o outro.
+- **Gerador de exemplos de uso** (ChatGPT, opcional): ligado em **Configurações → ChatGPT → Gerador de exemplos de uso**, aparece o botão **Exemplos de uso** ao lado de **Frases** (no celular) ou da contagem de frases (no computador). Na tela do gerador:
+  - **Palavra / Expressão / Phrasal verb**: por exemplo "pick", "back away" ou "get off your high horse".
+  - **Definição** (opcional, em inglês): os exemplos ficam todos dentro dessa definição. Se ela estiver errada para a palavra, não estiver em inglês ou a palavra não existir, nenhum exemplo é gerado e o app mostra o porquê, para o estudante não aprender errado.
+  - **Quantidade de exemplos** (1 a 20): com definição, é o total; sem definição, os exemplos vêm separados por significado (até 6) e a quantidade vale para cada um.
+  - Depois de gerar, a tela mostra só os exemplos, numerados ("1 - …", "2 - …"), em itálico, do mais curto e fácil ao mais longo e difícil. A palavra ou expressão pedida fica sublinhada ou em negrito, e os exemplos vêm na cor escolhida (em **Destaque da expressão nos exemplos** e **Cor dos exemplos**). Tocar num exemplo copia o texto; **Nova busca** volta aos campos.
+  - Tudo vai e volta em inglês. Cada busca custa em torno de US$ 0,0001 a 0,0005 (medido com a API de verdade); com 20 exemplos para cada significado, chega perto de US$ 0,002.
 - **Contadores do dia**: total, aprendidas e taxa de aprendizado, comparados com a meta diária (10 por padrão, muda em Configurações).
 - **Zerar contagem**: em **Configurações → Contadores**, o botão **Zerar** de **Hoje** zera os números do dia e o de **Todos os tempos** zera tudo (e o dia junto). Nenhuma frase é apagada: os números só voltam a contar a partir daquele momento. Com a sincronização ligada, zera no computador também.
 - **Apagar frases**: em **Configurações → Apagar frases**:
@@ -111,11 +117,11 @@ O código do servidor fica na pasta `cloudflare/` e roda na conta do Cloudflare 
 
 ## ChatGPT (API da OpenAI)
 
-A correção de digitação, a tradução linha a linha, o meaning e o Selecionador de contexto usam o ChatGPT pela API da OpenAI, **sempre com o modelo `gpt-6-luna`** (o mais barato da OpenAI), sem raciocínio extra e com respostas curtas em JSON, para gastar o mínimo de tokens. A tradução manda até 8 frases por pedido (as instruções vão uma vez só). Uma frase traduzida, com os blocos, a frase natural e o "como entender", custa em torno de US$ 0,0001 a 0,0002 (medido com a API de verdade).
+A correção de digitação, a tradução linha a linha, o meaning, o Selecionador de contexto e o Gerador de exemplos de uso usam o ChatGPT pela API da OpenAI, **sempre com o modelo `gpt-6-luna`** (o mais barato da OpenAI), sem raciocínio extra e com respostas curtas em JSON, para gastar o mínimo de tokens. A tradução manda até 8 frases por pedido (as instruções vão uma vez só). Uma frase traduzida, com os blocos, a frase natural e o "como entender", custa em torno de US$ 0,0001 a 0,0002 (medido com a API de verdade).
 
 1. Crie uma chave em [platform.openai.com](https://platform.openai.com/api-keys) → **API keys**. A conta precisa ter créditos (**Billing**); o uso é cobrado pela OpenAI.
 2. No app: **Configurações → ChatGPT (API da OpenAI) → Chave da API da OpenAI**, cole a chave e salve. O app confere a chave na OpenAI (sem gastar tokens) antes de guardar. A chave da Anthropic das versões antigas não serve mais.
-3. Ligue o que quiser: **Sugerir correções antes de salvar**, **Tradução linha a linha**, **Identificador de expressões** ou **Selecionador de contexto** (um dos dois).
+3. Ligue o que quiser: **Sugerir correções antes de salvar**, **Tradução linha a linha**, **Identificador de expressões** ou **Selecionador de contexto** (um dos dois) e **Gerador de exemplos de uso**.
 
 A chave fica guardada criptografada no aparelho (no celular, pelo Android Keystore) e só é enviada para `api.openai.com`, junto com a frase. Sem chave, o app funciona normalmente, sem correção, tradução nem meaning.
 

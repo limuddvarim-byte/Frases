@@ -309,6 +309,42 @@ public final class Prefs {
         s.edit().putString("ctx_lang", Gpt.explainLang(lang)).apply();
     }
 
+    // Gerador de exemplos de uso (botão ao lado de "Frases"): destaque e cor dos exemplos e a última quantidade
+
+    public boolean examplesOn() {
+        return s.getBoolean("examples_enabled", false) && hasGptKey();
+    }
+
+    public void setExamplesEnabled(boolean v) {
+        s.edit().putBoolean("examples_enabled", v && hasGptKey()).apply();
+    }
+
+    /** "u" (sublinhado) ou "b" (negrito). */
+    public String examplesMark() {
+        return Examples.mark(s.getString("examples_mark", "u"));
+    }
+
+    public void setExamplesMark(String v) {
+        s.edit().putString("examples_mark", Examples.mark(v)).apply();
+    }
+
+    /** Chave da cor dos exemplos (Examples.COLORS); a padrão é o azul do app. */
+    public String examplesColor() {
+        return Examples.color(s.getString("examples_color", "blue"))[0];
+    }
+
+    public void setExamplesColor(String v) {
+        s.edit().putString("examples_color", Examples.color(v)[0]).apply();
+    }
+
+    public int examplesCount() {
+        return Examples.clampCount(s.getInt("examples_count", Examples.DEFAULT));
+    }
+
+    public void setExamplesCount(int n) {
+        s.edit().putInt("examples_count", Examples.clampCount(n)).apply();
+    }
+
     /** Consumo do ChatGPT neste celular: tokens, dólares (preço do gpt-6-luna) e frases traduzidas. */
     public static final class GptUsage {
         public final long input, cached, output, calls, phrases, since;

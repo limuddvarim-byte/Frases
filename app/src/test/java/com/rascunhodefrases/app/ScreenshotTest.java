@@ -318,6 +318,107 @@ public class ScreenshotTest {
         }
     }
 
+    /** Gerador de exemplos de uso: o botão ao lado de "Frases", as configurações, os campos e só os exemplos. */
+    @Test
+    public void examplesGenerator() throws Exception {
+        Context ctx = ApplicationProvider.getApplicationContext();
+        Prefs prefs = Prefs.get(ctx);
+        prefs.setAnimations(false);
+        prefs.setLastUpdateCheck(System.currentTimeMillis());
+        prefs.setDraft(null);
+        seed(ctx);
+        AiAudioTest.useTestKey();
+        FakeOpenAi fake = new FakeOpenAi();
+        OpenAi.Http real = OpenAi.http;
+        OpenAi.http = fake;
+        prefs.setGptKey(FakeOpenAi.KEY);
+        prefs.setExamplesEnabled(true);
+        prefs.setExamplesMark("b");
+        prefs.setExamplesColor("green");
+        try {
+            try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+                sc.onActivity(a -> {
+                    try {
+                        idle();
+                        save(a.getWindow().getDecorView(), "23_botao_exemplos_de_uso");
+                    } catch (Exception e) {
+                        throw new RuntimeException(e);
+                    }
+                });
+            }
+            try (ActivityScenario<SettingsActivity> sc = ActivityScenario.launch(SettingsActivity.class)) {
+                sc.onActivity(a -> {
+                    try {
+                        idle();
+                        scrollTo(a, R.id.rowExamples);
+                        save(a.getWindow().getDecorView(), "23b_config_gerador_de_exemplos");
+                        a.findViewById(R.id.rowExColor).performClick();
+                        idle();
+                        save(ShadowDialog.getLatestDialog().getWindow().getDecorView(), "23c_cor_dos_exemplos");
+                        ShadowDialog.getLatestDialog().dismiss();
+                        idle();
+                    } catch (Exception e) {
+                        throw new RuntimeException(e);
+                    }
+                });
+            }
+            try (ActivityScenario<ExamplesActivity> sc = ActivityScenario.launch(ExamplesActivity.class)) {
+                sc.onActivity(a -> {
+                    try {
+                        idle();
+                        ((android.widget.EditText) a.findViewById(R.id.termInput)).setText("back away");
+                        ((android.widget.EditText) a.findViewById(R.id.defInput)).setText("to move backwards away from something because you are afraid");
+                        a.findViewById(R.id.root).requestFocus();
+                        idle();
+                        save(a.getWindow().getDecorView(), "23d_gerador_de_exemplos");
+                        a.findViewById(R.id.btnGenerate).performClick();
+                        android.view.ViewGroup list = a.findViewById(R.id.resultsList);
+                        AiAudioTest.waitFor(() -> list.getChildCount() > 0);
+                        idle();
+                        save(a.getWindow().getDecorView(), "23e_exemplos_com_definicao");
+                    } catch (Exception e) {
+                        throw new RuntimeException(e);
+                    }
+                });
+            }
+            // Sublinhado no azul do app (o padrão), sem definição: separados por significado
+            prefs.setExamplesMark("u");
+            prefs.setExamplesColor("blue");
+            try (ActivityScenario<ExamplesActivity> sc = ActivityScenario.launch(ExamplesActivity.class)) {
+                sc.onActivity(a -> {
+                    try {
+                        idle();
+                        ((android.widget.EditText) a.findViewById(R.id.termInput)).setText("pick");
+                        a.findViewById(R.id.btnMinus).performClick();
+                        a.findViewById(R.id.btnMinus).performClick();
+                        a.findViewById(R.id.btnGenerate).performClick();
+                        android.view.ViewGroup list = a.findViewById(R.id.resultsList);
+                        AiAudioTest.waitFor(() -> list.getChildCount() > 0);
+                        idle();
+                        save(a.getWindow().getDecorView(), "23f_exemplos_por_significado");
+                        a.findViewById(R.id.btnNew).performClick();
+                        ((android.widget.EditText) a.findViewById(R.id.defInput)).setText("to cook food in an oven");
+                        a.findViewById(R.id.btnGenerate).performClick();
+                        AiAudioTest.waitFor(() -> a.findViewById(R.id.errorBox).getVisibility() == View.VISIBLE);
+                        a.findViewById(R.id.root).requestFocus();
+                        idle();
+                        save(a.getWindow().getDecorView(), "23g_exemplos_definicao_errada");
+                    } catch (Exception e) {
+                        throw new RuntimeException(e);
+                    }
+                });
+            }
+        } finally {
+            OpenAi.http = real;
+            prefs.setExamplesEnabled(false);
+            prefs.setExamplesMark("u");
+            prefs.setExamplesColor("blue");
+            prefs.setExamplesCount(Examples.DEFAULT);
+            prefs.setGptKey(null);
+            prefs.resetGptUsage(0);
+        }
+    }
+
     @Test
     public void screens() throws Exception {
         Context ctx = ApplicationProvider.getApplicationContext();

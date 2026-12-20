@@ -318,13 +318,39 @@
         android:orientation="horizontal">
 
         <TextView
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
             android:text="Frases"
             android:textColor="@color/ink"
             android:textSize="15sp"
             android:textStyle="bold" />
+
+        <!-- Só com o Gerador de exemplos de uso ligado nas configurações -->
+        <TextView
+            android:id="@+id/btnExamples"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:layout_marginStart="10dp"
+            android:background="@drawable/bg_examples_chip"
+            android:contentDescription="Gerador de exemplos de uso"
+            android:drawablePadding="5dp"
+            android:fontFamily="@font/inter_semibold"
+            android:gravity="center_vertical"
+            android:maxLines="1"
+            android:paddingStart="10dp"
+            android:paddingEnd="12dp"
+            android:stateListAnimator="@animator/press_scale"
+            android:text="Exemplos de uso"
+            android:textColor="@color/blue"
+            android:textSize="12.5sp"
+            android:visibility="gone"
+            app:drawableStartCompat="@drawable/ic_examples"
+            app:drawableTint="@color/blue" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
 
         <TextView
             android:id="@+id/listCount"

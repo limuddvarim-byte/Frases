@@ -59,8 +59,10 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
     private ObjectAnimator spin;
     /** A rodada foi pedida aqui (botão): mostra o resultado num aviso. */
     private boolean manualSync;
+    private TextView exMarkValue, exColorValue, exPreview;
+    private View exColorDot;
     private TextView goalValue, lockAfterValue, apiKeyValue, ctxLangValue, gptUsedSub, gptBalanceValue, gptLeftSub, bioSub, versionText, updateSub, elevenKeyValue, voiceValue, audioFolderValue;
-    private MaterialSwitch switchLock, switchBio, switchAi, switchTranslate, switchExpr, switchCtx, switchMerge, switchAnim, switchTts;
+    private MaterialSwitch switchLock, switchBio, switchAi, switchTranslate, switchExpr, switchCtx, switchExamples, switchMerge, switchAnim, switchTts;
     private PhraseAudio audio;
     /** Ligando o áudio: a chave e a voz ainda estão sendo pedidas, o botão fica ligado enquanto isso. */
     private boolean ttsSetup;
@@ -99,6 +101,11 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         switchExpr = findViewById(R.id.switchExpr);
         switchCtx = findViewById(R.id.switchCtx);
         ctxLangValue = findViewById(R.id.ctxLangValue);
+        switchExamples = findViewById(R.id.switchExamples);
+        exMarkValue = findViewById(R.id.exMarkValue);
+        exColorValue = findViewById(R.id.exColorValue);
+        exColorDot = findViewById(R.id.exColorDot);
+        exPreview = findViewById(R.id.exPreview);
         bioSub = findViewById(R.id.bioSub);
         versionText = findViewById(R.id.versionText);
         updateSub = findViewById(R.id.updateSub);
@@ -225,6 +232,18 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
             setCtx(on);
         });
         findViewById(R.id.rowCtxLang).setOnClickListener(v -> chooseCtxLang());
+        // Gerador de exemplos de uso: o botão ao lado de "Frases", o destaque e a cor dos exemplos
+        rowToggles(R.id.rowExamples, switchExamples);
+        switchExamples.setOnCheckedChangeListener((b, on) -> {
+            if (binding) return;
+            if (on && !prefs.hasGptKey()) {
+                showApiKeyDialog(() -> setExamples(true));
+                return;
+            }
+            setExamples(on);
+        });
+        findViewById(R.id.rowExMark).setOnClickListener(v -> chooseExMark());
+        findViewById(R.id.rowExColor).setOnClickListener(v -> chooseExColor());
         findViewById(R.id.rowApiKey).setOnClickListener(v -> showApiKeyDialog());
         ((TextView) findViewById(R.id.gptUsageNote)).setText("Conta os tokens usados neste celular. Preço do " + OpenAi.MODEL + ": "
                 + Gloss.price(OpenAi.PRICE_INPUT) + " por milhão de tokens de entrada e " + Gloss.price(OpenAi.PRICE_OUTPUT)
@@ -335,6 +354,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         switchCtx.setChecked(prefs.ctxOn());
         ctxLangValue.setText(langName(prefs.ctxLang()));
         findViewById(R.id.rowCtxLang).setAlpha(prefs.ctxOn() ? 1f : 0.5f);
+        bindExamples();
         bindGptUsage();
         bindTts();
         switchMerge.setChecked(prefs.mergeLines());
@@ -717,6 +737,66 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
                 : hadExpr ? "Selecionador de contexto ligado · o Identificador de expressões foi desligado"
                 : "Selecionador de contexto ligado · segure parte de uma frase", R.drawable.ic_highlighter);
         bind();
+    }
+
+    private void setExamples(boolean on) {
+        prefs.setExamplesEnabled(on);
+        Ui.pill(this, prefs.examplesOn() ? "Gerador de exemplos de uso ligado · o botão fica ao lado de “Frases”" : "Gerador de exemplos de uso desligado", R.drawable.ic_examples);
+        bind();
+    }
+
+    /** As linhas do gerador de exemplos e a prévia: "1 - I always pick the window seat." */
+    private void bindExamples() {
+        boolean on = prefs.examplesOn();
+        switchExamples.setChecked(on);
+        String mark = prefs.examplesMark();
+        String[] c = Examples.color(prefs.examplesColor());
+        int color = Examples.colorInt(c[0]);
+        exMarkValue.setText("b".equals(mark) ? "Negrito" : "Sublinhado");
+        exColorValue.setText(c[1]);
+        exColorDot.setBackgroundTintList(android.content.res.ColorStateList.valueOf(color));
+        exPreview.setText(Examples.styled(1, "I always [[pick]] the window seat.", "pick", mark, color, Ui.color(this, R.color.muted)));
+        float a = on ? 1f : 0.5f;
+        findViewById(R.id.rowExMark).setAlpha(a);
+        findViewById(R.id.rowExColor).setAlpha(a);
+        exPreview.setAlpha(a);
+    }
+
+    private static final String[] EX_MARKS = {"u", "b"};
+    private static final String[] EX_MARK_NAMES = {"Sublinhado", "Negrito"};
+
+    private void chooseExMark() {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Destaque da expressão nos exemplos")
+                .setSingleChoiceItems(EX_MARK_NAMES, "b".equals(prefs.examplesMark()) ? 1 : 0, (d, which) -> {
+                    prefs.setExamplesMark(EX_MARKS[which]);
+                    d.dismiss();
+                    bind();
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    /** Cor dos exemplos: cada nome já aparece na sua cor. */
+    private void chooseExColor() {
+        CharSequence[] names = new CharSequence[Examples.COLORS.length];
+        int sel = 0;
+        for (int i = 0; i < names.length; i++) {
+            String[] c = Examples.COLORS[i];
+            android.text.SpannableString s = new android.text.SpannableString("●  " + c[1]);
+            s.setSpan(new android.text.style.ForegroundColorSpan(android.graphics.Color.parseColor(c[2])), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            names[i] = s;
+            if (c[0].equals(prefs.examplesColor())) sel = i;
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Cor dos exemplos")
+                .setSingleChoiceItems(names, sel, (d, which) -> {
+                    prefs.setExamplesColor(Examples.COLORS[which][0]);
+                    d.dismiss();
+                    bind();
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
     }
 
     /** Idioma do "Entender significado": em português, a tradução e a explicação; em inglês, só a explicação. */
