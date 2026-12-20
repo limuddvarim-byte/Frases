@@ -168,3 +168,6 @@ ICONS.chat = { vb: "0 0 24 24", body: '<path d="M5.5,5h13A1.5,1.5 0 0,1 20,6.5v8
 ICONS.book = { vb: "0 0 24 24", body: '<path d="M5,5.5A1.5,1.5 0 0,1 6.5,4H19v13H6.5A1.5,1.5 0 0,0 5,18.5z M5,18.5A1.5,1.5 0 0,0 6.5,20H19v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M9,8h6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>' };
 // Tradução (ChatGPT)
 ICONS.translate = { vb: "0 0 24 24", body: '<path d="M3,5.5h10M8,3.5v2M5.2,9c1.4,3 3.6,5.2 6.3,6.4M11,5.5c-0.6,4.3 -3,8 -7,10.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M13,20.5l4,-9.5l4,9.5M14.4,17.5h5.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' };
+// Gerador de exemplos de uso: linhas de texto com um brilho
+ICONS.examples = { vb: "0 0 24 24", body: '<path d="M4,7h8M4,12h8M4,17h12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M17.5,3.5l1.1,2.6l2.6,1.1l-2.6,1.1l-1.1,2.6l-1.1,-2.6l-2.6,-1.1l2.6,-1.1z" fill="currentColor" stroke="currentColor" stroke-width="0.9" stroke-linejoin="round"/>' };
+ICONS.minus = { vb: "0 0 24 24", body: '<path d="M6,12h12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>' };

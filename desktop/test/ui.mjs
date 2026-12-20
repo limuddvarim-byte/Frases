@@ -626,6 +626,129 @@ try {
     await page.evaluate(() => window.rf.setSettings({ translateEnabled: false }));
   });
 
+  await step("Gerador de exemplos de uso: configurações, botão ao lado da contagem e só os exemplos", async () => {
+    const btn = page.locator(".list-head .ex-btn");
+    assert.equal(await btn.isVisible(), false, "desligado: sem botão");
+    const openSettingsAt = async (row) => {
+      await page.waitForSelector(".drawer", { state: "detached" });
+      await page.click('.icon-btn[aria-label^="Configurações"]');
+      await row.scrollIntoViewIfNeeded();
+    };
+    const closeSettings = async () => {
+      await page.keyboard.press("Escape");
+      await page.waitForSelector(".drawer", { state: "detached" });
+    };
+    const exRow = page.locator('.s-row:has(b:text-is("Gerador de exemplos de uso"))');
+    const markField = page.locator('.field:has(label:text-is("Destaque da expressão nos exemplos"))');
+    const colorField = page.locator('.field:has(label:text-is("Cor dos exemplos"))');
+    await openSettingsAt(exRow);
+    assert.equal(await markField.evaluate((e) => e.classList.contains("disabled")), true);
+    await exRow.locator(".switch").click();
+    await page.waitForSelector('.pill:has-text("Gerador de exemplos de uso ligado")');
+    assert.equal((await state()).settings.examplesEnabled, true);
+    assert.equal(await markField.evaluate((e) => e.classList.contains("disabled")), false);
+    // Negrito e verde: a prévia muda junto
+    await markField.locator('button:text-is("Negrito")').click();
+    await colorField.locator('.ex-swatch[aria-label="Verde"]').click();
+    let st = await state();
+    assert.equal(st.settings.examplesMark, "b");
+    assert.equal(st.settings.examplesColor, "green");
+    assert.equal(await colorField.locator(".ex-preview .ex-m.b").innerText(), "pick");
+    assert.equal(await colorField.locator(".ex-swatch-name").innerText(), "Verde");
+    await colorField.scrollIntoViewIfNeeded();
+    await shot("configuracoes_gerador_de_exemplos");
+    await closeSettings();
+
+    // O botão fica entre a contagem (e os ícones) e a busca
+    await btn.waitFor();
+    assert.equal(await btn.innerText(), "Exemplos de uso");
+    const order = await page.locator(".list-head > *").evaluateAll((els) => els.filter((e) => !e.hidden).map((e) => e.className || e.tagName));
+    const at = (c) => order.findIndex((x) => String(x).includes(c));
+    assert.ok(at("list-count") < at("ex-btn") && at("ex-btn") < at("search-wrap"), order.join(", "));
+    await btn.click();
+    const dlg = page.locator(".ex-dialog");
+    await dlg.waitFor();
+    const term = dlg.locator('input[aria-label="Palavra, expressão ou phrasal verb"]');
+    const def = dlg.locator("textarea");
+    assert.equal(await dlg.locator(".ex-num").innerText(), "5");
+    assert.equal(await dlg.locator(".ex-hint").innerText(), "exemplos para cada significado");
+    await term.fill("back away");
+    await def.fill("to move backwards away from something because you are afraid");
+    assert.equal(await dlg.locator(".ex-hint").innerText(), "exemplos com essa definição");
+    await shot("gerador_de_exemplos");
+    await dlg.locator(".ex-go").click();
+    await dlg.locator(".ex-item").first().waitFor();
+    // Só os exemplos: numerados, em itálico, na cor escolhida, com a expressão em negrito
+    assert.equal(await dlg.locator(".ex-form").isVisible(), false);
+    assert.equal(await dlg.locator(".ex-sense").count(), 0, "com definição não há título de significado");
+    const items = await dlg.locator(".ex-item").evaluateAll((els) => els.map((e) => e.textContent));
+    assert.equal(items.length, 5);
+    assert.equal(items[0], "1 - The dog barked, so I backed away.");
+    assert.match(items[4], /^5 - As the flames spread/);
+    const look = await dlg.locator(".ex-t").first().evaluate((e) => [getComputedStyle(e).fontStyle, getComputedStyle(e).color]);
+    assert.deepEqual(look, ["italic", "rgb(21, 128, 61)"]);
+    const mark = dlg.locator(".ex-m").first();
+    assert.equal(await mark.innerText(), "backed away");
+    assert.equal(await mark.evaluate((e) => getComputedStyle(e).fontWeight), "700");
+    await shot("exemplos_com_definicao");
+    // Clicar copia o exemplo, sem as marcas
+    await dlg.locator(".ex-item").nth(1).click();
+    await page.waitForSelector('.pill:has-text("Exemplo copiado")');
+    assert.equal(await clipboardText(), "He backed away from the snake.");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".ex-dialog", { state: "detached" });
+
+    // Sublinhado e azul do app (o padrão)
+    await openSettingsAt(markField);
+    await markField.locator('button:text-is("Sublinhado")').click();
+    await colorField.locator('.ex-swatch[aria-label="Azul"]').click();
+    await closeSettings();
+    await btn.click();
+    await dlg.waitFor();
+    // Sem definição: os exemplos vêm separados por significado
+    await term.fill("pick");
+    await dlg.locator('.ex-step[aria-label="Menos exemplos"]').click();
+    await dlg.locator('.ex-step[aria-label="Menos exemplos"]').click();
+    assert.equal(await dlg.locator(".ex-num").innerText(), "3");
+    await dlg.locator(".ex-go").click();
+    await dlg.locator(".ex-sense").first().waitFor();
+    assert.deepEqual(await dlg.locator(".ex-sense").allInnerTexts(), [
+      "To choose someone or something from a group.",
+      "To take or remove something with your fingers.",
+      "To harvest fruit or crops by hand.",
+    ]);
+    assert.deepEqual(await dlg.locator(".ex-ol").evaluateAll((ols) => ols.map((o) => o.children.length)), [3, 3, 3]);
+    assert.equal(await dlg.locator(".ex-ol").nth(1).locator(".ex-item").first().textContent(), "1 - He picked a flower.");
+    const u = dlg.locator(".ex-m").first();
+    assert.equal(await u.evaluate((e) => getComputedStyle(e).textDecorationLine), "underline");
+    assert.equal(await dlg.locator(".ex-t").first().evaluate((e) => getComputedStyle(e).color), "rgb(37, 87, 214)");
+    assert.equal(await dlg.locator(".ex-term").innerText(), "pick");
+    await shot("exemplos_por_significado");
+
+    // Definição errada: nenhum exemplo, para não aprender errado
+    await dlg.locator(".ex-back").click();
+    await dlg.locator(".ex-form").waitFor();
+    assert.equal(await term.inputValue(), "pick");
+    await def.fill("to cook food in an oven");
+    await dlg.locator(".ex-go").click();
+    await dlg.locator(".ex-err:not([hidden])").waitFor();
+    assert.equal(await dlg.locator(".ex-err-msg").innerText(), "Essa definição não está certa para “pick”. Os exemplos não foram gerados, para você não aprender errado.");
+    assert.equal(await dlg.locator(".ex-err-note").innerText(), "“Pick” means to choose or select, not to cook food in an oven.");
+    assert.equal(await dlg.locator(".ex-results").isVisible(), false);
+    await shot("exemplos_definicao_errada");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".ex-dialog", { state: "detached" });
+    st = await state();
+    assert.equal(st.settings.examplesCount, 3, "a última quantidade fica guardada");
+
+    // Desligado: o botão some
+    await openSettingsAt(exRow);
+    await exRow.locator(".switch").click();
+    await page.waitForSelector('.pill:has-text("Gerador de exemplos de uso desligado")');
+    await closeSettings();
+    assert.equal(await btn.isVisible(), false);
+  });
+
   await step("ler texto de uma imagem (OCR, sem internet)", async () => {
     const png = await page.evaluate(() => {
       const c = document.createElement("canvas");

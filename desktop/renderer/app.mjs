@@ -10,6 +10,7 @@ import { join } from "./lib/textjoin.mjs";
 import { icon } from "./lib/icons.mjs";
 import { reviewPrompt, meaningPrompt, boldParts, highlightParts, AI_TARGETS } from "./lib/prompts.mjs";
 import { glossHtml, meaningHtml, notesHtml, usageSummary, fmtCount, fmtUsd } from "./lib/gloss.mjs";
+import { EX_COLORS, EX_MIN, EX_MAX, TERM_MAX, DEF_MAX, clampCount, exColor, exMark, markSegments, plainExample } from "./lib/examples.mjs";
 import { Editor } from "./editor.mjs";
 
 const rf = window.rf;
@@ -478,6 +479,13 @@ function buildMain() {
   // Alto-falante (só com o áudio do ElevenLabs ligado): baixa o áudio de todas as frases
   ui.ttsBtn = h("button", { class: "icon-btn tts-btn", type: "button", hidden: true, onclick: () => onTtsAll() }, ic("speaker", 20));
   ui.ttsProg = h("span", { class: "tts-prog", hidden: true });
+  // Gerador de exemplos de uso (só com ele ligado nas configurações)
+  ui.exBtn = h(
+    "button",
+    { class: "ex-btn", type: "button", hidden: true, title: "Gerador de exemplos de uso", "aria-label": "Gerador de exemplos de uso", onclick: () => examplesDialog() },
+    ic("examples", 16),
+    h("span", { text: "Exemplos de uso" }),
+  );
   ui.list = h("div", { class: "list", role: "list" });
   watchSelection();
   ui.empty = h("div", { class: "empty" });
@@ -493,6 +501,7 @@ function buildMain() {
       ui.trProg,
       ui.ttsBtn,
       ui.ttsProg,
+      ui.exBtn,
       h("span", { class: "spacer" }),
       h("div", { class: "search-wrap" }, ic("search", 16), ui.search),
     ),
@@ -1180,6 +1189,157 @@ async function understandSel(sel) {
   }
 }
 
+// ---------- Gerador de exemplos de uso ----------
+
+/** Gerador de exemplos de uso ligado (precisa da chave da OpenAI). */
+const exOn = () => !!(S.settings.examplesEnabled && S.hasApiKey);
+
+/** Um exemplo com a palavra/expressão sublinhada ou em negrito, na cor escolhida. */
+function exampleLine(text, term, i, mark) {
+  const segs = markSegments(text, term).map((p) => (p.m ? h("span", { class: `ex-m ${mark}`, text: p.t }) : document.createTextNode(p.t)));
+  const plain = plainExample(text);
+  return h(
+    "li",
+    {
+      class: "ex-item",
+      title: "Clique para copiar",
+      tabindex: "0",
+      onclick: async () => {
+        await rf.copy({ text: plain });
+        pill("Exemplo copiado", "copy");
+      },
+      onkeydown: (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), e.currentTarget.click()),
+    },
+    h("span", { class: "ex-n", text: `${i + 1} - ` }),
+    h("span", { class: "ex-t", lang: "en" }, ...segs),
+  );
+}
+
+/** Tela do gerador: palavra/expressão, definição (opcional) e quantidade; depois, só os exemplos. */
+function examplesDialog() {
+  if (!exOn()) return;
+  const d = dialog({ label: "Gerador de exemplos de uso", cls: "ex-dialog" });
+  let count = clampCount(S.settings.examplesCount);
+  let busy = false;
+  const term = h("input", { class: "input", type: "text", maxlength: String(TERM_MAX), lang: "en", spellcheck: "false", autocomplete: "off", placeholder: "ex.: pick, back away, get off your high horse", "aria-label": "Palavra, expressão ou phrasal verb" });
+  const def = h("textarea", { class: "input ex-def", rows: "2", maxlength: String(DEF_MAX), lang: "en", spellcheck: "false", placeholder: "ex.: to move backwards because you are afraid", "aria-label": "Definição em inglês (opcional)" });
+  const num = h("span", { class: "ex-num", "aria-live": "polite" });
+  const minus = h("button", { class: "icon-btn ex-step", type: "button", title: "Menos", "aria-label": "Menos exemplos" }, ic("minus", 18));
+  const plus = h("button", { class: "icon-btn ex-step", type: "button", title: "Mais", "aria-label": "Mais exemplos" }, ic("plus", 18));
+  const hint = h("span", { class: "ex-hint" });
+  const errMsg = h("p", { class: "ex-err-msg" });
+  const errNote = h("p", { class: "ex-err-note", lang: "en" });
+  const err = h("div", { class: "ex-err", role: "alert", hidden: true }, errMsg, errNote);
+  const go = h("button", { class: "btn primary ex-go", type: "button" });
+  const renderCount = () => {
+    num.textContent = String(count);
+    minus.disabled = count <= EX_MIN;
+    plus.disabled = count >= EX_MAX;
+    hint.textContent = def.value.trim() ? (count === 1 ? "exemplo com essa definição" : "exemplos com essa definição") : count === 1 ? "exemplo para cada significado" : "exemplos para cada significado";
+  };
+  const step = (k) => {
+    count = clampCount(count + k);
+    renderCount();
+  };
+  minus.onclick = () => step(-1);
+  plus.onclick = () => step(1);
+  def.addEventListener("input", renderCount);
+  const setBusy = (v) => {
+    busy = v;
+    for (const el of [term, def, minus, plus]) el.disabled = v;
+    if (!v) renderCount();
+    go.disabled = v;
+    go.replaceChildren(...(v ? [h("span", { class: "spinner tiny" }), "Gerando exemplos…"] : [ic("examples", 18), "Gerar exemplos"]));
+  };
+  const showErr = (msg, note = "") => {
+    errMsg.textContent = msg;
+    errNote.textContent = note;
+    errNote.hidden = !note;
+    err.hidden = false;
+    replay(err, "shake");
+  };
+  const closeBtn = () => h("button", { class: "icon-btn", type: "button", title: "Fechar", "aria-label": "Fechar", onclick: () => d.close() }, ic("close", 20));
+
+  const form = h(
+    "div",
+    { class: "ex-form" },
+    h("div", { class: "ex-head" }, ic("examples", 20), h("h3", { text: "Gerador de exemplos de uso" }), h("span", { class: "spacer" }), closeBtn()),
+    h("label", { class: "ex-field" }, h("span", { text: "Palavra / Expressão / Phrasal verb" }), term),
+    h("label", { class: "ex-field" }, h("span", {}, "Definição ", h("i", { text: "(em inglês, opcional)" })), def),
+    h("div", { class: "ex-field" }, h("span", { text: "Quantidade de exemplos" }), h("div", { class: "ex-count" }, minus, num, plus, hint)),
+    err,
+    h("div", { class: "ex-actions" }, go),
+  );
+  const results = h("div", { class: "ex-results", hidden: true });
+  d.box.append(form, results);
+
+  const showForm = () => {
+    results.hidden = true;
+    results.replaceChildren();
+    form.hidden = false;
+    d.box.classList.remove("showing");
+    term.focus();
+    term.select();
+  };
+  const showResults = (t, hasDef, senses) => {
+    const mark = exMark(S.settings.examplesMark);
+    const list = h("div", { class: "ex-list" });
+    list.style.setProperty("--ex-color", exColor(S.settings.examplesColor)[2]);
+    for (const s of senses) {
+      // Sem definição: os exemplos separados por significado
+      if (!hasDef && s.d) list.append(h("p", { class: "ex-sense", lang: "en", text: s.d }));
+      list.append(h("ol", { class: "ex-ol" }, ...s.ex.map((e, i) => exampleLine(e, t, i, mark))));
+    }
+    results.replaceChildren(
+      h(
+        "div",
+        { class: "ex-head" },
+        h("button", { class: "btn ghost small ex-back", type: "button", title: "Gerar outros exemplos", onclick: showForm }, ic("back", 16), "Nova busca"),
+        h("b", { class: "ex-term", lang: "en", text: t }),
+        h("span", { class: "spacer" }),
+        closeBtn(),
+      ),
+      list,
+    );
+    form.hidden = true;
+    results.hidden = false;
+    d.box.classList.add("showing");
+    list.focus?.();
+  };
+  go.onclick = async () => {
+    if (busy) return;
+    const t = term.value.replace(/\s+/g, " ").trim();
+    const df = def.value.replace(/\s+/g, " ").trim();
+    if (!t) {
+      replay(term, "shake");
+      return term.focus();
+    }
+    err.hidden = true;
+    setBusy(true);
+    if (count !== S.settings.examplesCount) setSettings({ examplesCount: count });
+    const r = await rf.gptExamples(t, df, count);
+    if (d.layer.closed) return;
+    setBusy(false);
+    if (r?.ok) return showResults(t, !!df, r.senses);
+    if (r?.why) return showErr(r.error, r.note);
+    showErr(r?.error || "Não deu para gerar os exemplos agora. Tente de novo.");
+    if (r?.keyProblem) {
+      d.close();
+      gptError(r, "gerar exemplos");
+    }
+  };
+  for (const el of [term, def]) {
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        go.click();
+      }
+    });
+  }
+  setBusy(false);
+  setTimeout(() => term.focus(), 50);
+}
+
 /** Abre o ChatGPT, o Claude ou o Gemini com o pedido (em inglês) e deixa o pedido copiado para colar. */
 async function askAi(target, prompt) {
   await rf.copy({ text: prompt });
@@ -1203,6 +1363,7 @@ let trProgress = null;
 
 function renderTranslate() {
   if (!ui.trBtn) return;
+  ui.exBtn.hidden = !exOn();
   const on = trOn();
   ui.trBtn.hidden = !on;
   ui.trProg.hidden = !on || !trProgress;
@@ -1595,6 +1756,7 @@ async function setSettings(patch) {
   if (ui.aiSwitch) ui.aiSwitch.input.checked = !!S.settings.aiEnabled;
   if ("dailyGoal" in patch) refreshCounters();
   if ("ttsEnabled" in patch) renderTts(true);
+  if ("examplesEnabled" in patch) renderTranslate();
   if ("translateEnabled" in patch || "exprEnabled" in patch || "ctxEnabled" in patch) {
     renderTranslate();
     renderList(false);
@@ -2181,6 +2343,59 @@ function openSettings(focusKey = null, openKey = false) {
     return f;
   };
   const ctxLang = langField("ctxLang", "Explicações do Selecionador em");
+  // Gerador de exemplos de uso: liga o botão ao lado da contagem; destaque e cor dos exemplos
+  const exSw = toggle(exOn(), async (v) => {
+    exSw.input.checked = false;
+    if (v && !S.hasApiKey && !(await apiKeyDialog())) return renderGptRows();
+    await setSettings({ examplesEnabled: v });
+    renderGptRows();
+    pill(exOn() ? "Gerador de exemplos de uso ligado: o botão fica ao lado da contagem de frases" : "Gerador de exemplos de uso desligado", "examples");
+  }, "Gerador de exemplos de uso");
+  const exPreview = h("p", { class: "ex-preview", lang: "en" });
+  const exMarkSeg = h("div", { class: "segment", role: "radiogroup", "aria-label": "Destaque da expressão nos exemplos" });
+  const exColorRow = h("div", { class: "ex-swatches", role: "radiogroup", "aria-label": "Cor dos exemplos" });
+  const renderExLook = () => {
+    const mark = exMark(S.settings.examplesMark);
+    const color = exColor(S.settings.examplesColor);
+    exMarkSeg.replaceChildren(
+      ...[["u", "Sublinhado"], ["b", "Negrito"]].map(([v, t]) =>
+        h("button", {
+          type: "button",
+          role: "radio",
+          "aria-checked": String(mark === v),
+          class: mark === v ? "sel" : "",
+          text: t,
+          onclick: async () => {
+            await setSettings({ examplesMark: v });
+            renderExLook();
+          },
+        }),
+      ),
+    );
+    exColorRow.replaceChildren(
+      ...EX_COLORS.map(([k, name, hex]) =>
+        h("button", {
+          type: "button",
+          role: "radio",
+          class: `ex-swatch${color[0] === k ? " sel" : ""}`,
+          style: `--sw:${hex}`,
+          title: name,
+          "aria-label": name,
+          "aria-checked": String(color[0] === k),
+          onclick: async () => {
+            await setSettings({ examplesColor: k });
+            renderExLook();
+          },
+        }),
+      ),
+      h("span", { class: "ex-swatch-name", text: color[1] }),
+    );
+    exPreview.style.setProperty("--ex-color", color[2]);
+    exPreview.replaceChildren(h("span", { class: "ex-n", text: "1 - " }), h("span", { class: "ex-t" }, "I always ", h("span", { class: `ex-m ${mark}`, text: "pick" }), " the window seat."));
+  };
+  renderExLook();
+  const exMarkField = h("div", { class: "field" }, h("label", { text: "Destaque da expressão nos exemplos" }), exMarkSeg);
+  const exColorField = h("div", { class: "field" }, h("label", { text: "Cor dos exemplos" }), exColorRow, exPreview);
   const renderGptRows = () => {
     keyRow.sub.textContent = S.hasApiKey ? "Configurada" : "Não configurada";
     aiSw.input.checked = !!S.settings.aiEnabled;
@@ -2188,7 +2403,11 @@ function openSettings(focusKey = null, openKey = false) {
     exprSw.input.checked = exprOn();
     ctxSw.input.checked = ctxOn();
     ctxLang.classList.toggle("disabled", !ctxOn());
+    exSw.input.checked = exOn();
+    exMarkField.classList.toggle("disabled", !exOn());
+    exColorField.classList.toggle("disabled", !exOn());
   };
+  renderGptRows();
   section(
     "ai",
     "ChatGPT (API da OpenAI)",
@@ -2200,11 +2419,14 @@ function openSettings(focusKey = null, openKey = false) {
       row("book", "", "Identificador de expressões", "Sublinha as expressões e phrasal verbs na frase e na tradução linha a linha", exprSw),
       row("highlighter", "", "Selecionador de contexto", "Selecione uma palavra, letra ou parte da frase e clique em “Entender significado”: a tradução e a explicação", ctxSw),
       ctxLang,
+      row("examples", "", "Gerador de exemplos de uso", "Botão ao lado da contagem: exemplos de uma palavra, expressão ou phrasal verb, do fácil ao difícil", exSw),
+      exMarkField,
+      exColorField,
       keyRow,
     ),
     h("p", {
       class: "s-note",
-      text: `Sempre o modelo ${S.gpt.model}, com respostas curtas para gastar poucos tokens. Meaning: clique com o botão direito numa frase com uma palavra em negrito ou sublinhado e escolha “Meaning”: a explicação em inglês fica embaixo da frase, em itálico. O Identificador de expressões só sublinha as expressões que a tradução linha a linha já marcou (não gasta tokens). O Identificador e o Selecionador de contexto não funcionam juntos: ligar um desliga o outro. No Selecionador em Inglês vem só a explicação, em inglês, sem tradução.`,
+      text: `Sempre o modelo ${S.gpt.model}, com respostas curtas para gastar poucos tokens. Meaning: clique com o botão direito numa frase com uma palavra em negrito ou sublinhado e escolha “Meaning”: a explicação em inglês fica embaixo da frase, em itálico. O Identificador de expressões só sublinha as expressões que a tradução linha a linha já marcou (não gasta tokens). O Identificador e o Selecionador de contexto não funcionam juntos: ligar um desliga o outro. No Selecionador em Inglês vem só a explicação, em inglês, sem tradução. O Gerador de exemplos de uso pede e recebe tudo em inglês; se a definição escrita estiver errada para a palavra, os exemplos não são gerados, para você não aprender errado.`,
     }),
   );
 

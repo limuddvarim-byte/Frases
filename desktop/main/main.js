@@ -554,6 +554,16 @@ function handlers() {
       return gptFail(e);
     }
   });
+  // Gerador de exemplos de uso: exemplos de uma palavra, phrasal verb ou expressão (tudo em inglês)
+  ipcMain.handle("gpt:examples", async (_e, term, def, n) => {
+    const key = secure.gptKey();
+    if (!key) return { error: "Coloque a chave da API da OpenAI nas configurações para gerar exemplos.", keyProblem: true };
+    try {
+      return await ai.examples(key, String(term ?? ""), String(def ?? ""), n, gptOpts());
+    } catch (e) {
+      return gptFail(e);
+    }
+  });
   // Tira a tradução ("tr", com as explicações antigas do Identificador) ou o meaning ("mn") de uma frase
   ipcMain.handle("gpt:clear", (_e, id, which) => {
     if (which !== "tr" && which !== "mn") return null;

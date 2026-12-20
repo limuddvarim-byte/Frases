@@ -5,6 +5,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { DEFAULT_SYNC_URL } from "./sync.js";
 import { cleanChunks, cleanMeaning, cleanNotes, explainLang } from "./ai.js";
+import { clampCount, exColor, exMark } from "../renderer/lib/examples.mjs";
 
 export const ACTIVE = 0, LEARNED = 1, DELETED = 2;
 
@@ -39,6 +40,12 @@ const DEFAULT_SETTINGS = {
   exprEnabled: false,
   ctxEnabled: false,
   ctxLang: "pt",
+  // Gerador de exemplos de uso (botão ao lado da contagem de frases): destaque da expressão nos
+  // exemplos ("u" sublinhado ou "b" negrito), cor dos exemplos e a última quantidade escolhida
+  examplesEnabled: false,
+  examplesMark: "u",
+  examplesColor: "blue",
+  examplesCount: 5,
   // Consumo do ChatGPT neste computador: tokens e dólares (preço do gpt-6-luna)
   gptUsage: null,
   // Saldo da conta da OpenAI informado pelo usuário (US$) e quanto foi gasto desde então
@@ -271,6 +278,10 @@ export class Store {
       else if (OWN.has(k)) continue; // só pelos próprios métodos
       else if (k === "ttsEnabled") s.ttsEnabled = !!v && !!s.ttsVoiceId;
       else if (k === "ctxLang") s.ctxLang = explainLang(v);
+      else if (k === "examplesEnabled") s.examplesEnabled = !!v;
+      else if (k === "examplesMark") s.examplesMark = exMark(v);
+      else if (k === "examplesColor") s.examplesColor = exColor(v)[0];
+      else if (k === "examplesCount") s.examplesCount = clampCount(v);
       else if (k === "exprEnabled") {
         s.exprEnabled = !!v;
         // Não dá para usar junto com o Selecionador de contexto; e sublinha as partes da tradução

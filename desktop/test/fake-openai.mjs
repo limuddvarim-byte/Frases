@@ -46,6 +46,48 @@ function gloss(line) {
   return { t: c.map((k) => k.p).join(" "), c, n: [] };
 }
 
+// Gerador de exemplos de uso: alguns termos com exemplos de verdade (para as capturas de tela)
+const EXAMPLES = {
+  "back away": [
+    {
+      d: "To move backward from something, often because you are afraid.",
+      ex: [
+        "The dog barked, so I [[backed away]].",
+        "He [[backed away]] from the snake.",
+        "When the stranger shouted, Mia [[backed away]] slowly.",
+        "The horse kicked at the fence, and the children [[backed away]] in fear.",
+        "As the flames spread across the kitchen, everyone [[backed away]] from the doorway and called for help.",
+      ],
+    },
+  ],
+  pick: [
+    { d: "To choose someone or something from a group.", ex: ["You can [[pick]] any seat you like.", "Maya [[picked]] the blue jacket because it matched her shoes.", "We need to [[pick]] a date for the trip, so check your calendar and tell me what works."] },
+    { d: "To take or remove something with your fingers.", ex: ["He [[picked]] a flower.", "She [[picked]] the loose thread from her sweater before leaving.", "I [[picked]] the splinter out of my finger with tweezers, then cleaned the tiny cut."] },
+    { d: "To harvest fruit or crops by hand.", ex: ["We [[picked]] apples at the farm.", "They [[pick]] strawberries every summer.", "The farm lets visitors [[pick]] their own berries, then pay for what they take home."] },
+  ],
+  // Sem as marcas [[ ]]: o app procura o termo no exemplo
+  "keep on": [{ d: "To continue doing something.", ex: ["Please keep on talking.", "He kept on working after dinner.", "Keep on trying, friend."] }],
+};
+
+function examples(input) {
+  const term = /^Term: (.*)$/m.exec(input)?.[1] || "";
+  const def = /^Definition: (.*)$/m.exec(input)?.[1] || "(none)";
+  const n = Number(/^Examples per meaning: (\d+)$/m.exec(input)?.[1] || 3);
+  const t = term.toLowerCase();
+  const no = (why, note) => ({ ok: false, why, note, senses: [] });
+  if (t === "blorfing" || t === "pegar") return no(t === "pegar" ? "not_english" : "unknown_term", t === "pegar" ? "“Pegar” is a Portuguese word, not an English term." : "“Blorfing” is not a recognized English word or expression.");
+  if (def !== "(none)" && /[áéíóúãõç]|\b(se|de|com|para|algo)\b/i.test(def)) return no("not_english", "The definition is in Portuguese; please write it in English.");
+  if (t === "pick" && /cook|oven/.test(def)) return no("wrong_definition", "“Pick” means to choose or select, not to cook food in an oven.");
+  const fill = (s) => {
+    const ex = [...s.ex];
+    for (let k = ex.length; k < n + 1; k++) ex.push(`Example ${k + 1} with [[${term}]].`);
+    // Um exemplo a mais do que o pedido: o app corta
+    return { d: s.d, ex: ex.slice(0, n + 1) };
+  };
+  const senses = (EXAMPLES[t] || [{ d: `A meaning of “${term}”.`, ex: [] }]).map(fill);
+  return { ok: true, why: "none", note: "", senses: def === "(none)" ? senses : [{ ...senses[0], d: def }] };
+}
+
 function respond(body) {
   const name = body?.text?.format?.name;
   const input = String(body?.input || "");
@@ -97,6 +139,8 @@ function respond(body) {
         : { s: sel, f, tr: `tradução de “${sel}”`, d: pt ? `Explicação em português de “${sel}” nesta frase.` : `“${sel}” explained in simple English.`, ex: `An example with “${sel}”.` };
     // O formato em inglês não tem tradução
     if (!pt) delete out.tr;
+  } else if (name === "examples") {
+    out = examples(input);
   } else if (name === "meaning") {
     const parts = [...(/Explain: (.*)$/m.exec(input)?.[1] || "").matchAll(/\*\*(.+?)\*\*/g)].map((m) => m[1]);
     out = {

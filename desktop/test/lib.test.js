@@ -169,3 +169,47 @@ test("apagar frases de um dia: as frases da lista separadas por dia, do mais nov
   // Virada do mês
   assert.equal(dayLabel(new Date(2026, 10, 30).getTime(), new Date(2026, 11, 1, 8)), "Ontem");
 });
+
+// ---------- Gerador de exemplos de uso ----------
+import { markSegments, plainExample, clampCount, exColor, exMark, exProblem, parseExamples, EX_COLORS } from "../renderer/lib/examples.mjs";
+
+test("exemplos: a expressão entre [[ ]] vira um pedaço marcado; partes separadas também", () => {
+  assert.deepEqual(markSegments("The dog barked, so I [[backed away]]."), [
+    { t: "The dog barked, so I ", m: false },
+    { t: "backed away", m: true },
+    { t: ".", m: false },
+  ]);
+  assert.deepEqual(markSegments("Can you [[pick]] me [[up]]?"), [
+    { t: "Can you ", m: false },
+    { t: "pick", m: true },
+    { t: " me ", m: false },
+    { t: "up", m: true },
+    { t: "?", m: false },
+  ]);
+  // Sem marcas: procura o termo; marcas soltas somem
+  assert.deepEqual(markSegments("Please Keep on talking.", "keep on"), [
+    { t: "Please ", m: false },
+    { t: "Keep on", m: true },
+    { t: " talking.", m: false },
+  ]);
+  assert.deepEqual(markSegments("He kept on [[working", "keep on"), [{ t: "He kept on working", m: false }]);
+  assert.equal(plainExample("Can you [[pick]] me [[up]]?"), "Can you pick me up?");
+});
+
+test("exemplos: quantidade, cor e destaque válidos; resposta limpa e cortada", () => {
+  assert.deepEqual([clampCount(0), clampCount(1), clampCount(7.4), clampCount(99), clampCount("x")], [5, 1, 7, 20, 5]);
+  assert.equal(exColor("purple")[2], "#7c3aed");
+  assert.equal(exColor("nada")[0], "blue");
+  assert.equal(EX_COLORS[0][0], "blue", "a padrão é o azul do app");
+  assert.deepEqual([exMark("b"), exMark("u"), exMark("")], ["b", "u", "u"]);
+  const got = parseExamples({ ok: true, why: "none", note: "", senses: [
+    { d: " To choose. ", ex: ["A [[pick]].", "  ", "B [[pick]].", "C [[pick]]."] },
+    { d: "Empty", ex: [] },
+  ] }, 2, false);
+  assert.deepEqual(got, { ok: true, senses: [{ d: "To choose.", ex: ["A [[pick]].", "B [[pick]]."] }] });
+  // Com definição: só um significado
+  assert.equal(parseExamples({ ok: true, senses: [{ d: "a", ex: ["x"] }, { d: "b", ex: ["y"] }] }, 3, true).senses.length, 1);
+  assert.deepEqual(parseExamples({ ok: false, why: "wrong_definition", note: " It means X. " }, 3, true), { ok: false, why: "wrong_definition", note: "It means X." });
+  assert.equal(parseExamples(null, 3, true).why, "unknown_term");
+  assert.match(exProblem("wrong_definition", "pick"), /não está certa para “pick”/);
+});

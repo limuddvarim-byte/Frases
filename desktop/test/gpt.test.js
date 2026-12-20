@@ -454,3 +454,81 @@ test("tradução em HTML: as expressões marcadas para o Identificador sublinhar
   assert.match(html, /<span class="ge" data-s="0"><span>I gotta<\/span><\/span>/);
   assert.match(html, /<span class="ge" data-s="8"><span>take off now<\/span><\/span>/);
 });
+
+// ---------- Gerador de exemplos de uso ----------
+
+/** Resumo das instruções do gerador de exemplos (o mesmo no teste do Android). */
+const EXAMPLES_PROMPT_HASH = "7bff660537df4e2d";
+
+test("Gerador de exemplos: instruções em inglês iguais às do Android; pedido curto e limite justo", () => {
+  const hash = crypto.createHash("sha256").update(ai.EXAMPLES_PROMPT).digest("hex").slice(0, 16);
+  assert.equal(hash, EXAMPLES_PROMPT_HASH);
+  // Definição errada, termo que não existe ou definição em português: nenhum exemplo
+  assert.match(ai.EXAMPLES_PROMPT, /never write examples when there is a problem/);
+  assert.match(ai.EXAMPLES_PROMPT, /wrong_definition/);
+  assert.match(ai.EXAMPLES_PROMPT, /from short and easy to long and hard/);
+  assert.match(ai.EXAMPLES_PROMPT, /wrap the term between \[\[ and \]\]/);
+  assert.doesNotMatch(ai.EXAMPLES_PROMPT, /[áéíóúãõç]/i, "as instruções vão em inglês");
+  assert.equal(ai.examplesInput("  back   away ", "", 5), "Term: back away\nDefinition: (none)\nExamples per meaning: 5");
+  assert.equal(ai.examplesInput("pick", "to choose", 99), "Term: pick\nDefinition: to choose\nExamples per meaning: 20");
+  assert.equal(ai.examplesInput("pick", "", 0), "Term: pick\nDefinition: (none)\nExamples per meaning: 5");
+  assert.equal(ai.examplesLimit(5, true), 600);
+  assert.equal(ai.examplesLimit(20, false), 7500);
+  assert.deepEqual(ai.EXAMPLES_SCHEMA.required, ["ok", "why", "note", "senses"]);
+});
+
+test("Gerador de exemplos: com definição, sem definição (por significado) e só a quantidade pedida", async () => {
+  calls.length = 0;
+  let used = null;
+  const one = await ai.examples(FAKE_KEY, "back away", "to move backwards because you are afraid", 3, opts({ onUsage: (u, name) => (used = name) }));
+  assert.equal(one.ok, true);
+  assert.equal(one.senses.length, 1);
+  assert.equal(one.senses[0].ex.length, 3, "a resposta trouxe 4: o app mostra só os 3 pedidos");
+  assert.equal(one.senses[0].ex[0], "The dog barked, so I [[backed away]].");
+  assert.equal(used, "examples");
+  const body = calls.at(-1).body;
+  assert.equal(body.text.format.name, "examples");
+  assert.equal(body.input, "Term: back away\nDefinition: to move backwards because you are afraid\nExamples per meaning: 3");
+  assert.equal(body.max_output_tokens, 300 + 3 * 60);
+  // Sem definição: um grupo para cada significado, cada um com a quantidade pedida
+  const many = await ai.examples(FAKE_KEY, "pick", "", 2, opts());
+  assert.deepEqual(many.senses.map((s) => s.d), ["To choose someone or something from a group.", "To take or remove something with your fingers.", "To harvest fruit or crops by hand."]);
+  assert.ok(many.senses.every((s) => s.ex.length === 2));
+  assert.equal(calls.at(-1).body.max_output_tokens, 300 + 6 * 2 * 60);
+});
+
+test("Gerador de exemplos: definição errada, em português ou termo que não existe não geram nada", async () => {
+  const wrong = await ai.examples(FAKE_KEY, "pick", "to cook food in an oven", 3, opts());
+  assert.equal(wrong.ok, false);
+  assert.equal(wrong.why, "wrong_definition");
+  assert.equal(wrong.senses, undefined);
+  assert.match(wrong.error, /Essa definição não está certa para “pick”/);
+  assert.match(wrong.note, /means to choose/);
+  const pt = await ai.examples(FAKE_KEY, "back away", "se afastar de algo com medo", 3, opts());
+  assert.equal(pt.why, "not_english");
+  assert.match(pt.error, /Escreva em inglês/);
+  const unknown = await ai.examples(FAKE_KEY, "blorfing", "", 3, opts());
+  assert.equal(unknown.why, "unknown_term");
+  assert.match(unknown.error, /“blorfing” não parece uma palavra/);
+  // Antes de pedir: termo vazio ou grande demais
+  const before = calls.length;
+  await assert.rejects(ai.examples(FAKE_KEY, "   ", "", 3, opts()), /Escreva uma palavra/);
+  await assert.rejects(ai.examples(FAKE_KEY, "x".repeat(81), "", 3, opts()), /até 80 letras/);
+  await assert.rejects(ai.examples(FAKE_KEY, "pick", "y".repeat(301), 3, opts()), /até 300 letras/);
+  assert.equal(calls.length, before, "nada foi enviado à OpenAI");
+});
+
+test("Gerador de exemplos: configurações (destaque, cor e quantidade) ficam dentro do permitido", () => {
+  let t = 1000;
+  const st = new Store(tmp(), { now: () => ++t });
+  assert.equal(st.settings.examplesEnabled, false);
+  assert.equal(st.settings.examplesMark, "u");
+  assert.equal(st.settings.examplesColor, "blue");
+  assert.equal(st.settings.examplesCount, 5);
+  st.setSettings({ examplesEnabled: 1, examplesMark: "b", examplesColor: "green", examplesCount: 12 });
+  assert.deepEqual([st.settings.examplesEnabled, st.settings.examplesMark, st.settings.examplesColor, st.settings.examplesCount], [true, "b", "green", 12]);
+  st.setSettings({ examplesMark: "x", examplesColor: "pink", examplesCount: 500 });
+  assert.deepEqual([st.settings.examplesMark, st.settings.examplesColor, st.settings.examplesCount], ["u", "blue", 20]);
+  st.setSettings({ examplesCount: -3 });
+  assert.equal(st.settings.examplesCount, 5);
+});
