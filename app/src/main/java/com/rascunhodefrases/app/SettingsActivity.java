@@ -63,7 +63,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
     private TextView exMarkValue, exColorValue, exPreview;
     private View exColorDot;
     private TextView goalValue, lockAfterValue, apiKeyValue, ctxLangValue, gptUsedSub, gptBalanceValue, gptLeftSub, bioSub, versionText, updateSub, elevenKeyValue, voiceValue, audioFolderValue;
-    private MaterialSwitch switchLock, switchBio, switchAi, switchTranslate, switchExpr, switchCtx, switchExamples, switchMerge, switchAnim, switchTts;
+    private MaterialSwitch switchLock, switchBio, switchAi, switchTranslate, switchTranslateAuto, switchExpr, switchCtx, switchExamples, switchMerge, switchAnim, switchTts;
     private PhraseAudio audio;
     /** Ligando o áudio: a chave e a voz ainda estão sendo pedidas, o botão fica ligado enquanto isso. */
     private boolean ttsSetup;
@@ -99,6 +99,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         gptBalanceValue = findViewById(R.id.gptBalanceValue);
         gptLeftSub = findViewById(R.id.gptLeftSub);
         switchTranslate = findViewById(R.id.switchTranslate);
+        switchTranslateAuto = findViewById(R.id.switchTranslateAuto);
         switchExpr = findViewById(R.id.switchExpr);
         switchCtx = findViewById(R.id.switchCtx);
         ctxLangValue = findViewById(R.id.ctxLangValue);
@@ -212,6 +213,15 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
             prefs.setTranslateEnabled(on);
             Ui.pill(this, on ? "Tradução linha a linha ligada · o botão fica ao lado da contagem" : "Tradução linha a linha desligada", R.drawable.ic_translate);
             bind();
+        });
+        rowToggles(R.id.rowTranslateAuto, switchTranslateAuto);
+        switchTranslateAuto.setOnCheckedChangeListener((b, on) -> {
+            if (binding) return;
+            if (on && !prefs.hasGptKey()) {
+                showApiKeyDialog(() -> setTranslateAuto(true));
+                return;
+            }
+            setTranslateAuto(on);
         });
         // Identificador de expressões e Selecionador de contexto: ligar um desliga o outro
         rowToggles(R.id.rowExpr, switchExpr);
@@ -351,6 +361,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         apiKeyValue.setText(prefs.hasGptKey() ? "Configurada" : "Não configurada");
         apiKeyValue.setTextColor(Ui.color(this, prefs.hasGptKey() ? R.color.teal : R.color.orange));
         switchTranslate.setChecked(prefs.translateOn());
+        switchTranslateAuto.setChecked(prefs.translateAuto());
         switchExpr.setChecked(prefs.exprOn());
         switchCtx.setChecked(prefs.ctxOn());
         ctxLangValue.setText(langName(prefs.ctxLang()));
@@ -737,6 +748,12 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         Ui.pill(this, !on ? "Selecionador de contexto desligado"
                 : hadExpr ? "Selecionador de contexto ligado · o Identificador de expressões foi desligado"
                 : "Selecionador de contexto ligado · segure parte de uma frase", R.drawable.ic_highlighter);
+        bind();
+    }
+
+    private void setTranslateAuto(boolean on) {
+        prefs.setTranslateAuto(on);
+        Ui.pill(this, prefs.translateAuto() ? "Tradução automática ligada · toda frase nova já vem com a tradução linha a linha" : "Tradução automática desligada", R.drawable.ic_translate);
         bind();
     }
 

@@ -263,8 +263,21 @@ public final class Prefs {
     public void setTranslateEnabled(boolean v) {
         boolean on = v && hasGptKey();
         android.content.SharedPreferences.Editor e = s.edit().putBoolean("translate_enabled", on);
-        // Sem tradução, sem o Identificador de expressões (as explicações vêm com a tradução)
-        if (!on) e.putBoolean("expr_enabled", false);
+        // Sem tradução, sem o Identificador de expressões e sem a tradução automática
+        if (!on) e.putBoolean("expr_enabled", false).putBoolean("translate_auto", false);
+        e.apply();
+    }
+
+    /** Tradução linha a linha automática: toda frase nova já vai para o ChatGPT ao salvar. */
+    public boolean translateAuto() {
+        return s.getBoolean("translate_auto", false) && translateOn();
+    }
+
+    /** Ligar a automática liga a tradução linha a linha (o botão e as traduções embaixo das frases). */
+    public void setTranslateAuto(boolean v) {
+        boolean on = v && hasGptKey();
+        android.content.SharedPreferences.Editor e = s.edit().putBoolean("translate_auto", on);
+        if (on) e.putBoolean("translate_enabled", true);
         e.apply();
     }
 

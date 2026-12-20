@@ -1978,6 +1978,81 @@ public class ScreensTest {
         }
     }
 
+    /** Tradução linha a linha automática: cada frase nova já vai para o ChatGPT ao salvar. */
+    @Test
+    public void autoTranslateTranslatesEachNewPhrase() {
+        AiAudioTest.useTestKey();
+        FakeOpenAi fake = new FakeOpenAi();
+        OpenAi.Http real = OpenAi.http;
+        OpenAi.http = fake;
+        Prefs prefs = Prefs.get(ctx);
+        boolean ai = prefs.aiEnabled();
+        try {
+            prefs.setAiEnabled(false);
+            prefs.setGptKey(FakeOpenAi.KEY);
+            prefs.setTranslateEnabled(false);
+            // Ligar a automática liga a tradução linha a linha junto
+            try (ActivityScenario<SettingsActivity> sc = ActivityScenario.launch(SettingsActivity.class)) {
+                sc.onActivity(a -> {
+                    idle();
+                    com.google.android.material.materialswitch.MaterialSwitch auto = a.findViewById(R.id.switchTranslateAuto);
+                    assertFalse(auto.isChecked());
+                    a.findViewById(R.id.rowTranslateAuto).performClick();
+                    idle();
+                    assertTrue(prefs.translateAuto());
+                    assertTrue(prefs.translateOn());
+                    assertTrue(auto.isChecked());
+                    assertTrue(((com.google.android.material.materialswitch.MaterialSwitch) a.findViewById(R.id.switchTranslate)).isChecked());
+                });
+            }
+            try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+                sc.onActivity(a -> {
+                    idle();
+                    a.findViewById(R.id.editorHeader).performClick();
+                    idle();
+                    RichEditText et = a.findViewById(R.id.editText);
+                    PhraseDb db = PhraseDb.get(a);
+                    // Salvar já pede a tradução, sem tocar no botão de tradução
+                    et.setText("She has a red car.");
+                    a.findViewById(R.id.btnSave).performClick();
+                    AiAudioTest.waitFor(() -> translated(db, "She has a red car.") && !GptJobs.get(a).translating());
+                    assertEquals("She has a red car.", FakeOpenAi.translatedLine(fake.last().body));
+                    assertEquals(1, fake.count("/v1/responses"));
+                    // Duas frases seguidas: as duas são traduzidas, uma depois da outra
+                    et.setText("Does she know you?");
+                    a.findViewById(R.id.btnSave).performClick();
+                    et.setText("I don't know what you're talking about.");
+                    a.findViewById(R.id.btnSave).performClick();
+                    AiAudioTest.waitFor(() -> translated(db, "Does she know you?") && translated(db, "I don't know what you're talking about.") && !GptJobs.get(a).translating());
+                    assertTrue(fake.count("/v1/responses") <= 3);
+                    // Desligar a tradução linha a linha desliga a automática; frase nova sem a automática não vai ao ChatGPT
+                    prefs.setTranslateEnabled(false);
+                    assertFalse(prefs.translateAuto());
+                    prefs.setTranslateEnabled(true);
+                    int before = fake.count("/v1/responses");
+                    et.setText("We should hang out sometime.");
+                    a.findViewById(R.id.btnSave).performClick();
+                    idle();
+                    assertFalse(GptJobs.get(a).translating());
+                    assertEquals(before, fake.count("/v1/responses"));
+                    assertFalse(translated(db, "We should hang out sometime."));
+                });
+            }
+        } finally {
+            OpenAi.http = real;
+            prefs.setTranslateAuto(false);
+            prefs.setTranslateEnabled(false);
+            prefs.setAiEnabled(ai);
+            prefs.setGptKey(null);
+            prefs.resetGptUsage(0);
+        }
+    }
+
+    private static boolean translated(PhraseDb db, String plain) {
+        for (Phrase p : db.active()) if (plain.equals(p.plain)) return p.tr != null;
+        return false;
+    }
+
     /** O número e o texto de um exemplo do gerador ("1 - The dog barked..."). */
     private static String exampleText(View row) {
         return ((TextView) row.findViewWithTag("n")).getText().toString() + ((TextView) row.findViewWithTag("t")).getText().toString();

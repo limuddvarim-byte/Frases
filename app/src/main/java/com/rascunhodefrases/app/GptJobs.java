@@ -35,6 +35,10 @@ public final class GptJobs {
     private final Handler main = new Handler(Looper.getMainLooper());
     private Listener listener;
     private volatile boolean running, cancel;
+    /** A tradução andando é a automática (de frases novas); lastAuto: a que acabou de terminar. */
+    private volatile boolean auto, lastAuto;
+    /** Frases novas esperando a tradução automática (só na linha principal). */
+    private final java.util.LinkedHashSet<Long> autoPending = new java.util.LinkedHashSet<>();
     private volatile int done, total;
     private volatile long meaningFor = -1;
 
@@ -48,6 +52,33 @@ public final class GptJobs {
 
     public boolean translating() {
         return running;
+    }
+
+    /** A tradução que acabou de terminar era a automática (de uma frase nova). */
+    public boolean lastAuto() {
+        return lastAuto;
+    }
+
+    /**
+     * Tradução linha a linha automática: a frase nova vai para o ChatGPT logo depois de salvar. Se uma
+     * tradução já estiver andando, espera a vez (as frases novas vão juntas no mesmo pedido).
+     */
+    public void translateNew(long id) {
+        autoPending.add(id);
+        kickAuto();
+    }
+
+    private void kickAuto() {
+        if (running || autoPending.isEmpty()) return;
+        List<Phrase> list = new ArrayList<>();
+        PhraseDb db = PhraseDb.get(app);
+        for (long id : autoPending) {
+            Phrase p = db.find(id);
+            if (p != null) list.add(p);
+        }
+        autoPending.clear();
+        if (list.isEmpty() || !Prefs.get(app).translateAuto()) return;
+        translate(list, false, true);
     }
 
     public int done() {
@@ -77,7 +108,12 @@ public final class GptJobs {
 
     /** Traduz as frases (com force, traduz de novo as que já têm tradução). */
     public boolean translate(List<Phrase> phrases, boolean force) {
+        return translate(phrases, force, false);
+    }
+
+    private boolean translate(List<Phrase> phrases, boolean force, boolean isAuto) {
         if (running) return false;
+        auto = isAuto;
         List<Phrase> todo = new ArrayList<>();
         PhraseDb store = PhraseDb.get(app);
         for (Phrase shown : phrases) {
@@ -158,7 +194,10 @@ public final class GptJobs {
             boolean stopped = cancel;
             main.post(() -> {
                 running = false;
+                lastAuto = isAuto;
                 if (listener != null) listener.onTranslateFinished(m, f, todo.size(), stopped, err, kp);
+                // Frases novas que chegaram enquanto esta tradução andava
+                kickAuto();
             });
         });
         return true;

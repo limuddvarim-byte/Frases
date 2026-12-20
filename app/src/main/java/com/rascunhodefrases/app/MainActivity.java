@@ -567,6 +567,12 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
     public void onTranslateFinished(int made, int failed, int total, boolean cancelled, String error, boolean keyProblem) {
         adapter.replaceAll(db.active());
         bindTranslate();
+        if (gpt.lastAuto()) {
+            // Automática: só avisa quando algo deu errado
+            if (error != null) gptError("Tradução linha a linha", error, keyProblem);
+            else if (!cancelled && failed > 0) Ui.pill(this, "A tradução linha a linha da frase nova não veio · segure a frase → Tradução linha a linha", R.drawable.ic_translate);
+            return;
+        }
         String n = made == 1 ? "1 frase traduzida" : made + " frases traduzidas";
         if (error != null) gptError("Tradução linha a linha", made > 0 ? error + "\n\n" + n + " antes disso." : error, keyProblem);
         else if (cancelled) Ui.pill(this, "Parado: " + n, R.drawable.ic_translate);
@@ -1046,6 +1052,11 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         refreshCounters(true);
         sync.request(1500);
         Ui.pill(this, fixed ? "Frase corrigida e salva" : "Frase salva", R.drawable.ic_check);
+        // Tradução linha a linha automática: a frase nova já vai para o ChatGPT
+        if (prefs.translateAuto()) {
+            gpt.translateNew(id);
+            bindTranslate();
+        }
     }
 
     // ---------- Ações das frases ----------
