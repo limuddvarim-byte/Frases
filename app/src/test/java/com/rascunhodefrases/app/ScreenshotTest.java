@@ -427,6 +427,19 @@ public class ScreenshotTest {
                     idle();
                     save(ShadowDialog.getLatestDialog().getWindow().getDecorView(), "6c_zerar");
                     ShadowDialog.getLatestDialog().dismiss();
+                    // Apagar frases: de um dia (a lista dos dias) ou de todos os dias
+                    View del = (View) a.findViewById(R.id.rowDeleteDay).getParent();
+                    ((androidx.core.widget.NestedScrollView) a.findViewById(R.id.scroll)).scrollTo(0, del.getTop() - 140);
+                    idle();
+                    save(a.getWindow().getDecorView(), "6c2_apagar_frases");
+                    if (a.findViewById(R.id.btnDeleteDay).isEnabled()) {
+                        a.findViewById(R.id.btnDeleteDay).performClick();
+                        idle();
+                        save(ShadowDialog.getLatestDialog().getWindow().getDecorView(), "6c3_apagar_frases_de_um_dia");
+                        ShadowDialog.getLatestDialog().dismiss();
+                    }
+                    ((androidx.core.widget.NestedScrollView) a.findViewById(R.id.scroll)).scrollTo(0, card.getTop() - 140);
+                    idle();
                     a.findViewById(R.id.rowSync).performClick();
                     idle();
                     Dialog d = ShadowDialog.getLatestDialog();

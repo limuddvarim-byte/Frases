@@ -124,4 +124,46 @@ public class LogicTest {
         for (int i = 0; i < 5000; i++) big.append('a');
         assertEquals(SendToEditorActivity.MAX_CHARS, SendToEditorActivity.clean(big).length());
     }
+
+    private static long at(int y, int m, int d, int h) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.clear();
+        c.set(y, m - 1, d, h, 0, 0);
+        return c.getTimeInMillis();
+    }
+
+    private static Phrase phrase(long id, long created, int status) {
+        Phrase p = new Phrase();
+        p.id = id;
+        p.createdAt = created;
+        p.status = status;
+        return p;
+    }
+
+    @Test
+    public void deletePhrasesOfADayGroupsTheListByDayNewestFirst() {
+        long now = at(2026, 12, 14, 15);
+        List<Phrase> list = Arrays.asList(
+                phrase(1, at(2026, 12, 14, 9), Phrase.ACTIVE),
+                phrase(2, at(2026, 12, 14, 0), Phrase.ACTIVE),
+                phrase(3, at(2026, 12, 13, 23), Phrase.ACTIVE),
+                phrase(4, at(2026, 12, 11, 8), Phrase.ACTIVE),
+                // Aprendidas e apagadas não estão na lista: não entram
+                phrase(5, at(2026, 12, 11, 9), Phrase.LEARNED),
+                phrase(6, at(2026, 12, 10, 9), Phrase.DELETED),
+                phrase(7, at(2025, 1, 3, 10), Phrase.ACTIVE));
+        List<Days.Group> days = Days.groups(list, now);
+        assertEquals(4, days.size());
+        assertEquals("Hoje", days.get(0).label);
+        assertEquals(Arrays.asList(1L, 2L), days.get(0).ids);
+        assertEquals(at(2026, 12, 14, 0), days.get(0).start);
+        assertEquals("Ontem", days.get(1).label);
+        assertEquals(Arrays.asList(3L), days.get(1).ids);
+        assertEquals("Sexta-feira, 11 de dezembro", days.get(2).label);
+        assertEquals(Arrays.asList(4L), days.get(2).ids);
+        assertEquals("Sexta-feira, 3 de janeiro de 2025", days.get(3).label);
+        assertTrue(Days.groups(new java.util.ArrayList<>(), now).isEmpty());
+        // Virada do mês
+        assertEquals("Ontem", Days.label(at(2026, 11, 30, 0), at(2026, 12, 1, 8)));
+    }
 }

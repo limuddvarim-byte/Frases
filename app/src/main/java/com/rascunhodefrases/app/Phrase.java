@@ -20,6 +20,6 @@ public final class Phrase {
     public String tr;
     /** Meaning: explicação em inglês do negrito/sublinhado (JSON, ver Gpt.Meaning), ou null. */
     public String mn;
-    /** Identificador de expressões: explicação de cada expressão (JSON, ver Gpt.Note), ou null. */
+    /** "Como entender" as partes difíceis, que vem com a tradução linha a linha (JSON, ver Gpt.Note), ou null. */
     public String nt;
 }

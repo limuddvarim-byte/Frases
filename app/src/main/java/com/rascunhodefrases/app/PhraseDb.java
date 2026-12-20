@@ -157,6 +157,31 @@ public final class PhraseDb extends SQLiteOpenHelper {
     }
 
     /**
+     * Apaga de uma vez as frases da lista com esses ids (as aprendidas ou já apagadas ficam como estão).
+     * Vai para o computador pela sincronização. Devolve quantas foram apagadas.
+     */
+    public int deleteMany(List<Long> ids, long now) {
+        SQLiteDatabase w = getWritableDatabase();
+        int n = 0;
+        w.beginTransaction();
+        try {
+            android.database.sqlite.SQLiteStatement st = w.compileStatement(
+                    "UPDATE phrases SET status = 2, status_at = ?, modified = MAX(?, modified + 1), dirty = 1 WHERE id = ? AND status = 0");
+            for (Long id : ids) {
+                st.clearBindings();
+                st.bindLong(1, now);
+                st.bindLong(2, now);
+                st.bindLong(3, id);
+                n += st.executeUpdateDelete();
+            }
+            w.setTransactionSuccessful();
+        } finally {
+            w.endTransaction();
+        }
+        return n;
+    }
+
+    /**
      * Guarda a tradução ("tr"), o meaning ("mn") ou as explicações do Identificador de expressões
      * ("nt") de uma frase (JSON; null apaga). Vai para o computador pela sincronização.
      */

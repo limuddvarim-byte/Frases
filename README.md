@@ -45,6 +45,10 @@ A chave de assinatura está no repositório, mas criptografada (`signing/release
 - **Só um dos dois de cada vez**: o Identificador de expressões e o Selecionador de contexto não ficam ligados juntos. Ligar um desliga o outro.
 - **Contadores do dia**: total, aprendidas e taxa de aprendizado, comparados com a meta diária (10 por padrão, muda em Configurações).
 - **Zerar contagem**: em **Configurações → Contadores**, o botão **Zerar** de **Hoje** zera os números do dia e o de **Todos os tempos** zera tudo (e o dia junto). Nenhuma frase é apagada: os números só voltam a contar a partir daquele momento. Com a sincronização ligada, zera no computador também.
+- **Apagar frases**: em **Configurações → Apagar frases**:
+  - **Frases de um dia → Escolher dia** mostra os dias que têm frases na lista ("Hoje", "Ontem", "Sexta-feira, 11 de dezembro"), cada um com quantas frases tem. Escolha o dia e confirme.
+  - **Frases de todos os dias → Apagar todas** apaga todas as frases da lista, depois de confirmar.
+  - As frases apagadas saem da lista e do total, como **Apagar** numa frase. As já marcadas como aprendidas não são apagadas e continuam contando. Com a sincronização ligada, somem no computador também.
 - **Botão Apagar** em cada frase:
   - **Frase aprendida**: continua no total e soma +1 em aprendidas.
   - **Apagar**: para frase com erro de digitação. Sai do total e não conta como aprendida.

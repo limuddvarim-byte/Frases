@@ -1137,6 +1137,86 @@ public class ScreensTest {
     }
 
     @Test
+    public void settingsDeletePhrasesOfADayAndOfAllDays() throws Exception {
+        PhraseDb db = PhraseDb.get(ctx);
+        // As frases de outros testes saem da frente e voltam no fim
+        List<Long> others = new ArrayList<>();
+        for (Phrase p : db.active()) others.add(p.id);
+        long now = System.currentTimeMillis();
+        for (long o : others) db.setStatus(o, Phrase.DELETED, now);
+        long today = Days.startOf(now);
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.setTimeInMillis(today);
+        c.add(java.util.Calendar.DAY_OF_MONTH, -1);
+        long yesterday = c.getTimeInMillis();
+        c.add(java.util.Calendar.DAY_OF_MONTH, -2);
+        long older = c.getTimeInMillis();
+        long t1 = db.insert(SpanCodec.encode("one today"), "one today", today + 1000);
+        long t2 = db.insert(SpanCodec.encode("two today"), "two today", today + 2000);
+        long y1 = db.insert(SpanCodec.encode("from yesterday"), "from yesterday", yesterday + 3_600_000);
+        long o1 = db.insert(SpanCodec.encode("older one"), "older one", older + 3_600_000);
+        long learned = db.insert(SpanCodec.encode("learned today"), "learned today", today + 3000);
+        db.setStatus(learned, Phrase.LEARNED, today + 4000);
+        String olderLabel = Days.label(older, now);
+        try (ActivityScenario<SettingsActivity> sc = ActivityScenario.launch(SettingsActivity.class)) {
+            sc.onActivity(a -> {
+                idle();
+                TextView daySub = a.findViewById(R.id.deleteDaySub), allSub = a.findViewById(R.id.deleteAllSub);
+                assertEquals("Escolha o dia · 3 dias com frases na lista", daySub.getText().toString());
+                assertEquals("4 frases na lista", allSub.getText().toString());
+
+                // As frases de um dia: a lista dos dias, cada um com quantas frases tem
+                a.findViewById(R.id.btnDeleteDay).performClick();
+                idle();
+                AlertDialog pick = (AlertDialog) ShadowDialog.getLatestDialog();
+                android.widget.ListView lv = pick.getListView();
+                List<String> items = new ArrayList<>();
+                for (int i = 0; i < lv.getAdapter().getCount(); i++) items.add(String.valueOf(lv.getAdapter().getItem(i)));
+                assertEquals(Arrays.asList("Hoje · 2 frases", "Ontem · 1 frase", olderLabel + " · 1 frase"), items);
+                Shadows.shadowOf(lv).performItemClick(1);
+                idle();
+                AlertDialog confirm = (AlertDialog) ShadowDialog.getLatestDialog();
+                assertTrue(confirm.isShowing());
+                TextView msg = confirm.findViewById(android.R.id.message);
+                assertEquals("A frase sai da lista e do total. As frases já marcadas como aprendidas continuam contando.", msg.getText().toString());
+                confirm.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+                idle();
+                assertEquals(Phrase.DELETED, db.find(y1).status);
+                assertEquals(Phrase.ACTIVE, db.find(t1).status);
+                assertEquals(Phrase.ACTIVE, db.find(o1).status);
+                assertEquals("3 frases na lista", allSub.getText().toString());
+                assertEquals("Escolha o dia · 2 dias com frases na lista", daySub.getText().toString());
+
+                // Todas: Cancelar não apaga nada
+                a.findViewById(R.id.btnDeleteAll).performClick();
+                idle();
+                AlertDialog all = (AlertDialog) ShadowDialog.getLatestDialog();
+                all.getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
+                idle();
+                assertEquals(3, db.active().size());
+                a.findViewById(R.id.btnDeleteAll).performClick();
+                idle();
+                all = (AlertDialog) ShadowDialog.getLatestDialog();
+                assertEquals("Todas saem da lista e do total. As frases já marcadas como aprendidas continuam contando.",
+                        ((TextView) all.findViewById(android.R.id.message)).getText().toString());
+                all.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+                idle();
+                assertTrue(db.active().isEmpty());
+                for (long id : new long[]{t1, t2, o1}) assertEquals(Phrase.DELETED, db.find(id).status);
+                assertEquals("a aprendida continua aprendida", Phrase.LEARNED, db.find(learned).status);
+                assertEquals("Nenhuma frase na lista", allSub.getText().toString());
+                assertEquals("Nenhuma frase na lista", daySub.getText().toString());
+                assertFalse(a.findViewById(R.id.btnDeleteDay).isEnabled());
+                assertFalse(a.findViewById(R.id.btnDeleteAll).isEnabled());
+            });
+        } finally {
+            long t = System.currentTimeMillis();
+            db.setStatus(learned, Phrase.DELETED, t);
+            for (long o : others) db.setStatus(o, Phrase.ACTIVE, t);
+        }
+    }
+
+    @Test
     public void settingsResetCountersAndTurnOnSync() throws Exception {
         PhraseDb db = PhraseDb.get(ctx);
         Prefs prefs = Prefs.get(ctx);

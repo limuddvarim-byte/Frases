@@ -137,6 +137,10 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         findViewById(R.id.btnResetToday).setOnClickListener(v -> confirmReset(false));
         findViewById(R.id.btnResetAll).setOnClickListener(v -> confirmReset(true));
 
+        // Apagar frases: as de um dia escolhido ou todas
+        findViewById(R.id.btnDeleteDay).setOnClickListener(v -> pickDayToDelete());
+        findViewById(R.id.btnDeleteAll).setOnClickListener(v -> confirmDeleteAll());
+
         // Sincronização
         findViewById(R.id.rowSync).setOnClickListener(v -> showSyncDialog());
         findViewById(R.id.rowSyncNow).setOnClickListener(v -> {
@@ -336,6 +340,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         switchMerge.setChecked(prefs.mergeLines());
         switchAnim.setChecked(prefs.animations());
         bindCounters(false);
+        bindDelete();
         bindSync();
         binding = false;
     }
@@ -395,6 +400,74 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
                     sync.request(500);
                     bindCounters(true);
                     Ui.pill(this, allTime ? "Contagem de todos os tempos zerada" : "Contagem de hoje zerada", R.drawable.ic_check);
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    // ---------- Apagar frases ----------
+
+    private static String phrasesWord(int n) {
+        return n + (n == 1 ? " frase" : " frases");
+    }
+
+    private void bindDelete() {
+        List<Days.Group> days = Days.groups(db.active(), System.currentTimeMillis());
+        int n = 0;
+        for (Days.Group d : days) n += d.ids.size();
+        ((TextView) findViewById(R.id.deleteDaySub)).setText(n == 0 ? "Nenhuma frase na lista"
+                : "Escolha o dia · " + (days.size() == 1 ? "1 dia" : days.size() + " dias") + " com frases na lista");
+        ((TextView) findViewById(R.id.deleteAllSub)).setText(n == 0 ? "Nenhuma frase na lista" : phrasesWord(n) + " na lista");
+        findViewById(R.id.btnDeleteDay).setEnabled(n > 0);
+        findViewById(R.id.btnDeleteAll).setEnabled(n > 0);
+    }
+
+    /** "Apagar as frases de um dia": a lista dos dias com frases, cada um com quantas tem. */
+    private void pickDayToDelete() {
+        List<Days.Group> days = Days.groups(db.active(), System.currentTimeMillis());
+        if (days.isEmpty()) {
+            bindDelete();
+            return;
+        }
+        String[] items = new String[days.size()];
+        for (int i = 0; i < items.length; i++) items[i] = days.get(i).label + " · " + phrasesWord(days.get(i).ids.size());
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Apagar as frases de um dia")
+                .setItems(items, (dlg, which) -> {
+                    Days.Group day = days.get(which);
+                    // "de hoje", "de ontem", "de sexta-feira, 11 de dezembro"
+                    String of = "de " + Character.toLowerCase(day.label.charAt(0)) + day.label.substring(1);
+                    int n = day.ids.size();
+                    confirmDelete(day.ids, n == 1 ? "Apagar a frase " + of + "?" : "Apagar as " + n + " frases " + of + "?",
+                            n == 1 ? "A frase" : "Elas", k -> phrasesWord(k) + " " + of + (k == 1 ? " apagada" : " apagadas"));
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void confirmDeleteAll() {
+        List<Long> ids = new ArrayList<>();
+        for (Phrase p : db.active()) ids.add(p.id);
+        if (ids.isEmpty()) {
+            bindDelete();
+            return;
+        }
+        int n = ids.size();
+        confirmDelete(ids, n == 1 ? "Apagar a frase da lista?" : "Apagar todas as " + n + " frases da lista?", n == 1 ? "A frase" : "Todas",
+                k -> k == 1 ? "1 frase apagada" : k + " frases apagadas");
+    }
+
+    private void confirmDelete(List<Long> ids, String title, String what, java.util.function.IntFunction<String> done) {
+        String also = prefs.syncOn() ? " Com a sincronização ligada, somem no computador também." : "";
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(title)
+                .setMessage(what + (ids.size() == 1 ? " sai" : " saem") + " da lista e do total. As frases já marcadas como aprendidas continuam contando." + also)
+                .setPositiveButton("Apagar", (dlg, w) -> {
+                    int k = db.deleteMany(ids, System.currentTimeMillis());
+                    if (k > 0) sync.request(500);
+                    bindCounters(true);
+                    bindDelete();
+                    Ui.pill(this, k > 0 ? done.apply(k) : "Nenhuma frase para apagar", R.drawable.ic_trash);
                 })
                 .setNegativeButton("Cancelar", null)
                 .show();
@@ -466,6 +539,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         goalValue.setText(String.valueOf(prefs.dailyGoal()));
         bindSync();
         bindCounters(true);
+        bindDelete();
         if (error != null) {
             if (manualSync) Ui.pill(this, error);
             Ui.shake(syncSub);
