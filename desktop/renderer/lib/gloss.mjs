@@ -80,14 +80,14 @@ export function fullTranslation(chunks) {
 }
 
 /**
- * A frase natural, embaixo de todos os blocos. Só não aparece quando a frase é um bloco só com essa
- * mesma tradução (como "Hi" → "Oi").
+ * A frase natural, embaixo de todos os blocos. Só aparece quando diz algo diferente do que já está
+ * embaixo dos blocos (a mesma tradução duas vezes não ajuda).
  */
 export function wholeLine(chunks) {
   const whole = wholeTranslation(chunks);
   if (!whole) return "";
-  const parts = (chunks || []).filter((c) => c.t === undefined);
-  return parts.length === 1 && lettersOnly(parts[0].p) === lettersOnly(whole) ? "" : whole;
+  const joined = (chunks || []).filter((c) => c && c.t === undefined).map((c) => String(c.p || "")).join(" ");
+  return lettersOnly(joined) === lettersOnly(whole) ? "" : whole;
 }
 
 /** HTML do "como entender" das partes difíceis (cinza-claro e itálico, embaixo da tradução). */

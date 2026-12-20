@@ -1922,9 +1922,8 @@ public class ScreensTest {
                     // O inglês continua em itálico, na cor escolhida, com a expressão em negrito
                     android.text.Spanned en = (android.text.Spanned) ((TextView) block.getChildAt(0)).getText();
                     assertEquals(0xFF15803D, en.getSpans(0, en.length(), android.text.style.ForegroundColorSpan.class)[0].getForegroundColor());
-                    TextView whole = first.findViewWithTag("whole");
-                    assertEquals(View.VISIBLE, whole.getVisibility());
-                    assertEquals("O cachorro latiu, então eu me afastei.", whole.getText().toString());
+                    // Uma tradução só (embaixo dos blocos), sem repetir a frase inteira; depois o "como entender"
+                    assertEquals(View.GONE, first.findViewWithTag("whole").getVisibility());
                     String notes = ((TextView) first.findViewWithTag("notes")).getText().toString();
                     assertTrue(notes, notes.startsWith("COMO ENTENDER\nbacked away: “back” (para trás)"));
                     assertEquals("Esconder a tradução", tr.getContentDescription().toString());

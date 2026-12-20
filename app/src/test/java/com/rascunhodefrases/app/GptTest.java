@@ -376,11 +376,14 @@ public class GptTest {
         // Faltou um pedaço: a tradução vai inteira embaixo da frase
         assertNull(Gloss.align("Don't do that", Arrays.asList(new Gpt.Chunk("Don't", "Não", false))));
         assertEquals("Eu tenho que ir embora agora, até mais!", Gloss.fullTranslation(chunks));
-        // A frase natural sempre embaixo de todos os blocos
+        // A frase natural embaixo de todos os blocos, só quando diz algo diferente dos blocos juntos
         List<Gpt.Chunk> with = new java.util.ArrayList<>(chunks);
-        with.add(Gpt.Chunk.whole("Eu tenho que ir embora agora, até mais!"));
-        assertEquals("Eu tenho que ir embora agora, até mais!", Gloss.wholeLine(with));
-        // Só não se repete quando a frase é um bloco só com a mesma tradução
+        with.add(Gpt.Chunk.whole("Tenho que ir embora agora, até mais!"));
+        assertEquals("Tenho que ir embora agora, até mais!", Gloss.wholeLine(with));
+        List<Gpt.Chunk> same = new java.util.ArrayList<>(chunks);
+        same.add(Gpt.Chunk.whole("Eu tenho que ir embora agora, até mais!"));
+        assertEquals("a mesma tradução não aparece duas vezes", "", Gloss.wholeLine(same));
+        // Um bloco só com a mesma tradução também não se repete
         assertEquals("", Gloss.wholeLine(Arrays.asList(new Gpt.Chunk("Hi", "Oi", false), Gpt.Chunk.whole("Oi."))));
         assertEquals("Oi, tudo bem?", Gloss.wholeLine(Arrays.asList(new Gpt.Chunk("Hi there", "Olá", false), Gpt.Chunk.whole("Oi, tudo bem?"))));
         // Como entender: o título e cada parte com a explicação

@@ -355,8 +355,9 @@ public class ExamplesActivity extends AppCompatActivity {
                 got[0] = g;
                 List<Gloss.Part> parts = Gloss.align(plain, g.c);
                 if (parts != null) {
+                    // Só a tradução embaixo dos blocos (sem repetir a frase inteira) e o "como entender"
                     flow.show(styled, parts);
-                    whole.setText(Gloss.wholeLine(g.c));
+                    whole.setText("");
                 } else {
                     whole.setText(Gloss.fullTranslation(g.c));
                 }

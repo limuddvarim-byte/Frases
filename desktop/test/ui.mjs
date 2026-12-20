@@ -482,11 +482,11 @@ try {
     const car = byWord("a red car.");
     await car.locator(".gp").first().waitFor();
     assert.deepEqual(await car.locator(".gp").allInnerTexts(), ["Ela tem", "um carro vermelho."]);
-    assert.equal(await car.locator(".gl-whole").innerText(), "Ela tem um carro vermelho.");
+    assert.equal(await car.locator(".gl-whole").count(), 0, "os blocos juntos já são a frase natural: não se repete");
     assert.equal(await car.locator(".notes").isVisible(), false, "frase fácil: nada a explicar");
     const q = byWord("Does she know");
     assert.deepEqual(await q.locator(".gp").allInnerTexts(), ["Ela conhece", "você?"]);
-    assert.equal(await q.locator(".gl-whole").innerText(), "Ela conhece você?");
+    assert.equal(await q.locator(".gl-whole").count(), 0);
     assert.deepEqual(await q.locator(".notes .nt-w").allInnerTexts(), ["Does"]);
     await q.scrollIntoViewIfNeeded();
     await shot("traducao_por_partes");
@@ -711,7 +711,7 @@ try {
       ["so I", "então eu", false],
       ["backed away.", "me afastei.", true],
     ]);
-    assert.equal(await ex1.locator(".ex-gloss .gl-whole").innerText(), "O cachorro latiu, então eu me afastei.");
+    assert.equal(await ex1.locator(".gl-whole").count(), 0, "uma tradução só: sem repetir a frase inteira");
     assert.equal(await ex1.locator(".ex-gloss .gx .ex-m.b").innerText(), "backed away", "a expressão continua destacada");
     assert.equal(await ex1.locator(".ex-gloss .ge").first().evaluate((e) => [getComputedStyle(e).fontStyle, getComputedStyle(e).color].join()), "italic,rgb(21, 128, 61)");
     assert.match(await ex1.locator(".ex-notes").innerText(), /COMO ENTENDER\s+backed away: “back” \(para trás\)/i);
@@ -944,7 +944,7 @@ try {
     await page.keyboard.type("She has a red car.");
     await page.keyboard.press("Control+Enter");
     const car = page.locator(".card").filter({ has: page.locator(".ge", { hasText: /^a red car\.$/ }) });
-    await car.locator(".gl-whole").waitFor({ timeout: 8000 });
+    await car.locator(".gp").first().waitFor({ timeout: 8000 });
     assert.deepEqual(await car.locator(".gp").allInnerTexts(), ["Ela tem", "um carro vermelho."]);
     assert.equal(await car.evaluate((e) => e.classList.contains("loading-audio")), false);
     st = await state();
@@ -961,9 +961,9 @@ try {
       await page.locator(`.card:has-text("${phrase.split(" ")[0]}")`).first().waitFor();
     }
     const q = page.locator(".card").filter({ has: page.locator(".ge", { hasText: /^Does she know$/ }) });
-    await q.locator(".gl-whole").waitFor({ timeout: 8000 });
+    await q.locator(".gp").first().waitFor({ timeout: 8000 });
     const tk = page.locator(".card").filter({ has: page.locator(".ge", { hasText: /^I don't know$/ }) });
-    await tk.locator(".gl-whole").waitFor({ timeout: 8000 });
+    await tk.locator(".gp").first().waitFor({ timeout: 8000 });
     await shot("traducao_automatica");
     // Desligar a tradução linha a linha desliga a automática junto; frase nova sem a automática não vai ao ChatGPT
     await page.evaluate(() => window.rf.setSettings({ translateEnabled: false }));

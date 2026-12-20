@@ -2,7 +2,7 @@
 // de cada exemplo com a palavra/expressão marcada. O ChatGPT devolve a expressão entre [[ e ]].
 // As mesmas regras do app Android (Examples.java).
 import { escapeHtml } from "./richtext.mjs";
-import { alignChunks, fullTranslation, wholeLine, isRole } from "./gloss.mjs";
+import { alignChunks, fullTranslation, isRole } from "./gloss.mjs";
 
 /** [chave, nome, cor] — a primeira é a padrão (o azul do app). */
 export const EX_COLORS = [
@@ -150,7 +150,7 @@ export function exampleForTranslation(text, term = "") {
 
 /**
  * HTML do exemplo traduzido: cada bloco com o inglês (com a expressão destacada) em cima e o português
- * embaixo, e a frase natural embaixo de tudo. Se os blocos não baterem com o exemplo, a tradução vai
+ * embaixo (sem repetir a frase inteira: só uma tradução). Se os blocos não baterem com o exemplo, a tradução vai
  * inteira embaixo.
  */
 export function exampleGlossHtml(text, term, mark, chunks) {
@@ -184,7 +184,5 @@ export function exampleGlossHtml(text, term, mark, chunks) {
     const gp = !s.x && isRole(s.p) ? "gp gn" : "gp";
     html += `<span class="g${s.x ? " gx" : ""}"><span class="ge">${en(a, b)}</span><span class="${gp}">${pt || "&nbsp;"}</span></span>`;
   }
-  const whole = wholeLine(chunks);
-  if (whole) html += `<span class="gl-whole">${escapeHtml(whole)}</span>`;
   return html;
 }

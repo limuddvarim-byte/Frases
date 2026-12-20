@@ -146,15 +146,15 @@ public final class Gloss {
     }
 
     /**
-     * A frase natural, embaixo de todos os blocos. Só não aparece quando a frase é um bloco só com essa
-     * mesma tradução (como "Hi" → "Oi").
+     * A frase natural, embaixo de todos os blocos. Só aparece quando diz algo diferente do que já está
+     * embaixo dos blocos (a mesma tradução duas vezes não ajuda).
      */
     public static String wholeLine(List<Gpt.Chunk> chunks) {
         String whole = wholeTranslation(chunks);
         if (whole.isEmpty()) return "";
-        List<Gpt.Chunk> parts = new ArrayList<>();
-        for (Gpt.Chunk c : chunks) if (!c.whole) parts.add(c);
-        return parts.size() == 1 && Gpt.lettersOnly(parts.get(0).p).equals(Gpt.lettersOnly(whole)) ? "" : whole;
+        StringBuilder joined = new StringBuilder();
+        for (Gpt.Chunk c : chunks) if (!c.whole) joined.append(c.p).append(' ');
+        return Gpt.lettersOnly(joined.toString()).equals(Gpt.lettersOnly(whole)) ? "" : whole;
     }
 
     /** "Como entender" as partes difíceis: o título e cada parte em negrito com a explicação, em itálico. */

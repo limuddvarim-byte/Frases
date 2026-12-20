@@ -229,8 +229,8 @@ test("exemplos: tradução linha a linha de um exemplo, com a expressão destaca
     html,
     '<span class="g"><span class="ge">He</span><span class="gp">Ele</span></span>' +
       '<span class="g gx"><span class="ge"><span class="ex-m b">backed away</span></span><span class="gp">se afastou</span></span>' +
-      '<span class="g"><span class="ge">from the snake.</span><span class="gp">da cobra.</span></span>' +
-      '<span class="gl-whole">Ele se afastou da cobra.</span>',
+      '<span class="g"><span class="ge">from the snake.</span><span class="gp">da cobra.</span></span>',
+    "uma tradução só, embaixo dos blocos (sem repetir a frase inteira)",
   );
   // Blocos que não batem com o exemplo: o exemplo inteiro em cima e a tradução embaixo
   const off = exampleGlossHtml("He [[backed away]].", "back away", "u", [{ e: "Something else", p: "Outra coisa", x: 0 }]);
@@ -242,7 +242,7 @@ test("exemplos: tradução linha a linha de um exemplo, com a expressão destaca
     { t: "Ela tem um carro vermelho." },
   ]);
   assert.match(two, /<span class="ge">a <span class="ex-m u">red car<\/span>\.<\/span><span class="gp">um carro vermelho\.<\/span>/);
-  assert.match(two, /<span class="gl-whole">Ela tem um carro vermelho\.<\/span>$/);
+  assert.doesNotMatch(two, /gl-whole/);
 });
 
 test("exemplos: cor da paleta (qualquer cor) e aviso de cor clara demais", () => {

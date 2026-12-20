@@ -206,9 +206,10 @@ test("tradução alinhada embaixo de cada parte, com a formatação do inglês",
   assert.match(glossHtml(content("Don't do that"), [{ e: "Don't", p: "Não", x: 0 }]), /gl-full">Não</);
   assert.match(glossHtml(content("Don't do that"), [{ e: "Don't", p: "Não", x: 0 }, { t: "Não faça isso" }]), /gl-full">Não faça isso</);
   assert.equal(fullTranslation(chunks), "Eu tenho que ir embora agora, até mais!");
-  // A frase natural sempre embaixo de todos os blocos
-  assert.match(glossHtml(c, [...chunks, { t: "Eu tenho que ir embora agora, até mais!" }]), /<span class="gl-whole">Eu tenho que ir embora agora, até mais!<\/span>$/);
-  // Só não se repete quando a frase é um bloco só com a mesma tradução
+  // A frase natural embaixo de todos os blocos, só quando diz algo diferente dos blocos juntos
+  assert.match(glossHtml(c, [...chunks, { t: "Tenho que ir embora agora, até mais!" }]), /<span class="gl-whole">Tenho que ir embora agora, até mais!<\/span>$/);
+  assert.doesNotMatch(glossHtml(c, [...chunks, { t: "Eu tenho que ir embora agora, até mais!" }]), /gl-whole/, "a mesma tradução não aparece duas vezes");
+  // Um bloco só com a mesma tradução também não se repete
   assert.doesNotMatch(glossHtml(content("Hi"), [{ e: "Hi", p: "Oi", x: 0 }, { t: "Oi." }]), /gl-whole/);
   assert.equal(wholeLine([{ e: "Hi there", p: "Olá", x: 0 }, { t: "Oi, tudo bem?" }]), "Oi, tudo bem?");
   assert.equal(fullTranslation([...chunks, { t: "Tenho que ir, até!" }]), "Tenho que ir, até!");
