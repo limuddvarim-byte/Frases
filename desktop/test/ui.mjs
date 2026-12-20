@@ -695,13 +695,71 @@ try {
     await dlg.locator(".ex-item").nth(1).click();
     await page.waitForSelector('.pill:has-text("Exemplo copiado")');
     assert.equal(await clipboardText(), "He backed away from the snake.");
+    // O ícone de tradução: a tradução linha a linha embaixo do exemplo, sem copiar
+    await app.evaluate(({ clipboard }) => clipboard.writeText("nada"));
+    const used = (await state()).settings.gptUsage.calls;
+    const ex1 = dlg.locator(".ex-item").first();
+    const tr1 = ex1.locator(".ex-tr");
+    assert.equal(await tr1.getAttribute("aria-label"), "Tradução linha a linha");
+    await tr1.click();
+    await ex1.locator(".ex-gloss:not([hidden]) .g").first().waitFor();
+    assert.equal(await clipboardText(), "nada", "o ícone não copia o exemplo");
+    assert.equal(await ex1.locator(".ex-t").isVisible(), false, "o exemplo fica nos blocos, com a tradução embaixo");
+    const blocks = await ex1.locator(".ex-gloss .g").evaluateAll((gs) => gs.map((g) => [g.querySelector(".ge").textContent, g.querySelector(".gp").textContent, g.classList.contains("gx")]));
+    assert.deepEqual(blocks, [
+      ["The dog barked,", "O cachorro latiu,", false],
+      ["so I", "então eu", false],
+      ["backed away.", "me afastei.", true],
+    ]);
+    assert.equal(await ex1.locator(".ex-gloss .gl-whole").innerText(), "O cachorro latiu, então eu me afastei.");
+    assert.equal(await ex1.locator(".ex-gloss .gx .ex-m.b").innerText(), "backed away", "a expressão continua destacada");
+    assert.equal(await ex1.locator(".ex-gloss .ge").first().evaluate((e) => [getComputedStyle(e).fontStyle, getComputedStyle(e).color].join()), "italic,rgb(21, 128, 61)");
+    assert.match(await ex1.locator(".ex-notes").innerText(), /COMO ENTENDER\s+backed away: “back” \(para trás\)/i);
+    // Cada bloco em cima do seu português: o português começa na mesma coluna do inglês
+    const cols = await ex1.locator(".ex-gloss .g").evaluateAll((gs) => gs.map((g) => Math.round(g.querySelector(".ge").getBoundingClientRect().left - g.querySelector(".gp").getBoundingClientRect().left)));
+    assert.deepEqual(cols, [0, 0, 0]);
+    assert.equal(await tr1.getAttribute("aria-pressed"), "true");
+    assert.equal((await state()).settings.gptUsage.calls, used + 1, "uma chamada à API");
+    await dlg.locator(".ex-item").nth(1).locator(".ex-tr").click();
+    await dlg.locator(".ex-item").nth(1).locator(".ex-gloss:not([hidden])").waitFor();
+    await shot("exemplo_traduzido");
+    // Tocar de novo esconde; a terceira vez mostra de novo sem chamar a API
+    await tr1.click();
+    assert.equal(await ex1.locator(".ex-gloss").isVisible(), false);
+    assert.equal(await ex1.locator(".ex-t").isVisible(), true);
+    await tr1.click();
+    assert.equal(await ex1.locator(".ex-gloss").isVisible(), true);
+    assert.equal((await state()).settings.gptUsage.calls, used + 2, "a tradução fica guardada");
     await page.keyboard.press("Escape");
     await page.waitForSelector(".ex-dialog", { state: "detached" });
 
     // Sublinhado e azul do app (o padrão)
     await openSettingsAt(markField);
     await markField.locator('button:text-is("Sublinhado")').click();
+    // A paleta: qualquer cor
+    const more = colorField.locator(".ex-more");
+    assert.equal(await colorField.locator(".ex-palette").isVisible(), false);
+    await more.click();
+    await colorField.locator(".ex-palette .ex-grid").waitFor();
+    assert.equal(await colorField.locator(".ex-tile").count(), 60);
+    await colorField.locator('.ex-tile[aria-label="#0E7490"]').click();
+    assert.equal((await state()).settings.examplesColor, "#0e7490");
+    assert.equal(await colorField.locator(".ex-swatch-name").innerText(), "Personalizada · #0E7490");
+    assert.equal(await colorField.locator(".ex-tile.sel").getAttribute("aria-label"), "#0E7490");
+    assert.equal(await more.evaluate((e) => e.classList.contains("sel")), true);
+    assert.equal(await colorField.locator(".ex-preview .ex-t").evaluate((e) => getComputedStyle(e).color), "rgb(14, 116, 144)");
+    assert.equal(await colorField.locator(".ex-light").isVisible(), false);
+    await colorField.scrollIntoViewIfNeeded();
+    await shot("paleta_de_cores_dos_exemplos");
+    // "Outra cor": o seletor de cores do sistema; uma cor clara avisa que pode ficar difícil de ler
+    await colorField.locator('.ex-other input[type="color"]').evaluate((e) => {
+      e.value = "#fbbf24";
+      e.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await colorField.locator(".ex-light:not([hidden])").waitFor();
+    assert.equal((await state()).settings.examplesColor, "#fbbf24");
     await colorField.locator('.ex-swatch[aria-label="Azul"]').click();
+    assert.equal(await colorField.locator(".ex-light").isVisible(), false);
     await closeSettings();
     await btn.click();
     await dlg.waitFor();

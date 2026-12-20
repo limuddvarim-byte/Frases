@@ -1,6 +1,8 @@
-// Gerador de exemplos de uso: as cores que a pessoa pode escolher, a quantidade de exemplos e o texto
+// Gerador de exemplos de uso: as cores que a pessoa pode escolher (prontas ou na paleta), a quantidade de exemplos e o texto
 // de cada exemplo com a palavra/expressão marcada. O ChatGPT devolve a expressão entre [[ e ]].
 // As mesmas regras do app Android (Examples.java).
+import { escapeHtml } from "./richtext.mjs";
+import { alignChunks, fullTranslation, wholeLine, isRole } from "./gloss.mjs";
 
 /** [chave, nome, cor] — a primeira é a padrão (o azul do app). */
 export const EX_COLORS = [
@@ -12,7 +14,46 @@ export const EX_COLORS = [
   ["purple", "Roxo", "#7c3aed"],
   ["red", "Vermelho", "#b91c1c"],
 ];
-export const exColor = (key) => EX_COLORS.find((c) => c[0] === key) || EX_COLORS[0];
+/**
+ * A paleta de cores: 12 tons (colunas), do mais claro ao mais escuro (linhas). Qualquer outra cor
+ * também vale (guardada como "#rrggbb").
+ */
+export const EX_PALETTE = [
+  ["#ef4444", "#f97316", "#f59e0b", "#22c55e", "#14b8a6", "#06b6d4", "#0ea5e9", "#3b82f6", "#6366f1", "#8b5cf6", "#ec4899", "#6b7280"],
+  ["#dc2626", "#ea580c", "#d97706", "#16a34a", "#0d9488", "#0891b2", "#0284c7", "#2563eb", "#4f46e5", "#7c3aed", "#db2777", "#4b5563"],
+  ["#b91c1c", "#c2410c", "#b45309", "#15803d", "#0f766e", "#0e7490", "#0369a1", "#1d4ed8", "#4338ca", "#6d28d9", "#be185d", "#374151"],
+  ["#991b1b", "#9a3412", "#92400e", "#166534", "#115e59", "#155e75", "#075985", "#1e40af", "#3730a3", "#5b21b6", "#9d174d", "#1f2937"],
+  ["#7f1d1d", "#7c2d12", "#78350f", "#14532d", "#134e4a", "#164e63", "#0c4a6e", "#1e3a8a", "#312e81", "#4c1d95", "#831843", "#111827"],
+];
+const HEX = /^#?([0-9a-f]{6})$/i;
+/** "#rrggbb" em minúsculas, ou "" se não for uma cor. */
+export const hexColor = (v) => {
+  const m = HEX.exec(String(v ?? "").trim());
+  return m ? `#${m[1].toLowerCase()}` : "";
+};
+/** [chave, nome, cor] de uma cor pronta ou de uma cor da paleta ("custom"). */
+export const exColor = (key) => {
+  const hex = hexColor(key);
+  if (hex) return EX_COLORS.find((c) => c[2] === hex) || ["custom", `Personalizada · ${hex.toUpperCase()}`, hex];
+  return EX_COLORS.find((c) => c[0] === key) || EX_COLORS[0];
+};
+/** O que fica guardado: a chave de uma cor pronta ou "#rrggbb". */
+export const exColorValue = (key) => {
+  const c = exColor(key);
+  return c[0] === "custom" ? c[2] : c[0];
+};
+/** Contraste da cor com o fundo branco (1 a 21). Abaixo de 3, o texto fica difícil de ler. */
+export function contrastOnWhite(hex) {
+  const h = hexColor(hex);
+  if (!h) return 21;
+  const lin = (i) => {
+    const c = parseInt(h.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const l = 0.2126 * lin(1) + 0.7152 * lin(3) + 0.0722 * lin(5);
+  return 1.05 / (l + 0.05);
+}
+export const exTooLight = (hex) => contrastOnWhite(hex) < 3;
 /** Destaque da expressão: "u" (sublinhado) ou "b" (negrito). */
 export const exMark = (v) => (v === "b" ? "b" : "u");
 
@@ -96,4 +137,54 @@ export function parseExamples(data, n, hasDef) {
     }))
     .filter((s) => s.ex.length);
   return { ok: true, senses };
+}
+
+// ---------- Tradução linha a linha de um exemplo ----------
+
+/** A linha que vai para a tradução: a palavra/expressão pedida entre ** (como uma parte marcada pelo estudante). */
+export function exampleForTranslation(text, term = "") {
+  return markSegments(text, term)
+    .map((p) => (p.m ? `**${p.t}**` : p.t))
+    .join("");
+}
+
+/**
+ * HTML do exemplo traduzido: cada bloco com o inglês (com a expressão destacada) em cima e o português
+ * embaixo, e a frase natural embaixo de tudo. Se os blocos não baterem com o exemplo, a tradução vai
+ * inteira embaixo.
+ */
+export function exampleGlossHtml(text, term, mark, chunks) {
+  const segs = markSegments(text, term);
+  const plain = segs.map((s) => s.t).join("");
+  const flags = [];
+  for (const s of segs) for (let i = 0; i < s.t.length; i++) flags.push(s.m);
+  const en = (a, b) => {
+    let html = "";
+    for (let i = a; i < b; ) {
+      let j = i;
+      while (j < b && flags[j] === flags[i]) j++;
+      const t = escapeHtml(plain.slice(i, j));
+      html += flags[i] ? `<span class="ex-m ${exMark(mark)}">${t}</span>` : t;
+      i = j;
+    }
+    return html;
+  };
+  const parts = alignChunks(plain, chunks);
+  if (!parts) {
+    const all = fullTranslation(chunks);
+    return `<span class="ge ex-whole-en">${en(0, plain.length)}</span>${all ? `<span class="gl-full">${escapeHtml(all)}</span>` : ""}`;
+  }
+  let html = "";
+  for (const s of parts) {
+    let a = s.start, b = s.end;
+    while (a < b && /\s/.test(plain[a])) a++;
+    while (b > a && /\s/.test(plain[b - 1])) b--;
+    if (a === b) continue;
+    const pt = escapeHtml(s.p.trim());
+    const gp = !s.x && isRole(s.p) ? "gp gn" : "gp";
+    html += `<span class="g${s.x ? " gx" : ""}"><span class="ge">${en(a, b)}</span><span class="${gp}">${pt || "&nbsp;"}</span></span>`;
+  }
+  const whole = wholeLine(chunks);
+  if (whole) html += `<span class="gl-whole">${escapeHtml(whole)}</span>`;
+  return html;
 }

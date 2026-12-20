@@ -5,7 +5,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { DEFAULT_SYNC_URL } from "./sync.js";
 import { cleanChunks, cleanMeaning, cleanNotes, explainLang } from "./ai.js";
-import { clampCount, exColor, exMark } from "../renderer/lib/examples.mjs";
+import { clampCount, exColorValue, exMark } from "../renderer/lib/examples.mjs";
 
 export const ACTIVE = 0, LEARNED = 1, DELETED = 2;
 
@@ -280,7 +280,7 @@ export class Store {
       else if (k === "ctxLang") s.ctxLang = explainLang(v);
       else if (k === "examplesEnabled") s.examplesEnabled = !!v;
       else if (k === "examplesMark") s.examplesMark = exMark(v);
-      else if (k === "examplesColor") s.examplesColor = exColor(v)[0];
+      else if (k === "examplesColor") s.examplesColor = exColorValue(v);
       else if (k === "examplesCount") s.examplesCount = clampCount(v);
       else if (k === "exprEnabled") {
         s.exprEnabled = !!v;

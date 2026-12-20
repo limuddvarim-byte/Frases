@@ -10,7 +10,7 @@ import { join } from "./lib/textjoin.mjs";
 import { icon } from "./lib/icons.mjs";
 import { reviewPrompt, meaningPrompt, boldParts, highlightParts, AI_TARGETS } from "./lib/prompts.mjs";
 import { glossHtml, meaningHtml, notesHtml, usageSummary, fmtCount, fmtUsd } from "./lib/gloss.mjs";
-import { EX_COLORS, EX_MIN, EX_MAX, TERM_MAX, DEF_MAX, clampCount, exColor, exMark, markSegments, plainExample } from "./lib/examples.mjs";
+import { EX_COLORS, EX_PALETTE, hexColor, exTooLight, EX_MIN, EX_MAX, TERM_MAX, DEF_MAX, clampCount, exColor, exMark, markSegments, plainExample, exampleForTranslation, exampleGlossHtml } from "./lib/examples.mjs";
 import { Editor } from "./editor.mjs";
 
 const rf = window.rf;
@@ -1194,10 +1194,45 @@ async function understandSel(sel) {
 /** Gerador de exemplos de uso ligado (precisa da chave da OpenAI). */
 const exOn = () => !!(S.settings.examplesEnabled && S.hasApiKey);
 
-/** Um exemplo com a palavra/expressão sublinhada ou em negrito, na cor escolhida. */
+/**
+ * Um exemplo com a palavra/expressão sublinhada ou em negrito, na cor escolhida. O ícone de tradução
+ * pede a tradução linha a linha (ChatGPT) e mostra o português embaixo de cada bloco; tocar de novo
+ * volta ao exemplo sozinho (a tradução fica guardada enquanto a tela está aberta).
+ */
 function exampleLine(text, term, i, mark) {
   const segs = markSegments(text, term).map((p) => (p.m ? h("span", { class: `ex-m ${mark}`, text: p.t }) : document.createTextNode(p.t)));
   const plain = plainExample(text);
+  const line = h("span", { class: "ex-t", lang: "en" }, ...segs);
+  const gloss = h("div", { class: "ex-gloss", lang: "en", hidden: true });
+  const notes = h("div", { class: "ex-notes", hidden: true });
+  const trBtn = h("button", { class: "icon-btn ex-tr", type: "button", title: "Tradução linha a linha", "aria-label": "Tradução linha a linha", "aria-pressed": "false" }, ic("translate", 18));
+  let got = null;
+  let busy = false;
+  const show = (on) => {
+    line.hidden = on;
+    gloss.hidden = !on;
+    notes.hidden = !on || !notes.childElementCount;
+    trBtn.classList.toggle("on", on);
+    trBtn.setAttribute("aria-pressed", String(on));
+    trBtn.title = on ? "Esconder a tradução" : "Tradução linha a linha";
+  };
+  trBtn.onclick = async (e) => {
+    e.stopPropagation();
+    if (busy) return;
+    if (got) return show(gloss.hidden);
+    busy = true;
+    trBtn.classList.add("busy");
+    trBtn.replaceChildren(h("span", { class: "spinner tiny" }));
+    const r = await rf.gptTranslateLine(exampleForTranslation(text, term));
+    busy = false;
+    trBtn.classList.remove("busy");
+    trBtn.replaceChildren(ic("translate", 18));
+    if (!r?.ok) return gptError(r || {}, "traduzir o exemplo");
+    got = r;
+    gloss.innerHTML = exampleGlossHtml(text, term, mark, r.c);
+    notes.innerHTML = r.n?.length ? `<div class="nt-title">Como entender</div>${notesHtml(r.n)}` : "";
+    show(true);
+  };
   return h(
     "li",
     {
@@ -1208,10 +1243,11 @@ function exampleLine(text, term, i, mark) {
         await rf.copy({ text: plain });
         pill("Exemplo copiado", "copy");
       },
-      onkeydown: (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), e.currentTarget.click()),
+      onkeydown: (e) => e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), e.currentTarget.click()),
     },
     h("span", { class: "ex-n", text: `${i + 1} - ` }),
-    h("span", { class: "ex-t", lang: "en" }, ...segs),
+    h("div", { class: "ex-body" }, line, gloss, notes),
+    trBtn,
   );
 }
 
@@ -2354,6 +2390,7 @@ function openSettings(focusKey = null, openKey = false) {
   const exPreview = h("p", { class: "ex-preview", lang: "en" });
   const exMarkSeg = h("div", { class: "segment", role: "radiogroup", "aria-label": "Destaque da expressão nos exemplos" });
   const exColorRow = h("div", { class: "ex-swatches", role: "radiogroup", "aria-label": "Cor dos exemplos" });
+  const exPalette = h("div", { class: "ex-palette", hidden: true });
   const renderExLook = () => {
     const mark = exMark(S.settings.examplesMark);
     const color = exColor(S.settings.examplesColor);
@@ -2372,6 +2409,11 @@ function openSettings(focusKey = null, openKey = false) {
         }),
       ),
     );
+    const custom = color[0] === "custom";
+    const pick = async (v) => {
+      await setSettings({ examplesColor: v });
+      renderExLook();
+    };
     exColorRow.replaceChildren(
       ...EX_COLORS.map(([k, name, hex]) =>
         h("button", {
@@ -2382,20 +2424,60 @@ function openSettings(focusKey = null, openKey = false) {
           title: name,
           "aria-label": name,
           "aria-checked": String(color[0] === k),
-          onclick: async () => {
-            await setSettings({ examplesColor: k });
-            renderExLook();
-          },
+          onclick: () => pick(k),
         }),
       ),
+      // A paleta: qualquer cor (o botão mostra a cor escolhida nela)
+      h(
+        "button",
+        {
+          type: "button",
+          class: `ex-swatch ex-more${custom ? " sel custom" : ""}${exPalette.hidden ? "" : " open"}`,
+          style: custom ? `--sw:${color[2]}` : "",
+          title: "Paleta de cores",
+          "aria-label": "Paleta de cores",
+          "aria-expanded": String(!exPalette.hidden),
+          onclick: () => {
+            exPalette.hidden = !exPalette.hidden;
+            renderExLook();
+          },
+        },
+        custom ? "" : ic("palette", 14),
+      ),
       h("span", { class: "ex-swatch-name", text: color[1] }),
+    );
+    exPalette.replaceChildren(
+      h(
+        "div",
+        { class: "ex-grid", role: "radiogroup", "aria-label": "Paleta de cores" },
+        ...EX_PALETTE.flat().map((hex) =>
+          h("button", {
+            type: "button",
+            role: "radio",
+            class: `ex-tile${color[2] === hex ? " sel" : ""}`,
+            style: `--sw:${hex}`,
+            title: hex.toUpperCase(),
+            "aria-label": hex.toUpperCase(),
+            "aria-checked": String(color[2] === hex),
+            onclick: () => pick(hex),
+          }),
+        ),
+      ),
+      h(
+        "label",
+        { class: "ex-other", title: "Escolher qualquer cor" },
+        ic("plus", 14),
+        "Outra cor",
+        h("input", { type: "color", value: color[2], "aria-label": "Outra cor", onchange: (e) => hexColor(e.target.value) && pick(e.target.value) }),
+      ),
+      h("span", { class: "ex-light", hidden: !exTooLight(color[2]), text: "Cor clara: pode ficar difícil de ler no fundo branco." }),
     );
     exPreview.style.setProperty("--ex-color", color[2]);
     exPreview.replaceChildren(h("span", { class: "ex-n", text: "1 - " }), h("span", { class: "ex-t" }, "I always ", h("span", { class: `ex-m ${mark}`, text: "pick" }), " the window seat."));
   };
   renderExLook();
   const exMarkField = h("div", { class: "field" }, h("label", { text: "Destaque da expressão nos exemplos" }), exMarkSeg);
-  const exColorField = h("div", { class: "field" }, h("label", { text: "Cor dos exemplos" }), exColorRow, exPreview);
+  const exColorField = h("div", { class: "field" }, h("label", { text: "Cor dos exemplos" }), exColorRow, exPalette, exPreview);
   const renderGptRows = () => {
     keyRow.sub.textContent = S.hasApiKey ? "Configurada" : "Não configurada";
     aiSw.input.checked = !!S.settings.aiEnabled;

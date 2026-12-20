@@ -933,6 +933,30 @@ body.ctx-on .card .gp, body.ctx-on .card .gl-full, body.ctx-on .card .gl-whole {
 .ex-t { color: var(--ex-color, var(--blue)); font-style: italic; }
 .ex-m.u { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
 .ex-m.b { font-weight: 700; }
+/* Tradução linha a linha de um exemplo: o inglês em cima (na cor dos exemplos) e o português embaixo de cada bloco */
+.ex-body { flex: 1; min-width: 0; }
+.ex-tr { flex: none; width: 32px; height: 32px; border-radius: 9px; margin: -3px -4px -3px 4px; color: var(--muted); background: transparent; opacity: 0.75; }
+.ex-tr:hover { opacity: 1; background: var(--blue-tint); color: var(--blue); }
+.ex-tr.on { opacity: 1; color: var(--blue); background: var(--blue-tint); }
+.ex-tr.busy { cursor: default; }
+.ex-gloss { display: flex; flex-wrap: wrap; align-items: flex-start; column-gap: 8px; row-gap: 8px; padding: 2px 0 1px; }
+.ex-gloss:not([hidden]) { animation: fadeIn 0.3s var(--ease) both; }
+.ex-gloss .g { display: inline-flex; flex-direction: column; align-items: flex-start; max-width: 100%; }
+.ex-gloss .ge { color: var(--ex-color, var(--blue)); font-style: italic; line-height: 1.35; }
+.ex-gloss .gp { margin-top: 2px; color: var(--tr); font-size: 13px; line-height: 1.3; font-weight: 500; font-style: normal; }
+.ex-gloss .g.gx .gp { color: var(--orange); font-weight: 700; }
+.ex-gloss .gp.gn { color: var(--note); font-style: italic; }
+.ex-gloss .ex-whole-en { color: var(--ex-color, var(--blue)); font-style: italic; }
+.ex-gloss .gl-full { flex-basis: 100%; color: var(--tr); font-size: 13.5px; font-weight: 500; }
+.ex-gloss .gl-whole {
+  flex-basis: 100%; margin-top: -1px; padding-top: 6px; border-top: 1px solid var(--line2);
+  color: var(--tr); font-size: 13.5px; font-weight: 500; line-height: 1.4;
+}
+.ex-notes { margin-top: 6px; font-style: italic; color: var(--note); font-size: 13.5px; line-height: 1.5; cursor: auto; }
+.ex-notes:not([hidden]) { animation: fadeIn 0.3s var(--ease) both; }
+.ex-notes .nt-title { font-style: normal; font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: 2px; }
+.ex-notes .nt-item + .nt-item { margin-top: 4px; }
+.ex-notes .nt-w { font-weight: 700; }
 .ex-swatches { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ex-swatch {
   width: 26px; height: 26px; border-radius: 50%; border: 0; cursor: pointer; background: var(--sw);
@@ -941,4 +965,30 @@ body.ctx-on .card .gp, body.ctx-on .card .gl-full, body.ctx-on .card .gl-whole {
 .ex-swatch:hover { transform: scale(1.08); }
 .ex-swatch.sel { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--sw); }
 .ex-swatch-name { margin-left: 4px; color: var(--muted); font-size: 12.5px; }
+/* A paleta: o botão com as cores do arco-íris (ou a cor escolhida nela) e a grade de cores */
+.ex-swatch.ex-more {
+  display: grid; place-items: center; color: #fff;
+  background: conic-gradient(#ef4444, #f59e0b, #22c55e, #06b6d4, #3b82f6, #8b5cf6, #ec4899, #ef4444);
+}
+.ex-swatch.ex-more .ic { filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.5)); }
+.ex-swatch.ex-more.custom { background: var(--sw); }
+.ex-swatch.ex-more.open:not(.sel) { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--line2); }
+.ex-palette { margin-top: 10px; padding: 10px; border-radius: 12px; background: var(--surface); }
+.ex-palette:not([hidden]) { animation: fadeIn 0.25s var(--ease) both; }
+.ex-grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; }
+.ex-tile {
+  aspect-ratio: 1; min-width: 0; border: 0; padding: 0; border-radius: 6px; cursor: pointer; background: var(--sw);
+  box-shadow: 0 0 0 2px transparent; transition: transform 0.12s var(--ease), box-shadow 0.12s;
+}
+.ex-tile:hover { transform: scale(1.12); }
+.ex-tile.sel { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--sw); transform: scale(1.05); }
+.ex-other {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; padding: 6px 12px;
+  border-radius: 999px; background: #fff; color: var(--ink); font-size: 13px; font-weight: 600; cursor: pointer;
+  box-shadow: 0 0 0 1px var(--line2);
+}
+.ex-other:hover { color: var(--blue); }
+.ex-other input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; border: 0; padding: 0; }
+.ex-light { display: block; margin-top: 8px; color: #b45309; font-size: 12.5px; }
+.ex-light[hidden] { display: none; }
 .ex-preview { margin: 4px 0 0; font-size: 14.5px; }

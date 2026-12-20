@@ -171,7 +171,7 @@ test("apagar frases de um dia: as frases da lista separadas por dia, do mais nov
 });
 
 // ---------- Gerador de exemplos de uso ----------
-import { markSegments, plainExample, clampCount, exColor, exMark, exProblem, parseExamples, EX_COLORS } from "../renderer/lib/examples.mjs";
+import { markSegments, plainExample, clampCount, exColor, exMark, exProblem, parseExamples, EX_COLORS, exampleForTranslation, exampleGlossHtml, EX_PALETTE, exColorValue, contrastOnWhite, exTooLight, hexColor } from "../renderer/lib/examples.mjs";
 
 test("exemplos: a expressão entre [[ ]] vira um pedaço marcado; partes separadas também", () => {
   assert.deepEqual(markSegments("The dog barked, so I [[backed away]]."), [
@@ -212,4 +212,50 @@ test("exemplos: quantidade, cor e destaque válidos; resposta limpa e cortada", 
   assert.deepEqual(parseExamples({ ok: false, why: "wrong_definition", note: " It means X. " }, 3, true), { ok: false, why: "wrong_definition", note: "It means X." });
   assert.equal(parseExamples(null, 3, true).why, "unknown_term");
   assert.match(exProblem("wrong_definition", "pick"), /não está certa para “pick”/);
+});
+
+test("exemplos: tradução linha a linha de um exemplo, com a expressão destacada em cima", () => {
+  assert.equal(exampleForTranslation("Can you [[pick]] me [[up]]?"), "Can you **pick** me **up**?");
+  assert.equal(exampleForTranslation("Please keep on talking.", "keep on"), "Please **keep on** talking.");
+  assert.equal(exampleForTranslation("No mark here."), "No mark here.");
+  const c = [
+    { e: "He", p: "Ele", x: 0 },
+    { e: "backed away", p: "se afastou", x: 1 },
+    { e: "from the snake.", p: "da cobra.", x: 0 },
+    { t: "Ele se afastou da cobra." },
+  ];
+  const html = exampleGlossHtml("He [[backed away]] from the snake.", "back away", "b", c);
+  assert.equal(
+    html,
+    '<span class="g"><span class="ge">He</span><span class="gp">Ele</span></span>' +
+      '<span class="g gx"><span class="ge"><span class="ex-m b">backed away</span></span><span class="gp">se afastou</span></span>' +
+      '<span class="g"><span class="ge">from the snake.</span><span class="gp">da cobra.</span></span>' +
+      '<span class="gl-whole">Ele se afastou da cobra.</span>',
+  );
+  // Blocos que não batem com o exemplo: o exemplo inteiro em cima e a tradução embaixo
+  const off = exampleGlossHtml("He [[backed away]].", "back away", "u", [{ e: "Something else", p: "Outra coisa", x: 0 }]);
+  assert.match(off, /^<span class="ge ex-whole-en">He <span class="ex-m u">backed away<\/span>\.<\/span><span class="gl-full">Outra coisa<\/span>$/);
+  // A expressão destacada pode ser só uma parte do bloco
+  const two = exampleGlossHtml("She has a [[red car]].", "", "u", [
+    { e: "She has", p: "Ela tem", x: 0 },
+    { e: "a red car.", p: "um carro vermelho.", x: 0 },
+    { t: "Ela tem um carro vermelho." },
+  ]);
+  assert.match(two, /<span class="ge">a <span class="ex-m u">red car<\/span>\.<\/span><span class="gp">um carro vermelho\.<\/span>/);
+  assert.match(two, /<span class="gl-whole">Ela tem um carro vermelho\.<\/span>$/);
+});
+
+test("exemplos: cor da paleta (qualquer cor) e aviso de cor clara demais", () => {
+  assert.equal(EX_PALETTE.length, 5);
+  assert.ok(EX_PALETTE.every((row) => row.length === 12 && row.every((c) => hexColor(c) === c)));
+  assert.deepEqual(exColor("#0E7490"), ["custom", "Personalizada · #0E7490", "#0e7490"]);
+  assert.deepEqual(exColor("#2557D6"), EX_COLORS[0], "uma cor pronta pelo código continua com o nome");
+  assert.equal(exColorValue("0e7490"), "#0e7490");
+  assert.equal(exColorValue("purple"), "purple");
+  assert.equal(exColorValue("#zzzzzz"), "blue");
+  assert.equal(Math.round(contrastOnWhite("#ffffff")), 1);
+  assert.equal(Math.round(contrastOnWhite("#000000")), 21);
+  assert.equal(exTooLight("#fbbf24"), true);
+  assert.equal(exTooLight("#2557d6"), false);
+  assert.equal(EX_COLORS.some(([, , hex]) => exTooLight(hex)), false, "as cores prontas dão para ler");
 });

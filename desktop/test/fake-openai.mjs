@@ -32,6 +32,17 @@ const GLOSS = {
     c: [w("She has", "Ela tem"), w("a red car.", "um carro vermelho.")],
     n: [],
   },
+  // Exemplos do gerador (o ícone de tradução de cada exemplo)
+  "the dog barked, so i **backed away**.": {
+    t: "O cachorro latiu, então eu me afastei.",
+    c: [w("The dog barked,", "O cachorro latiu,"), w("so I", "então eu"), w("backed away.", "me afastei.", 1)],
+    n: [{ w: "backed away", d: "“back” (para trás) + “away” (para longe); juntas querem dizer se afastar, dar uns passos para trás." }],
+  },
+  "he **backed away** from the snake.": {
+    t: "Ele se afastou da cobra.",
+    c: [w("He", "Ele"), w("backed away", "se afastou", 1), w("from the snake.", "da cobra.")],
+    n: [{ w: "backed away", d: "“back” + “away”: se afastar de algo, andando para trás." }],
+  },
   "does she know you?": {
     t: "Ela conhece você?",
     c: [w("Does she know", "Ela conhece"), w("you?", "você?")],

@@ -564,6 +564,21 @@ function handlers() {
       return gptFail(e);
     }
   });
+  // Tradução linha a linha de um exemplo do gerador (não fica guardada: só aparece embaixo do exemplo)
+  ipcMain.handle("gpt:translateLine", async (_e, line) => {
+    const key = secure.gptKey();
+    if (!key) return { error: "Coloque a chave da API da OpenAI nas configurações para traduzir.", keyProblem: true };
+    const l = String(line ?? "").replace(/\s+/g, " ").trim();
+    if (!/[\p{L}\p{N}]/u.test(l)) return { error: "Não há o que traduzir." };
+    if (l.length > 600) return { error: "O exemplo é grande demais para traduzir." };
+    try {
+      const [got] = await ai.translateLines(key, [l], gptOpts());
+      if (!got) return { error: "A tradução não veio. Tente de novo." };
+      return { ok: true, c: got.c, n: got.n };
+    } catch (e) {
+      return gptFail(e);
+    }
+  });
   // Tira a tradução ("tr", com as explicações antigas do Identificador) ou o meaning ("mn") de uma frase
   ipcMain.handle("gpt:clear", (_e, id, which) => {
     if (which !== "tr" && which !== "mn") return null;
