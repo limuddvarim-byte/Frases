@@ -42,7 +42,7 @@ import java.util.UUID;
 @LooperMode(LooperMode.Mode.PAUSED)
 public class GptTest {
     /** O mesmo valor do teste do computador: as instruções têm de ser idênticas nos dois apps. */
-    private static final String GPT_PROMPTS_HASH = "d780c16512ed3b35";
+    private static final String GPT_PROMPTS_HASH = "40c9b2bff68a0836";
     /** Identificador de expressões e Selecionador de contexto: o mesmo valor do teste do computador. */
     private static final String CONTEXT_PROMPTS_HASH = "09111796ef2dc581";
     /** Resumo das instruções do gerador de exemplos (o mesmo no teste do computador). */

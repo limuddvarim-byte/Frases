@@ -341,7 +341,7 @@ test("chave da OpenAI separada; a chave antiga da Anthropic sai ao salvar", () =
 });
 
 /** Resumo das instruções (o mesmo no teste do Android). */
-const GPT_PROMPTS_HASH = "d780c16512ed3b35";
+const GPT_PROMPTS_HASH = "40c9b2bff68a0836";
 
 // ---------- Identificador de expressões e Selecionador de contexto ----------
 
