@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Uma frase do treino: ▶ só ela, o texto (ou "Áudio N") e quantas vezes repete -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/trainCard"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="6dp"
+    android:background="@drawable/bg_train_card"
+    android:gravity="center_vertical"
+    android:minHeight="60dp"
+    android:orientation="horizontal"
+    android:paddingStart="8dp"
+    android:paddingTop="8dp"
+    android:paddingEnd="6dp"
+    android:paddingBottom="8dp">
+
+    <ImageButton
+        android:id="@+id/tcPlay"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:background="@drawable/bg_train_tc_play"
+        android:padding="10dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_play"
+        android:stateListAnimator="@animator/press_scale"
+        app:tint="@color/blue" />
+
+    <TextView
+        android:id="@+id/tcText"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="6dp"
+        android:layout_weight="1"
+        android:lineSpacingMultiplier="1.12"
+        android:textColor="@color/ink"
+        android:textSize="16.5sp" />
+
+    <TextView
+        android:id="@+id/tcRep"
+        android:layout_width="wrap_content"
+        android:layout_height="34dp"
+        android:background="@drawable/bg_train_rep"
+        android:drawablePadding="4dp"
+        android:fontFamily="@font/inter_semibold"
+        android:gravity="center_vertical"
+        android:minWidth="52dp"
+        android:paddingStart="9dp"
+        android:paddingEnd="10dp"
+        android:textColor="@color/faint"
+        android:textSize="13sp"
+        app:drawableStartCompat="@drawable/ic_repeat_small"
+        app:drawableTint="@color/faint" />
+</LinearLayout>

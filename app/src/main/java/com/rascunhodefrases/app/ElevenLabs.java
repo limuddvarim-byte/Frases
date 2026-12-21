@@ -369,6 +369,43 @@ public final class ElevenLabs {
         return r.body;
     }
 
+    /** Áudio com o tempo de cada letra (função de teste "Destacar a palavra falada"). */
+    public static final class Timed {
+        public final byte[] audio;
+        /** {characters, character_start_times_seconds, character_end_times_seconds}, ou null. */
+        public final JSONObject alignment;
+
+        Timed(byte[] audio, JSONObject alignment) {
+            this.audio = audio;
+            this.alignment = alignment;
+        }
+    }
+
+    /** Gera o áudio junto com o tempo de cada letra (o mesmo áudio, com o alinhamento do ElevenLabs). */
+    public static Timed speakWithTimes(Http h, String key, String voiceId, String text) throws TtsException {
+        String t = spokenText(text);
+        if (t.isEmpty()) throw new TtsException("A frase está vazia.", false);
+        if (voiceId == null || voiceId.isEmpty()) throw new TtsException("Escolha uma voz nas configurações.", false);
+        String body;
+        try {
+            body = new JSONObject().put("text", t).put("model_id", MODEL).toString();
+        } catch (JSONException e) {
+            throw new TtsException("A frase está vazia.", false);
+        }
+        Reply r = call(h, key, "POST", "/v1/text-to-speech/" + Uri.encode(voiceId) + "/with-timestamps?output_format=" + FORMAT, body);
+        JSONObject o = json(r);
+        byte[] audio;
+        try {
+            audio = android.util.Base64.decode(o.optString("audio_base64", ""), android.util.Base64.DEFAULT);
+        } catch (IllegalArgumentException e) {
+            audio = new byte[0];
+        }
+        if (audio.length == 0) throw new TtsException("O ElevenLabs mandou um áudio vazio. Tente de novo.", false);
+        JSONObject al = o.optJSONObject("alignment");
+        if (al == null) al = o.optJSONObject("normalized_alignment");
+        return new Timed(audio, al);
+    }
+
     /** Prévia de uma voz (o mp3 de exemplo que o ElevenLabs guarda). Só endereços https conhecidos. */
     public static byte[] fetchPreview(Http h, String url) throws TtsException {
         Uri u = Uri.parse(url == null ? "" : url);

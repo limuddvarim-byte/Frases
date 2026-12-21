@@ -32,6 +32,7 @@ import org.robolectric.shadows.ShadowDialog;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.time.Duration;
+import java.util.List;
 
 /** Gera imagens das telas em app/build/screenshots (só para conferir o visual; não roda no GitHub). */
 @RunWith(RobolectricTestRunner.class)
@@ -424,6 +425,131 @@ public class ScreenshotTest {
             prefs.setExamplesCount(Examples.DEFAULT);
             prefs.setGptKey(null);
             prefs.resetGptUsage(0);
+        }
+    }
+
+    /** Treino: a lista, tocando (com a palavra falada), só os áudios e as repetições; e o topo num celular estreito. */
+    @Test
+    public void training() throws Exception {
+        Context ctx = ApplicationProvider.getApplicationContext();
+        Prefs prefs = Prefs.get(ctx);
+        prefs.setAnimations(false);
+        prefs.setLastUpdateCheck(System.currentTimeMillis());
+        AiAudioTest.useTestKey();
+        FakeEleven fake = new FakeEleven();
+        PhraseAudio.get(ctx).http = fake;
+        prefs.setElevenKey(FakeEleven.KEY);
+        prefs.setTtsVoice("lib-maya-na-conta", "Maya - calm teacher");
+        prefs.setTtsEnabled(true);
+        prefs.setAudioFolderAsked();
+        AiAudioTest.clearAudio(ctx);
+        org.robolectric.shadows.ShadowMediaPlayer.setMediaInfoProvider(ds -> new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(2400, 0));
+        PhraseDb db = PhraseDb.get(ctx);
+        for (Phrase p : db.active()) db.setStatus(p.id, Phrase.LEARNED, System.currentTimeMillis());
+        String[] texts = {"Break a leg tonight!", "IT COULD ADD UP TO A LOT OF MONEY.", "What is with all the fuckin' padlocks?",
+                "I don't know what you're talking about.", "We're gonna get you cleaned up."};
+        long t = System.currentTimeMillis() - 10_000;
+        List<String> all = new java.util.ArrayList<>();
+        for (int i = 0; i < texts.length; i++) {
+            db.insert(SpanCodec.encode(texts[i]), texts[i], t + i * 1000L);
+            all.add(texts[i]);
+        }
+        boolean[] done = {false};
+        PhraseAudio.get(ctx).setBatchListener(new PhraseAudio.BatchListener() {
+            @Override
+            public void onProgress(int d, int total) {
+            }
+
+            @Override
+            public void onFinished(int made, int missing, boolean cancelled, String error, boolean keyProblem, boolean folderProblem) {
+                done[0] = true;
+            }
+        });
+        PhraseAudio.get(ctx).downloadAll(all);
+        AiAudioTest.waitFor(() -> done[0]);
+        PhraseAudio.get(ctx).setBatchListener(null);
+        java.util.Map<String, Integer> reps = new java.util.HashMap<>();
+        prefs.setTrainRepeats(reps);
+        try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+            sc.onActivity(a -> {
+                try {
+                    idle();
+                    save(a.getWindow().getDecorView(), "treino_0_topo");
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
+        }
+        try (ActivityScenario<TrainingActivity> sc = ActivityScenario.launch(TrainingActivity.class)) {
+            sc.onActivity(a -> {
+                try {
+                    AiAudioTest.waitFor(() -> a.items.size() == 5);
+                    idle();
+                    prefs.setTrainRepeats(Training.withRepeat(prefs.trainRepeats(), a.items.get(1).key, 3, null));
+                    a.findViewById(R.id.trainList).getRootView().requestLayout();
+                    ((RecyclerView) a.findViewById(R.id.trainList)).getAdapter().notifyDataSetChanged();
+                    idle();
+                    save(a.getWindow().getDecorView(), "treino_1_lista");
+                    prefs.setWordHighlight(true);
+                    a.start(1, false);
+                    Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1100));
+                    save(a.getWindow().getDecorView(), "treino_2_tocando");
+                    a.stopRun();
+                    a.findViewById(R.id.btnHide).performClick();
+                    a.start(3, true);
+                    Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500));
+                    save(a.getWindow().getDecorView(), "treino_3_so_audios");
+                    a.stopRun();
+                    a.findViewById(R.id.btnHide).performClick();
+                    a.showRepeat(1);
+                    idle();
+                    save(a.repeatSheet().getWindow().getDecorView(), "treino_4_repeticoes");
+                    a.repeatSheet().dismiss();
+                    idle();
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
+        } finally {
+            prefs.setWordHighlight(false);
+            prefs.setTrainHideText(false);
+            prefs.setTrainRepeats(new java.util.HashMap<>());
+        }
+        try (ActivityScenario<SettingsActivity> sc = ActivityScenario.launch(SettingsActivity.class)) {
+            sc.onActivity(a -> {
+                try {
+                    idle();
+                    View row = a.findViewById(R.id.rowWordHighlight);
+                    androidx.core.widget.NestedScrollView scroll = a.findViewById(R.id.scroll);
+                    android.graphics.Rect r = new android.graphics.Rect();
+                    row.getDrawingRect(r);
+                    scroll.offsetDescendantRectToMyCoords(row, r);
+                    scroll.scrollTo(0, Math.max(0, r.top + scroll.getScrollY() - 900));
+                    idle();
+                    save(a.getWindow().getDecorView(), "treino_5_configuracoes");
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
+        }
+    }
+
+    /** O topo num celular estreito (360 dp): o título e os quatro botões cabem. */
+    @Test
+    @Config(sdk = 34, qualifiers = "w360dp-h780dp-xhdpi")
+    public void narrowHeader() throws Exception {
+        Context ctx = ApplicationProvider.getApplicationContext();
+        Prefs.get(ctx).setAnimations(false);
+        Prefs.get(ctx).setLastUpdateCheck(System.currentTimeMillis());
+        try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+            sc.onActivity(a -> {
+                try {
+                    idle();
+                    save(a.getWindow().getDecorView(), "treino_6_topo_estreito");
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
         }
     }
 

@@ -1028,7 +1028,7 @@ body.ctx-on .card .gp, body.ctx-on .card .gl-full, body.ctx-on .card .gl-whole {
 .train-card .tc-play:hover { background: var(--blue-sel); color: var(--blue-dark); }
 .train-card.playing .tc-play { background: var(--blue); color: #fff; }
 .tc-text { flex: 1; min-width: 0; font-size: 16px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; white-space: pre-wrap; }
-.tc-text .w { border-radius: 5px; transition: background-color 0.1s, box-shadow 0.1s; }
+.tc-text .w { border-radius: 5px; }
 .tc-text .w.on { background: var(--blue-sel); color: var(--blue-dark); box-shadow: 0 0 0 3px var(--blue-sel); }
 .tc-hidden { color: var(--muted); font-weight: 600; font-size: 14.5px; }
 .tc-hidden::before {

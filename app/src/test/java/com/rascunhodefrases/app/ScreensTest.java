@@ -11,6 +11,8 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.view.ViewGroup;
+import android.widget.ImageButton;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.os.Looper;
@@ -816,6 +818,203 @@ public class ScreensTest {
                 });
             }
         } finally {
+            prefs.setElevenKey(null);
+            prefs.setTtsVoice("", "");
+        }
+    }
+
+    /** O cartão de uma frase do Treino (medindo a lista como uma tela de celular). */
+    private static View trainCard(TrainingActivity a, int pos) {
+        RecyclerView list = a.findViewById(R.id.trainList);
+        list.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2200, View.MeasureSpec.EXACTLY));
+        list.layout(0, 0, 1080, 2200);
+        idle();
+        RecyclerView.ViewHolder vh = list.findViewHolderForAdapterPosition(pos);
+        assertNotNull(vh);
+        return vh.itemView;
+    }
+
+    private static String trainText(TrainingActivity a, int pos) {
+        return ((TextView) trainCard(a, pos).findViewById(R.id.tcText)).getText().toString();
+    }
+
+    private static void idleMs(long ms) {
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms));
+    }
+
+    /**
+     * Treino: o fone ao lado da câmera abre as frases que têm áudio (sem tradução nem explicação); o play
+     * do meio toca todas de cima para baixo respeitando as repetições; o ▶ de uma frase toca só ela;
+     * esconder as frases; a palavra falada (função de teste) e trocar a voz ali mesmo.
+     */
+    @Test
+    public void trainingTabPlaysAllWithRepeatsHidesTextAndChangesVoice() {
+        AiAudioTest.useTestKey();
+        FakeEleven fake = new FakeEleven();
+        PhraseAudio.get(ctx).http = fake;
+        AiAudioTest.clearAudio(ctx);
+        Prefs prefs = Prefs.get(ctx);
+        prefs.setAudioFolderAsked();
+        prefs.setTrainRepeats(new java.util.HashMap<>());
+        prefs.setTrainHideText(false);
+        prefs.setWordHighlight(false);
+        org.robolectric.shadows.ShadowMediaPlayer.setMediaInfoProvider(ds -> new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(1500, 0));
+        PhraseDb db = PhraseDb.get(ctx);
+        for (Phrase p : db.active()) db.setStatus(p.id, Phrase.LEARNED, System.currentTimeMillis());
+        long t = System.currentTimeMillis();
+        db.insert(SpanCodec.encode("Break a leg"), "Break a leg", t - 3000);
+        db.insert(SpanCodec.encode("It's not rocket science"), "It's not rocket science", t - 2000);
+        db.insert(SpanCodec.encode("We are gonna get you cleaned up."), "We are gonna get you cleaned up.", t - 1000);
+        List<String> order = Arrays.asList("We are gonna get you cleaned up.", "It's not rocket science", "Break a leg");
+        try {
+            // O fone fica logo depois da câmera e abre o Treino
+            try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+                sc.onActivity(a -> {
+                    View cam = a.findViewById(R.id.btnCamera);
+                    View train = a.findViewById(R.id.btnTrain);
+                    ViewGroup bar = (ViewGroup) cam.getParent();
+                    assertEquals(bar.indexOfChild(cam) + 1, bar.indexOfChild(train));
+                    assertEquals(View.VISIBLE, train.getVisibility());
+                    train.performClick();
+                    Intent next = Shadows.shadowOf(a).getNextStartedActivity();
+                    assertEquals(TrainingActivity.class.getName(), next.getComponent().getClassName());
+                });
+            }
+            // Áudio desligado: diz onde ligar
+            try (ActivityScenario<TrainingActivity> sc = ActivityScenario.launch(TrainingActivity.class)) {
+                sc.onActivity(a -> {
+                    idle();
+                    assertEquals(View.VISIBLE, a.findViewById(R.id.emptyBox).getVisibility());
+                    assertEquals("O áudio das frases está desligado.", ((TextView) a.findViewById(R.id.emptyTitle)).getText().toString());
+                    assertFalse(a.findViewById(R.id.btnPlayAll).isEnabled());
+                });
+            }
+            prefs.setElevenKey(FakeEleven.KEY);
+            prefs.setTtsVoice("voz-sarah", "Sarah");
+            prefs.setTtsEnabled(true);
+            try (ActivityScenario<TrainingActivity> sc = ActivityScenario.launch(TrainingActivity.class)) {
+                sc.onActivity(a -> {
+                    // Nenhuma frase com áudio ainda: baixa daqui mesmo
+                    AiAudioTest.waitFor(() -> "Nenhuma frase com áudio ainda.".equals(((TextView) a.findViewById(R.id.emptyTitle)).getText().toString()));
+                    TextView emptyBtn = a.findViewById(R.id.emptyBtn);
+                    assertEquals("Baixar o áudio das frases", emptyBtn.getText().toString());
+                    emptyBtn.performClick();
+                    AiAudioTest.waitFor(() -> !PhraseAudio.get(a).batchRunning() && a.items.size() == 3);
+                    assertEquals(3, fake.count("/v1/text-to-speech/voz-sarah"));
+                    assertEquals(View.GONE, a.findViewById(R.id.emptyBox).getVisibility());
+                    // As frases da lista, na mesma ordem (a mais nova em cima), só o texto
+                    for (int i = 0; i < 3; i++) assertEquals(order.get(i), trainText(a, i));
+                    assertEquals("Sarah", ((TextView) a.findViewById(R.id.btnVoice)).getText().toString());
+                    assertTrue(((TextView) a.findViewById(R.id.trainSub)).getText().toString().startsWith("3 frases com áudio"));
+
+                    // Repetir a 2ª frase 3 vezes
+                    trainCard(a, 1).findViewById(R.id.tcRep).performClick();
+                    idle();
+                    com.google.android.material.bottomsheet.BottomSheetDialog rep = a.repeatSheet();
+                    assertNotNull(rep);
+                    assertNotNull(rep.findViewById(android.R.id.content).findViewWithTag("rep10"));
+                    rep.findViewById(android.R.id.content).findViewWithTag("rep3").performClick();
+                    idle();
+                    assertFalse(rep.isShowing());
+                    assertEquals(Integer.valueOf(3), prefs.trainRepeats().get(a.items.get(1).key));
+                    assertEquals("3×", ((TextView) trainCard(a, 1).findViewById(R.id.tcRep)).getText().toString());
+                    assertEquals("1×", ((TextView) trainCard(a, 0).findViewById(R.id.tcRep)).getText().toString());
+
+                    // O play do meio: começa na de cima, com o contorno azul
+                    ImageButton playAll = a.findViewById(R.id.btnPlayAll);
+                    assertEquals("Tocar todas", ((TextView) a.findViewById(R.id.playLabel)).getText().toString());
+                    playAll.performClick();
+                    idle();
+                    assertEquals(0, a.playingIndex());
+                    assertTrue(trainCard(a, 0).isActivated());
+                    assertFalse(trainCard(a, 1).isActivated());
+                    assertEquals("Parar", ((TextView) a.findViewById(R.id.playLabel)).getText().toString());
+                    assertTrue((a.getWindow().getAttributes().flags & android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0);
+                    // Fim do áudio (1,5 s) + pausa: a 2ª frase, que toca 3 vezes
+                    idleMs(1500 + Training.GAP_NEXT_MS + 50);
+                    assertEquals(1, a.playingIndex());
+                    assertEquals(1, a.playingRound());
+                    assertTrue(trainCard(a, 1).isActivated());
+                    idleMs(1500 + Training.GAP_REPEAT_MS + 50);
+                    assertEquals(1, a.playingIndex());
+                    assertEquals(2, a.playingRound());
+                    assertEquals("2/3", ((TextView) trainCard(a, 1).findViewById(R.id.tcRep)).getText().toString());
+                    idleMs(1500 + Training.GAP_REPEAT_MS + 50);
+                    assertEquals(3, a.playingRound());
+                    idleMs(1500 + Training.GAP_NEXT_MS + 50);
+                    assertEquals(2, a.playingIndex());
+                    // Parar
+                    playAll.performClick();
+                    idle();
+                    assertEquals(-1, a.playingIndex());
+                    assertFalse(trainCard(a, 2).isActivated());
+                    assertEquals("Tocar todas", ((TextView) a.findViewById(R.id.playLabel)).getText().toString());
+
+                    // Esconder as frases: só os áudios
+                    a.findViewById(R.id.btnHide).performClick();
+                    idle();
+                    assertTrue(prefs.trainHideText());
+                    for (int i = 0; i < 3; i++) assertEquals("Áudio " + (i + 1), trainText(a, i));
+                    assertEquals("Mostrar as frases", a.findViewById(R.id.btnHide).getContentDescription().toString());
+
+                    // O ▶ de uma frase toca só ela (e para no fim)
+                    trainCard(a, 2).findViewById(R.id.tcPlay).performClick();
+                    idle();
+                    assertEquals(2, a.playingIndex());
+                    assertEquals("Parar esta frase", ((TextView) a.findViewById(R.id.playLabel)).getText().toString());
+                    idleMs(1500 + Training.GAP_NEXT_MS + 50);
+                    assertEquals(-1, a.playingIndex());
+                    a.findViewById(R.id.btnHide).performClick();
+                    idle();
+                    assertEquals(order.get(0), trainText(a, 0));
+
+                    // Função de teste: a palavra que o áudio está falando (tempo estimado nos áudios de antes)
+                    prefs.setWordHighlight(true);
+                    trainCard(a, 0).findViewById(R.id.tcPlay).performClick();
+                    idle();
+                    idleMs(100);
+                    assertEquals(0, a.highlightedWord());
+                    idleMs(700);
+                    int mid = a.highlightedWord();
+                    assertTrue("a palavra muda com o áudio: " + mid, mid > 0 && mid < 7);
+                    CharSequence shown = ((TextView) trainCard(a, 0).findViewById(R.id.tcText)).getText();
+                    assertTrue(shown instanceof android.text.Spanned);
+                    android.text.style.BackgroundColorSpan[] marks = ((android.text.Spanned) shown).getSpans(0, shown.length(), android.text.style.BackgroundColorSpan.class);
+                    assertEquals(1, marks.length);
+                    int[] w = Training.wordSpans(order.get(0)).get(mid);
+                    assertEquals(w[0], ((android.text.Spanned) shown).getSpanStart(marks[0]));
+                    idleMs(1500);
+                    assertEquals(-1, a.playingIndex());
+
+                    // Trocar a voz aqui mesmo: os áudios do treino são gerados de novo (com o tempo das palavras)
+                    a.findViewById(R.id.btnVoice).performClick();
+                    idle();
+                    android.app.Dialog sheet = ShadowDialog.getLatestDialog();
+                    RecyclerView voices = sheet.findViewById(R.id.voiceList);
+                    AiAudioTest.waitFor(() -> voices.getAdapter().getItemCount() == 2);
+                    voices.measure(View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1200, View.MeasureSpec.EXACTLY));
+                    voices.layout(0, 0, 1000, 1200);
+                    idle();
+                    View george = voices.findViewHolderForAdapterPosition(1).itemView;
+                    assertEquals("George", ((TextView) george.findViewById(R.id.voiceName)).getText().toString());
+                    george.findViewById(R.id.voicePick).performClick();
+                    AiAudioTest.waitFor(() -> !sheet.isShowing() && "voz-george".equals(prefs.ttsVoiceId()));
+                    AiAudioTest.waitFor(() -> !PhraseAudio.get(a).batchRunning() && a.items.size() == 3 && !a.items.get(0).pending);
+                    idle();
+                    assertEquals(3, fake.count("/v1/text-to-speech/voz-george/with-timestamps"));
+                    assertEquals("George", ((TextView) a.findViewById(R.id.btnVoice)).getText().toString());
+                    int[][] times = PhraseAudio.get(a).wordTimes(order.get(0));
+                    assertNotNull("o tempo das palavras ficou guardado", times);
+                    assertEquals(7, times.length);
+                    // Os áudios com a voz de antes continuam na pasta (dá para voltar sem gastar créditos)
+                    assertTrue(new java.io.File(PhraseAudio.get(a).inAppDir(), ElevenLabs.audioFileName("voz-sarah", order.get(0))).exists());
+                    assertTrue(new java.io.File(PhraseAudio.get(a).inAppDir(), ElevenLabs.audioFileName("voz-george", order.get(0))).exists());
+                });
+            }
+        } finally {
+            prefs.setWordHighlight(false);
+            prefs.setTrainHideText(false);
+            prefs.setTrainRepeats(new java.util.HashMap<>());
             prefs.setElevenKey(null);
             prefs.setTtsVoice("", "");
         }

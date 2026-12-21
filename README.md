@@ -71,6 +71,7 @@ A chave de assinatura está no repositório, mas criptografada (`signing/release
 
   Com o app da IA instalado no celular, a frase vai direto para ele. Sem o app, abre o site (ChatGPT e Claude já abrem com o pedido escrito). O pedido também fica copiado: se o app ou o site não preencher sozinho (o Gemini não preenche), é só colar e enviar.
 - **Áudio das frases** (ElevenLabs): ligado em **Configurações → Áudio das frases**, aparece um alto-falante ao lado da contagem de frases. Tocar nele baixa o áudio de todas as frases da lista (tocar de novo enquanto baixa para). Para ouvir uma frase, segure-a e escolha **Escutar áudio**. A voz é escolhida nas configurações. Cada frase vira um arquivo mp3 com o texto no nome, na pasta escolhida em **Configurações → Áudio das frases → Pasta dos áudios**. Desligado, o alto-falante some.
+- **Treino** (fone ao lado da câmera; no computador, Ctrl+T): todas as frases da lista que já têm áudio, sem tradução nem explicação, na mesma ordem da lista (a mais nova em cima). O play no meio, embaixo, toca todas, de cima para baixo; o ▶ de cada frase toca só ela. A frase que está tocando fica com o contorno azul, e a lista acompanha sozinha. Ver [Treino](#treino).
 - **Bloqueio** com PIN de 4 dígitos e, se quiser, biometria (Configurações → Segurança → Bloquear o app).
 - **Enviar frase p/ app**: em qualquer app, selecione um texto e escolha **Enviar frase p/ app** no menu de copiar e colar do Android (às vezes fica dentro dos três pontinhos ⋮). O app abre com a frase no editor, numa linha só. Funciona bem com a tela dividida: a frase cai direto no app ao lado.
 - **Tela dividida** com outros apps: ícone ao lado de Configurações na tela inicial. Em **Configurações → Tela dividida → App padrão (opcional)** dá para escolher um app que abre direto ao lado (ou segure o ícone da tela inicial); sem app padrão, o app pergunta qual abrir. Também funciona pelos apps recentes do Android (a partir do Android 12L o app abre o outro sozinho; antes disso, use os apps recentes).
@@ -161,6 +162,19 @@ Cada frase gasta créditos do ElevenLabs só na primeira vez (o ElevenLabs cobra
 > **Plano grátis do ElevenLabs:** as vozes da **Biblioteca** não funcionam pela API no plano grátis; use as vozes de **Suas vozes** ou um plano pago. Quando os créditos acabam, o app avisa e para de baixar.
 
 A chave do ElevenLabs fica guardada criptografada no aparelho (no celular, pelo Android Keystore), separada da chave da OpenAI, e só é enviada para `api.elevenlabs.io`.
+
+### Treino
+
+O fone no topo (ao lado da câmera) abre o Treino, com as frases da lista que já têm áudio. Sem áudio ainda, a tela oferece baixar o áudio das frases.
+
+- **Tocar todas**: o play do meio toca as frases de cima para baixo, cada uma quantas vezes foi pedida, com uma pausa curta entre as repetições e um pouco maior entre uma frase e a próxima. Tocar de novo para.
+- **Tocar só uma**: o ▶ de cada frase toca só ela (com as repetições dela).
+- **Repetir**: o botão de repetir de cada frase escolhe de 1 a 10 vezes. Enquanto a frase toca, ele mostra a vez (por exemplo, `2/3`). As repetições ficam guardadas no aparelho.
+- **Só os áudios**: o olho esconde as frases e mostra só "Áudio 1", "Áudio 2"… (tocar de novo mostra as frases).
+- **Voz**: o botão com o nome da voz abre a lista de vozes do ElevenLabs (as suas e a biblioteca, com prévia). Ao trocar, o app gera os áudios das frases do Treino com a voz nova. Os áudios da voz de antes continuam na pasta, então voltar para ela não gasta créditos.
+- **Destacar a palavra falada (teste)**: em **Configurações → Áudio das frases**, liga um teste que marca, em cada frase do Treino, a palavra que o áudio está falando. Os áudios gerados com o teste ligado guardam o tempo de cada palavra (o ElevenLabs manda junto com o áudio). Nos áudios gerados antes, o tempo é estimado pelo tamanho das palavras, então a marca pode adiantar ou atrasar um pouco.
+
+No celular, a tela fica acesa enquanto o Treino toca, e o áudio para ao sair da tela.
 
 ## Dica: legendas de streaming
 

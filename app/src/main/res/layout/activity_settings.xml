@@ -1301,6 +1301,41 @@
                     app:tint="@color/faint" />
             </LinearLayout>
 
+            <View style="@style/Rascunho.SettingsDivider" />
+
+            <!-- Função de teste: no Treino, a palavra que o áudio está falando -->
+            <LinearLayout
+                android:id="@+id/rowWordHighlight"
+                style="@style/Rascunho.SettingsRow">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Text.RowTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Destacar a palavra falada (teste)" />
+
+                    <TextView
+                        style="@style/Text.RowSub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="No Treino, a palavra que o áudio está falando fica marcada em cada frase" />
+                </LinearLayout>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchWordHighlight"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:contentDescription="Destacar a palavra falada (teste)" />
+            </LinearLayout>
+
             <TextView
                 android:id="@+id/ttsNote"
                 android:layout_width="match_parent"
@@ -1309,7 +1344,7 @@
                 android:paddingStart="16dp"
                 android:paddingEnd="16dp"
                 android:paddingBottom="14dp"
-                android:text="Ligado, aparece um alto-falante ao lado da contagem de frases: toque nele para baixar o áudio de todas. Para ouvir uma frase, segure-a e escolha Escutar áudio. Cada frase vira um arquivo mp3 com o texto no nome, na pasta dos áudios: escolha uma pasta do celular para ver os arquivos e usar em outros apps. Cada frase gasta créditos do ElevenLabs só na primeira vez."
+                android:text="Ligado, aparece um alto-falante ao lado da contagem de frases: toque nele para baixar o áudio de todas. Para ouvir uma frase, segure-a e escolha Escutar áudio. Cada frase vira um arquivo mp3 com o texto no nome, na pasta dos áudios: escolha uma pasta do celular para ver os arquivos e usar em outros apps. Cada frase gasta créditos do ElevenLabs só na primeira vez. O fone no topo abre o Treino, com todas as frases que já têm áudio. Destacar a palavra falada é um teste: os áudios gerados com ele ligado guardam o tempo de cada palavra; nos outros, o tempo é estimado."
                 android:textColor="@color/muted"
                 android:textSize="12sp" />
 

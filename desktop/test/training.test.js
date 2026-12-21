@@ -37,6 +37,8 @@ test("palavras da frase: trechos sem espaço, com quebras de linha e tabulação
 test("tempo estimado de cada palavra: proporcional às letras, com pausa na pontuação", () => {
   assert.deepEqual(t.estimateTimes("We are gonna get you cleaned up.", 2000), [[80, 234], [234, 436], [436, 735], [735, 937], [937, 1139], [1139, 1533], [1533, 1687]]);
   assert.deepEqual(t.estimateTimes("Hi, Bob! It’s me.", 1500), [[60, 231], [364, 588], [802, 1026], [1026, 1197]]);
+  // Aspas sozinhas não fazem pausa
+  assert.deepEqual(t.estimateTimes('He said " go', 1000), [[40, 249], [249, 588], [588, 731], [731, 940]]);
   assert.deepEqual(t.estimateTimes("Hi", 0), []);
   assert.deepEqual(t.estimateTimes("", 1000), []);
 });

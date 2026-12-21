@@ -483,6 +483,33 @@ public final class Prefs {
         return ttsEnabled() && !ttsVoiceId().isEmpty() && hasElevenKey();
     }
 
+    // Aba de treino: esconder as frases (só os áudios), repetições de cada frase e a função de teste
+    public boolean trainHideText() {
+        return s.getBoolean("train_hide_text", false);
+    }
+
+    public void setTrainHideText(boolean v) {
+        s.edit().putBoolean("train_hide_text", v).apply();
+    }
+
+    /** Quantas vezes tocar cada frase no treino ({id da frase: 2 a 10}; as outras tocam 1 vez). */
+    public java.util.Map<String, Integer> trainRepeats() {
+        return Training.repeatsFromJson(s.getString("train_repeats", "{}"));
+    }
+
+    public void setTrainRepeats(java.util.Map<String, Integer> repeats) {
+        s.edit().putString("train_repeats", Training.repeatsToJson(repeats)).apply();
+    }
+
+    /** Função de teste: no treino, marcar a palavra que o áudio está falando. */
+    public boolean wordHighlight() {
+        return s.getBoolean("word_highlight", false);
+    }
+
+    public void setWordHighlight(boolean v) {
+        s.edit().putBoolean("word_highlight", v).apply();
+    }
+
     /** Pasta do celular escolhida para os áudios (endereço do seletor de pastas); vazio = dentro do app. */
     public String audioFolder() {
         return s.getString("audio_folder", "");

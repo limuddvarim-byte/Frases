@@ -94,6 +94,22 @@ final class FakeEleven implements ElevenLabs.Http {
             }
             Matcher add = Pattern.compile("^/v1/voices/add/([^/]+)/([^/]+)$").matcher(path);
             if (add.matches() && "POST".equals(method)) return json(200, new JSONObject().put("voice_id", add.group(2) + "-na-conta").toString());
+            // Com o tempo de cada letra (função "Destacar a palavra falada"): o áudio em base64 e o alinhamento
+            if (path.startsWith("/v1/text-to-speech/") && path.endsWith("/with-timestamps") && "POST".equals(method)) {
+                String text = new JSONObject(jsonBody == null ? "{}" : jsonBody).optString("text");
+                if (text.isEmpty()) return json(422, "{\"detail\":[{\"msg\":\"text is required\"}]}");
+                JSONArray chars = new JSONArray(), st = new JSONArray(), en = new JSONArray();
+                int n = text.length();
+                double step = 1.4 / n;
+                for (int i = 0; i < n; i++) {
+                    chars.put(String.valueOf(text.charAt(i)));
+                    st.put(Math.round(i * step * 1000) / 1000.0);
+                    en.put(Math.round((i + 1) * step * 1000) / 1000.0);
+                }
+                JSONObject al = new JSONObject().put("characters", chars).put("character_start_times_seconds", st).put("character_end_times_seconds", en);
+                String b64 = android.util.Base64.encodeToString(fakeMp3(), android.util.Base64.NO_WRAP);
+                return json(200, new JSONObject().put("audio_base64", b64).put("alignment", al).put("normalized_alignment", al).toString());
+            }
             if (path.startsWith("/v1/text-to-speech/") && "POST".equals(method)) {
                 JSONObject body = new JSONObject(jsonBody == null ? "{}" : jsonBody);
                 if (body.optString("text").isEmpty()) return json(422, "{\"detail\":[{\"msg\":\"text is required\"}]}");

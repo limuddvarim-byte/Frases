@@ -168,6 +168,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         setupAnimator();
 
         findViewById(R.id.btnCamera).setOnClickListener(v -> ocrLauncher.launch(new Intent(this, OcrActivity.class)));
+        findViewById(R.id.btnTrain).setOnClickListener(v -> startActivity(new Intent(this, TrainingActivity.class)));
         findViewById(R.id.btnSettings).setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
         View btnSplit = findViewById(R.id.btnSplit);
         btnSplit.setOnClickListener(v -> SplitScreen.open(this));

@@ -38,6 +38,11 @@ public final class PhraseAudio {
 
         void onStop();
 
+        /** Tocou até o fim (parar antes chama só {@link #onStop()}). */
+        default void onFinished() {
+            onStop();
+        }
+
         void onError(String error);
     }
 
@@ -58,6 +63,8 @@ public final class PhraseAudio {
     private final Prefs prefs;
     /** Dentro do app: a pasta até escolher outra, e onde ficavam os áudios antigos (com um código no nome). */
     private final File inAppDir, cacheDir;
+    /** Tempo de cada palavra dos áudios gerados com a função de teste ligada (aba de treino). */
+    private final File timesDir;
     private volatile AudioStore store;
     /** Os áudios que estão na pasta (lidos fora da thread principal, para o alto-falante saber se falta algum). */
     private volatile Set<String> names = ConcurrentHashMap.newKeySet();
@@ -71,6 +78,7 @@ public final class PhraseAudio {
     ElevenLabs.Http http = new ElevenLabs.HttpTransport();
 
     private MediaPlayer player;
+    private boolean started;
     private PlayListener playing;
     private Object playingTag;
     private int playToken;
@@ -89,6 +97,7 @@ public final class PhraseAudio {
         app = c;
         prefs = Prefs.get(c);
         inAppDir = new File(c.getFilesDir(), "audio");
+        timesDir = new File(c.getFilesDir(), "timings");
         cacheDir = c.getCacheDir();
         store = storeFor(prefs.audioFolder());
         refresh();
@@ -217,13 +226,67 @@ public final class PhraseAudio {
         }
         if (!s.ready()) throw new IOException("pasta indisponível");
         if (beforeSpeak != null) beforeSpeak.run();
-        byte[] audio = ElevenLabs.speak(http, key, voice, text);
+        byte[] audio;
+        if (prefs.wordHighlight()) {
+            // Função de teste: o mesmo áudio, com o tempo de cada palavra para o treino
+            ElevenLabs.Timed r = ElevenLabs.speakWithTimes(http, key, voice, text);
+            audio = r.audio;
+            int[][] times = Training.timesFromAlignment(ElevenLabs.spokenText(text), r.alignment);
+            if (times != null) writeTimes(voice, text, times);
+        } else {
+            audio = ElevenLabs.speak(http, key, voice, text);
+        }
         try {
             s.write(name, audio);
         } catch (RuntimeException e) {
             throw new IOException(e);
         }
         saved(name);
+    }
+
+    private File timesFile(String voice, String text) {
+        return new File(timesDir, ElevenLabs.audioKey(voice, text) + ".json");
+    }
+
+    private void writeTimes(String voice, String text, int[][] times) {
+        try {
+            write(timesFile(voice, text), new org.json.JSONObject().put("w", Training.timesToJson(times)).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (IOException | org.json.JSONException e) {
+            // sem os tempos, o treino estima
+        }
+    }
+
+    /** O tempo de cada palavra do áudio da frase (com a voz de agora), se foi guardado; senão null. */
+    public int[][] wordTimes(String text) {
+        File f = timesFile(prefs.ttsVoiceId(), text);
+        if (f.length() == 0 || f.length() > 200_000) return null;
+        try (java.io.InputStream in = new java.io.FileInputStream(f)) {
+            String json = new String(AudioStore.readAll(in), java.nio.charset.StandardCharsets.UTF_8);
+            return Training.cleanTimes(new org.json.JSONObject(json).optJSONArray("w"));
+        } catch (IOException | org.json.JSONException e) {
+            return null;
+        }
+    }
+
+    /** Onde o áudio que está tocando está (ms), ou -1. */
+    public int positionMs() {
+        if (player == null || !started) return -1;
+        try {
+            return player.getCurrentPosition();
+        } catch (RuntimeException e) {
+            return -1;
+        }
+    }
+
+    /** Duração do áudio que está tocando (ms), ou -1. */
+    public int durationMs() {
+        if (player == null || !started) return -1;
+        try {
+            int d = player.getDuration();
+            return d > 0 ? d : -1;
+        } catch (RuntimeException e) {
+            return -1;
+        }
     }
 
     /** Todas as frases já têm áudio (com a voz de agora)? */
@@ -359,10 +422,14 @@ public final class PhraseAudio {
             mp.setOnPreparedListener(p -> {
                 if (player != p || token != playToken) return;
                 p.start();
+                started = true;
                 l.onStart();
             });
             mp.setOnCompletionListener(p -> {
-                if (player == p) stop();
+                if (player != p) return;
+                playToken++;
+                release();
+                l.onFinished();
             });
             mp.setOnErrorListener((p, what, extra) -> {
                 if (player == p) {
@@ -383,6 +450,7 @@ public final class PhraseAudio {
     private void release() {
         MediaPlayer mp = player;
         player = null;
+        started = false;
         playing = null;
         playingTag = null;
         if (mp != null) {

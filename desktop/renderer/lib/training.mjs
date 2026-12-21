@@ -88,7 +88,7 @@ export function estimateTimes(text, durationMs) {
     for (const c of w) if (isLetterOrDigit(c)) letters++;
     const end = w.replace(/["'”’)\]]+$/, "");
     const last = end[end.length - 1] || "";
-    const pause = ".!?…".includes(last) ? 4 : ",;:".includes(last) || last === "—" || last === "–" ? 2.5 : 0;
+    const pause = !last ? 0 : ".!?…".includes(last) ? 4 : ",;:—–".includes(last) ? 2.5 : 0;
     return { speak: Math.max(1, letters) + 1.2, pause };
   });
   const total = parts.reduce((n, p) => n + p.speak + p.pause, 0);

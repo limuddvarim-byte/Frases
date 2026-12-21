@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Treino: as frases que têm áudio (sem tradução nem explicação), com o play de tocar todas embaixo -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/white"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="64dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_icon_button"
+            android:contentDescription="Voltar"
+            android:src="@drawable/ic_back"
+            android:stateListAnimator="@animator/press_scale"
+            app:tint="@color/ink" />
+
+        <ImageView
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_marginStart="4dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_listen"
+            app:tint="@color/blue" />
+
+        <TextView
+            style="@style/Text.Title.Small"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Treino" />
+
+        <!-- A voz dos áudios: toca para trocar (com prévia) -->
+        <TextView
+            android:id="@+id/btnVoice"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:background="@drawable/bg_examples_chip"
+            android:drawablePadding="6dp"
+            android:ellipsize="end"
+            android:fontFamily="@font/inter_semibold"
+            android:gravity="center_vertical"
+            android:maxWidth="170dp"
+            android:maxLines="1"
+            android:paddingStart="12dp"
+            android:paddingEnd="10dp"
+            android:textColor="@color/blue"
+            android:textSize="13sp"
+            app:drawableEndCompat="@drawable/ic_chevron_down"
+            app:drawableStartCompat="@drawable/ic_speaker"
+            app:drawableTint="@color/blue" />
+
+        <ImageButton
+            android:id="@+id/btnHide"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/bg_icon_button"
+            android:src="@drawable/ic_eye_off"
+            android:stateListAnimator="@animator/press_scale"
+            app:tint="@color/muted" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/trainSub"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:accessibilityLiveRegion="polite"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="6dp"
+        android:textColor="@color/muted"
+        android:textSize="12.5sp" />
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/trainList"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:contentDescription="Frases com áudio"
+            android:paddingStart="16dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="24dp" />
+
+        <LinearLayout
+            android:id="@+id/emptyBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:padding="32dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:background="@drawable/bg_circle_chip"
+                android:backgroundTint="@color/blue_tint"
+                android:importantForAccessibility="no"
+                android:padding="17dp"
+                android:src="@drawable/ic_listen"
+                app:tint="@color/blue" />
+
+            <TextView
+                android:id="@+id/emptyTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:fontFamily="@font/inter_semibold"
+                android:gravity="center"
+                android:textColor="@color/ink"
+                android:textSize="16sp" />
+
+            <TextView
+                android:id="@+id/emptyText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="center"
+                android:lineSpacingMultiplier="1.15"
+                android:textColor="@color/muted"
+                android:textSize="14sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/emptyBtn"
+                style="@style/Widget.Rascunho.Button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp" />
+
+            <ProgressBar
+                android:id="@+id/emptyProgress"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_marginTop="16dp"
+                android:indeterminateTint="@color/blue"
+                android:visibility="gone" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/line2" />
+
+    <LinearLayout
+        android:id="@+id/trainFoot"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingTop="12dp"
+        android:paddingBottom="14dp">
+
+        <!-- O play do meio: toca todas, de cima para baixo -->
+        <ImageButton
+            android:id="@+id/btnPlayAll"
+            android:layout_width="68dp"
+            android:layout_height="68dp"
+            android:background="@drawable/bg_train_play"
+            android:elevation="4dp"
+            android:padding="20dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_play"
+            android:stateListAnimator="@animator/press_scale"
+            app:tint="@color/white" />
+
+        <TextView
+            android:id="@+id/playLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:fontFamily="@font/inter_semibold"
+            android:textColor="@color/muted"
+            android:textSize="12.5sp" />
+    </LinearLayout>
+</LinearLayout>

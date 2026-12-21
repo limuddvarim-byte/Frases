@@ -166,4 +166,92 @@ public class LogicTest {
         // Virada do mês
         assertEquals("Ontem", Days.label(at(2026, 11, 30, 0), at(2026, 12, 1, 8)));
     }
+
+    // ---------- Aba de treino (os mesmos números do teste do computador: desktop/test/training.test.js) ----------
+
+    private static java.util.Map<String, Object> map(Object... kv) {
+        java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < kv.length; i += 2) m.put((String) kv[i], kv[i + 1]);
+        return m;
+    }
+
+    @Test
+    public void trainingRepeats() {
+        assertEquals(1, Training.clampRepeat(0));
+        assertEquals(10, Training.clampRepeat(11));
+        assertEquals(3, Training.clampRepeat((Object) "3"));
+        assertEquals(1, Training.clampRepeat((Object) "x"));
+        assertEquals(map("a", 3, "c", 10), new java.util.LinkedHashMap<String, Object>(Training.cleanRepeats(map("a", 3, "b", 1, "c", 40, "", 2, "d", "x"))));
+        java.util.Map<String, Integer> r = new java.util.LinkedHashMap<>();
+        r.put("a", 3);
+        assertEquals("{\"a\":3,\"b\":5}", Training.repeatsToJson(Training.withRepeat(r, "b", 5, null)));
+        r.put("b", 5);
+        assertEquals("{\"a\":3}", Training.repeatsToJson(Training.withRepeat(r, "b", 1, null)));
+        // Só ficam as das frases que ainda existem
+        java.util.Map<String, Integer> old = new java.util.LinkedHashMap<>();
+        old.put("velha", 4);
+        old.put("a", 3);
+        assertEquals("{\"a\":3,\"b\":2}", Training.repeatsToJson(Training.withRepeat(old, "b", 2, new java.util.HashSet<>(Arrays.asList("a", "b")))));
+        // Guardado: lido de volta igual; estragado vira vazio
+        assertEquals(Training.withRepeat(old, "b", 2, null), Training.repeatsFromJson(Training.repeatsToJson(Training.withRepeat(old, "b", 2, null))));
+        assertTrue(Training.repeatsFromJson("[1,2").isEmpty());
+    }
+
+    @Test
+    public void trainingPlayOrder() {
+        int[] counts = {1, 3, 2};
+        List<String> seq = new java.util.ArrayList<>();
+        for (int[] at = {0, 1}; at != null; at = Training.nextStep(at[0], at[1], counts, false)) seq.add(at[0] + "." + at[1]);
+        assertEquals(Arrays.asList("0.1", "1.1", "1.2", "1.3", "2.1", "2.2"), seq);
+        // Só uma frase: repete só ela
+        assertTrue(Arrays.equals(new int[]{1, 2}, Training.nextStep(1, 1, counts, true)));
+        assertEquals(null, Training.nextStep(1, 3, counts, true));
+        // Diminuir as repetições no meio já vale
+        assertTrue(Arrays.equals(new int[]{2, 1}, Training.nextStep(1, 2, new int[]{1, 1, 2}, false)));
+        assertEquals(null, Training.nextStep(0, 1, new int[]{1}, false));
+    }
+
+    private static String times(int[][] t) {
+        StringBuilder sb = new StringBuilder("[");
+        for (int i = 0; i < t.length; i++) sb.append(i > 0 ? ", " : "").append("[").append(t[i][0]).append(", ").append(t[i][1]).append("]");
+        return sb.append("]").toString();
+    }
+
+    @Test
+    public void trainingWords() {
+        assertEquals("[[2, 3], [4, 9], [10, 14], [15, 18], [19, 22]]", times(Training.wordSpans("  I gotta\ttake off\nnow ").toArray(new int[0][])));
+        assertTrue(Training.wordSpans("   ").isEmpty());
+        assertEquals("[[80, 234], [234, 436], [436, 735], [735, 937], [937, 1139], [1139, 1533], [1533, 1687]]",
+                times(Training.estimateTimes("We are gonna get you cleaned up.", 2000)));
+        assertEquals("[[60, 231], [364, 588], [802, 1026], [1026, 1197]]", times(Training.estimateTimes("Hi, Bob! It’s me.", 1500)));
+        // Aspas sozinhas não fazem pausa
+        assertEquals("[[40, 249], [249, 588], [588, 731], [731, 940]]", times(Training.estimateTimes("He said \" go", 1000)));
+        assertEquals(0, Training.estimateTimes("Hi", 0).length);
+        assertEquals(0, Training.estimateTimes("", 1000).length);
+    }
+
+    @Test
+    public void trainingAlignment() throws Exception {
+        org.json.JSONObject al = new org.json.JSONObject()
+                .put("characters", new org.json.JSONArray(Arrays.asList("H", "i", ",", " ", "y", "o", "u", "!")))
+                .put("character_start_times_seconds", new org.json.JSONArray("[0, 0.1, 0.2, 0.3, 0.35, 0.45, 0.55, 0.6]"))
+                .put("character_end_times_seconds", new org.json.JSONArray("[0.1, 0.2, 0.3, 0.35, 0.45, 0.55, 0.6, 0.7]"));
+        assertEquals("[[0, 300], [350, 700]]", times(Training.timesFromAlignment("Hi, you!", al)));
+        // Não bate com as palavras da frase, ou veio estragado: não usa
+        assertEquals(null, Training.timesFromAlignment("Hi there you", al));
+        org.json.JSONObject cut = new org.json.JSONObject(al.toString());
+        cut.getJSONArray("characters").remove(0);
+        assertEquals(null, Training.timesFromAlignment("Hi, you!", cut));
+        assertEquals(null, Training.timesFromAlignment("Hi", null));
+        assertEquals("[[0, 300], [350, 700]]", times(Training.cleanTimes(new org.json.JSONArray("[[0, 300], [350, 700]]"))));
+        assertEquals(null, Training.cleanTimes(new org.json.JSONArray("[[300, 100]]")));
+        assertEquals(null, Training.cleanTimes(new org.json.JSONArray("[\"x\"]")));
+        // A palavra falada em cada momento
+        int[][] w = {{100, 300}, {400, 700}};
+        assertEquals(-1, Training.wordAt(w, 50));
+        assertEquals(0, Training.wordAt(w, 100));
+        assertEquals(0, Training.wordAt(w, 350));
+        assertEquals(1, Training.wordAt(w, 900));
+        assertEquals(-1, Training.wordAt(new int[0][], 100));
+    }
 }
