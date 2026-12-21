@@ -10,6 +10,7 @@ import { join } from "./lib/textjoin.mjs";
 import { icon } from "./lib/icons.mjs";
 import { reviewPrompt, meaningPrompt, boldParts, highlightParts, AI_TARGETS } from "./lib/prompts.mjs";
 import { glossHtml, meaningHtml, notesHtml, usageSummary, fmtCount, fmtUsd } from "./lib/gloss.mjs";
+import { REPEAT_MIN, REPEAT_MAX, GAP_REPEAT_MS, GAP_NEXT_MS, clampRepeat, withRepeat, nextStep, wordSpans, estimateTimes, cleanTimes, wordAt } from "./lib/training.mjs";
 import { EX_COLORS, EX_PALETTE, hexColor, exTooLight, EX_MIN, EX_MAX, TERM_MAX, DEF_MAX, clampCount, exColor, exMark, markSegments, plainExample, exampleForTranslation, exampleGlossHtml } from "./lib/examples.mjs";
 import { Editor } from "./editor.mjs";
 
@@ -413,6 +414,7 @@ function buildMain() {
   ui.splitBtn = iconBtn("split", "Lado a lado: metade da tela, para usar junto com outro programa", onSplit);
   ui.pinBtn = iconBtn("pin", "Ficar por cima das outras janelas", onPinToggle);
   ui.ocrBtn = iconBtn("camera", `Ler texto de uma imagem (${MOD()}+O)`, () => openOcr());
+  ui.trainBtn = iconBtn("listen", `Treino: ouvir as frases com áudio (${MOD()}+T)`, () => trainDialog());
   ui.settingsBtn = iconBtn("settings", `Configurações (${MOD()}+,)`, () => openSettings());
   const top = h(
     "header",
@@ -423,7 +425,7 @@ function buildMain() {
       h("div", { class: "mark" }, ic("pencil", 22)),
       h("div", { class: "brand-text" }, ui.date, h("h1", { class: "title", text: "Rascunho de Frases" })),
     ),
-    h("div", { class: "actions" }, ui.syncBtn, ui.ocrBtn, ui.splitBtn, ui.pinBtn, ui.settingsBtn),
+    h("div", { class: "actions" }, ui.syncBtn, ui.ocrBtn, ui.trainBtn, ui.splitBtn, ui.pinBtn, ui.settingsBtn),
   );
 
   // Contadores
@@ -1605,6 +1607,376 @@ async function onTtsAll() {
   renderTts(true);
 }
 
+// ---------- Aba de treino ----------
+// As frases da lista que já têm áudio (sem tradução nem explicação). O play do meio toca todas, de
+// cima para baixo, cada uma quantas vezes foi pedida; o ▶ de cada frase toca só ela. A frase que
+// está tocando fica com o contorno azul e a lista acompanha. Dá para esconder as frases (só os
+// áudios) e trocar a voz. Função de teste: a palavra que o áudio está falando fica destacada.
+
+let train = null;
+
+const trainRepeat = (p) => clampRepeat(S.settings.trainRepeats?.[p.id] ?? 1);
+
+/** Toca um áudio da aba de treino; `onEnded` só quando ele chega ao fim (parar não conta). */
+function trainPlayBytes(bytes, { onEnded, onHalt }) {
+  stopAudio();
+  const url = URL.createObjectURL(new Blob([bytes], { type: audioType(bytes) }));
+  const audio = new Audio(url);
+  const me = { audio, url, card: null, ended: false };
+  me.onStop = () => !me.ended && onHalt?.();
+  player = me;
+  audio.onended = () => {
+    if (player !== me) return;
+    me.ended = true;
+    stopAudio();
+    onEnded?.();
+  };
+  return audio.play().then(
+    () => me,
+    () => {
+      if (player === me) stopAudio();
+      return null;
+    },
+  );
+}
+
+function trainDialog() {
+  if (train) return;
+  const T = { items: [], run: null, token: 0, loading: false, regen: null };
+  const d = dialog({
+    label: "Treino",
+    cls: "train-dialog",
+    onClose: () => {
+      trainStop(T);
+      train = null;
+      ui.trainBtn?.classList.remove("on");
+    },
+  });
+  train = T;
+  T.d = d;
+  ui.trainBtn?.classList.add("on");
+  T.voiceBtn = h("button", { class: "train-voice", type: "button", title: "Trocar a voz dos áudios", onclick: () => trainVoice(T) });
+  T.hideBtn = h("button", { class: "icon-btn", type: "button", onclick: () => trainSetHidden(T, !S.settings.trainHideText) });
+  T.sub = h("p", { class: "train-sub", "aria-live": "polite" });
+  T.list = h("div", { class: "train-list", role: "list", "aria-label": "Frases com áudio" });
+  T.playBtn = h("button", { class: "train-play", type: "button", onclick: () => (T.run ? trainStop(T) : trainStart(T, 0, false)) });
+  T.playLbl = h("span", { class: "train-play-lbl" });
+  d.box.append(
+    h(
+      "div",
+      { class: "train-head" },
+      ic("listen", 22),
+      h("h3", { text: "Treino" }),
+      h("span", { class: "spacer" }),
+      T.voiceBtn,
+      T.hideBtn,
+      h("button", { class: "icon-btn", type: "button", title: "Fechar", "aria-label": "Fechar", onclick: () => d.close() }, ic("close", 20)),
+    ),
+    T.sub,
+    T.list,
+    h("div", { class: "train-foot" }, T.playBtn, T.playLbl),
+  );
+  // Espaço toca e para (fora dos botões, que já respondem ao espaço)
+  d.box.addEventListener("keydown", (e) => {
+    if (e.key === " " && !e.target.closest("button, input")) {
+      e.preventDefault();
+      T.playBtn.click();
+    }
+  });
+  T.refresh = () => !T.run && !T.regen && trainLoad(T);
+  trainHead(T);
+  trainLoad(T);
+  setTimeout(() => T.playBtn.focus(), 50);
+}
+
+function trainHead(T) {
+  const hidden = !!S.settings.trainHideText;
+  T.hideBtn.replaceChildren(ic(hidden ? "eye" : "eye_off", 20));
+  T.hideBtn.classList.toggle("on", hidden);
+  const t = hidden ? "Mostrar as frases" : "Esconder as frases (só os áudios)";
+  T.hideBtn.title = t;
+  T.hideBtn.setAttribute("aria-label", t);
+  T.hideBtn.setAttribute("aria-pressed", String(hidden));
+  T.voiceBtn.replaceChildren(ic("speaker", 16), h("span", { text: S.settings.ttsVoiceName || "Voz" }), ic("chevron_down", 16));
+  T.voiceBtn.hidden = !ttsOn();
+  const playing = !!T.run && !T.run.one;
+  T.playBtn.replaceChildren(ic(T.run ? "stop" : "play", T.run ? 26 : 30));
+  T.playBtn.classList.toggle("on", !!T.run);
+  T.playBtn.disabled = !T.items.length || !!T.regen;
+  const lbl = T.run ? (playing ? "Parar" : "Parar esta frase") : "Tocar todas";
+  T.playLbl.textContent = lbl;
+  T.playBtn.title = T.run ? "Parar (espaço)" : "Tocar todas as frases, de cima para baixo (espaço)";
+  T.playBtn.setAttribute("aria-label", T.playBtn.title);
+}
+
+async function trainLoad(T) {
+  const my = ++T.token;
+  T.loading = true;
+  if (!ttsOn()) {
+    T.items = [];
+    trainEmpty(T, "O áudio das frases está desligado.", "Ligue em Configurações → Áudio das frases para ouvir as frases aqui.", "Abrir as configurações", () => {
+      T.d.close();
+      openSettings("tts");
+    });
+    return trainHead(T);
+  }
+  const list = activeList(S.phrases);
+  const got = list.length ? await rf.ttsCached(list.map((p) => p.plain)) : [];
+  if (my !== T.token || T.d.layer.closed) return;
+  T.loading = false;
+  T.items = list.filter((_, i) => got[i]).map((p) => ({ p, text: p.plain }));
+  trainRender(T);
+}
+
+function trainEmpty(T, title, text, btnLabel, onclick) {
+  T.sub.textContent = "";
+  T.list.replaceChildren(
+    h(
+      "div",
+      { class: "train-empty" },
+      h("div", { class: "train-empty-ic" }, ic("listen", 30)),
+      h("b", { text: title }),
+      h("p", { text }),
+      btnLabel ? h("button", { class: "btn primary", type: "button", text: btnLabel, onclick }) : null,
+    ),
+  );
+}
+
+function trainRender(T) {
+  trainHead(T);
+  const n = T.items.length;
+  if (!n && !T.regen) {
+    const all = activeList(S.phrases).length;
+    trainEmpty(
+      T,
+      "Nenhuma frase com áudio ainda.",
+      all ? "Baixe o áudio das frases da lista para treinar aqui." : "Escreva uma frase na tela inicial para começar.",
+      all ? "Baixar o áudio das frases" : null,
+      async () => {
+        T.list.replaceChildren(h("div", { class: "train-empty" }, h("span", { class: "spinner" }), h("p", { text: "Baixando os áudios…" })));
+        await onTtsAll();
+        if (!T.d.layer.closed) trainLoad(T);
+      },
+    );
+    return;
+  }
+  T.sub.textContent = T.regen
+    ? `Gerando os áudios com a voz ${S.settings.ttsVoiceName || "nova"}: ${T.regen.done} de ${T.regen.total}`
+    : `${n} ${n === 1 ? "frase com áudio" : "frases com áudio"} · o ▶ de cada frase toca só ela; o play de baixo toca todas`;
+  const hidden = !!S.settings.trainHideText;
+  T.list.replaceChildren(
+    ...T.items.map((it, i) => {
+      const play = h("button", { class: "icon-btn tc-play", type: "button", onclick: () => trainPlayOne(T, i) });
+      const rep = h("button", { class: "tc-rep", type: "button", onclick: () => trainRepeatPop(T, i, rep) });
+      const text = h("div", { class: "tc-text", lang: "en" });
+      it.words = [];
+      if (hidden) text.append(h("span", { class: "tc-hidden", text: `Áudio ${i + 1}` }));
+      else {
+        let at = 0;
+        for (const [a, b] of wordSpans(it.text)) {
+          if (a > at) text.append(it.text.slice(at, a));
+          const w = h("span", { class: "w", text: it.text.slice(a, b) });
+          it.words.push(w);
+          text.append(w);
+          at = b;
+        }
+        if (at < it.text.length) text.append(it.text.slice(at));
+      }
+      const el = h("div", { class: "train-card", role: "listitem" }, play, text, rep);
+      el.classList.toggle("pending", !!it.pending);
+      it.el = el;
+      it.playEl = play;
+      it.repEl = rep;
+      trainCardState(T, i);
+      return el;
+    }),
+  );
+}
+
+/** Botões e contorno de uma frase: tocando (azul), repetição de agora, esperando o áudio novo. */
+function trainCardState(T, i) {
+  const it = T.items[i];
+  if (!it?.el) return;
+  const on = T.run?.i === i;
+  it.el.classList.toggle("playing", on);
+  const single = on && T.run.one;
+  it.playEl.replaceChildren(ic(single ? "stop" : "play", single ? 16 : 18));
+  it.playEl.disabled = !!it.pending;
+  const label = single ? "Parar esta frase" : `Tocar só esta frase${trainRepeat(it.p) > 1 ? ` (${trainRepeat(it.p)} vezes)` : ""}`;
+  it.playEl.title = label;
+  it.playEl.setAttribute("aria-label", label);
+  const r = trainRepeat(it.p);
+  it.repEl.replaceChildren(ic("repeat", 15), h("span", { text: on && r > 1 ? `${T.run.round}/${r}` : `${r}×` }));
+  it.repEl.classList.toggle("set", r > 1);
+  it.repEl.title = `Repetir: ${r} ${r === 1 ? "vez" : "vezes"} (clique para mudar)`;
+  it.repEl.setAttribute("aria-label", it.repEl.title);
+  if (!on) for (const w of it.words || []) w.classList.remove("on");
+}
+
+function trainRepeatPop(T, i, anchor) {
+  const it = T.items[i];
+  const cur = trainRepeat(it.p);
+  const grid = h("div", { class: "rep-grid", role: "radiogroup", "aria-label": "Quantas vezes tocar esta frase" });
+  for (let n = REPEAT_MIN; n <= REPEAT_MAX; n++) {
+    grid.append(
+      h("button", {
+        type: "button",
+        role: "radio",
+        "aria-checked": String(n === cur),
+        class: n === cur ? "sel" : "",
+        text: `${n}×`,
+        onclick: async () => {
+          closePop();
+          const keep = new Set(S.phrases.map((p) => p.id));
+          await setSettings({ trainRepeats: withRepeat(S.settings.trainRepeats, it.p.id, n, keep) });
+          T.items.forEach((_, k) => trainCardState(T, k));
+        },
+      }),
+    );
+  }
+  const pop = popover(anchor, h("div", { class: "rep-pop" }, h("div", { class: "rep-title", text: "Repetir esta frase" }), grid));
+  pop.querySelector(".sel")?.focus();
+}
+
+async function trainSetHidden(T, v) {
+  await setSettings({ trainHideText: v });
+  trainRender(T);
+  pill(v ? "Frases escondidas: só os áudios" : "Frases à mostra", v ? "eye_off" : "eye");
+}
+
+function trainStart(T, i, one) {
+  trainStop(T);
+  if (!T.items[i]) return;
+  T.run = { i, round: 1, one, token: ++T.token };
+  trainHead(T);
+  trainStep(T, T.run.token);
+}
+
+function trainPlayOne(T, i) {
+  if (T.run?.one && T.run.i === i) return trainStop(T);
+  trainStart(T, i, true);
+}
+
+function trainStop(T) {
+  const was = T.run;
+  T.run = null;
+  T.token++;
+  cancelAnimationFrame(T.raf);
+  clearTimeout(T.gap);
+  if (player && !player.card && !player.preview) stopAudio();
+  if (was && !T.d.layer.closed) {
+    T.items.forEach((_, k) => trainCardState(T, k));
+    trainHead(T);
+  }
+}
+
+async function trainStep(T, token) {
+  const run = T.run;
+  if (!run || run.token !== token) return;
+  const it = T.items[run.i];
+  T.items.forEach((_, k) => trainCardState(T, k));
+  if (run.round === 1 && it.el) it.el.scrollIntoView({ block: "center", behavior: anim() ? "smooth" : "auto" });
+  const r = await rf.ttsAudio(it.text);
+  if (T.run !== run || run.token !== token) return;
+  if (r?.error) {
+    pill(r.error, "speaker");
+    return trainStop(T);
+  }
+  const me = await trainPlayBytes(r.bytes, {
+    onEnded: () => {
+      if (T.run !== run) return;
+      cancelAnimationFrame(T.raf);
+      for (const w of it.words || []) w.classList.remove("on");
+      const next = nextStep(run.i, run.round, T.items.map((x) => trainRepeat(x.p)), run.one);
+      if (!next) {
+        trainStop(T);
+        if (!run.one) pill("Fim do treino", "listen");
+        return;
+      }
+      const gap = next.i === run.i ? GAP_REPEAT_MS : GAP_NEXT_MS;
+      run.i = next.i;
+      run.round = next.round;
+      T.items.forEach((_, k) => trainCardState(T, k));
+      T.gap = setTimeout(() => trainStep(T, token), gap);
+    },
+    // Parou por fora (outro áudio começou): o treino para também
+    onHalt: () => T.run === run && trainStop(T),
+  });
+  if (!me) {
+    if (T.run === run) {
+      pill("Não deu para tocar o áudio", "speaker");
+      trainStop(T);
+    }
+    return;
+  }
+  // Função de teste: a palavra que o áudio está falando
+  if (S.settings.wordHighlight && it.words?.length) {
+    let times = cleanTimes(r.times);
+    let last = -2;
+    const tick = () => {
+      if (T.run !== run || player !== me) return;
+      if (!times && me.audio.duration > 0 && Number.isFinite(me.audio.duration)) times = estimateTimes(it.text, me.audio.duration * 1000);
+      const k = times ? wordAt(times, me.audio.currentTime * 1000) : -1;
+      if (k !== last) {
+        it.words[last]?.classList.remove("on");
+        it.words[k]?.classList.add("on");
+        last = k;
+      }
+      T.raf = requestAnimationFrame(tick);
+    };
+    T.raf = requestAnimationFrame(tick);
+  }
+}
+
+/** Trocar a voz: os áudios das frases do treino são gerados de novo com a voz nova. */
+async function trainVoice(T) {
+  trainStop(T);
+  const before = S.settings.ttsVoiceId;
+  const texts = T.items.map((it) => it.text);
+  const picked = await voicePicker();
+  if (T.d.layer.closed) return;
+  trainHead(T);
+  if (!picked || S.settings.ttsVoiceId === before || !texts.length) return trainLoad(T);
+  if (ttsProgress) {
+    pill("Espere terminar de baixar os áudios da lista para trocar a voz aqui", "speaker");
+    return trainLoad(T);
+  }
+  const got = await rf.ttsCached(texts);
+  const missing = got.filter((x) => !x).length;
+  if (!missing) {
+    pill(`Voz trocada: ${S.settings.ttsVoiceName || "nova"} · as frases já tinham áudio com esta voz`, "speaker");
+    return trainLoad(T);
+  }
+  T.items.forEach((it, i) => (it.pending = !got[i]));
+  T.regen = { done: 0, total: missing };
+  trainRender(T);
+  ttsProgress = { done: 0, total: 0 };
+  renderTts();
+  const r = await rf.ttsAll(texts);
+  ttsProgress = null;
+  T.regen = null;
+  renderTts(true);
+  if (r?.error) pill(r.error, "speaker");
+  else if (r?.cancelled) pill(`Parado: ${r.made} ${r.made === 1 ? "áudio gerado" : "áudios gerados"} com a voz nova`, "speaker");
+  else if (r && !r.busy) pill(`Voz trocada: ${r.made} ${r.made === 1 ? "áudio novo" : "áudios novos"}`, "speaker");
+  if (!T.d.layer.closed) trainLoad(T);
+}
+
+/** Progresso dos áudios com a voz nova (vem junto com o do alto-falante da lista). */
+async function trainTtsProgress(d) {
+  const T = train;
+  if (!T?.regen || d.done < 0) return;
+  T.regen = { done: d.done, total: d.total || T.regen.total };
+  const got = await rf.ttsCached(T.items.map((it) => it.text));
+  if (!T.regen) return;
+  T.items.forEach((it, i) => {
+    it.pending = !got[i];
+    it.el?.classList.toggle("pending", it.pending);
+    if (it.el) trainCardState(T, i);
+  });
+  T.sub.textContent = `Gerando os áudios com a voz ${S.settings.ttsVoiceName || "nova"}: ${T.regen.done} de ${T.regen.total}`;
+}
+
 function enterCard(el) {
   const ht = el.offsetHeight;
   el.animate(
@@ -2647,8 +3019,14 @@ function openSettings(focusKey = null, openKey = false) {
       folderDefaultBtn,
     ),
   );
+  // Função de teste: a palavra que o áudio está falando, na aba de treino
+  const wordSw = toggle(!!S.settings.wordHighlight, async (v) => {
+    await setSettings({ wordHighlight: v });
+    pill(v ? "Destacar a palavra falada: ligado (teste) · abra o Treino e toque uma frase" : "Destacar a palavra falada: desligado", "listen");
+  }, "Destacar a palavra falada (teste)");
   const renderTtsRows = () => {
     ttsSw.input.checked = ttsOn();
+    wordSw.input.checked = !!S.settings.wordHighlight;
     elKeyRow.sub.textContent = S.tts.hasKey ? "Configurada" : "Não configurada";
     voiceRow.sub.textContent = S.settings.ttsVoiceName || (S.settings.ttsVoiceId ? "Escolhida" : "Escolher uma voz");
     folderRow.sub.textContent = S.tts.folder || "";
@@ -2667,10 +3045,11 @@ function openSettings(focusKey = null, openKey = false) {
       elKeyRow,
       voiceRow,
       folderRow,
+      row("listen", "", "Destacar a palavra falada (teste)", "No Treino, a palavra que o áudio está falando fica marcada em cada frase", wordSw),
     ),
     h("p", {
       class: "s-note",
-      text: "Ligado, aparece um alto-falante ao lado da contagem de frases: ele baixa o áudio de todas de uma vez. Para ouvir uma frase, clique nela com o botão direito (ou segure o clique) e escolha “Escutar áudio”. Cada frase vira um arquivo mp3 com o texto no nome, na pasta dos áudios (dá para usar em outros programas). Cada frase gasta créditos do ElevenLabs só na primeira vez.",
+      text: "Ligado, aparece um alto-falante ao lado da contagem de frases: ele baixa o áudio de todas de uma vez. Para ouvir uma frase, clique nela com o botão direito (ou segure o clique) e escolha “Escutar áudio”. O fone no topo abre o Treino, com todas as frases que já têm áudio. Cada frase vira um arquivo mp3 com o texto no nome, na pasta dos áudios (dá para usar em outros programas). Cada frase gasta créditos do ElevenLabs só na primeira vez. Destacar a palavra falada é um teste: os áudios gerados com ele ligado guardam o tempo de cada palavra; nos outros, o tempo é estimado.",
     }),
   );
 
@@ -3720,6 +4099,9 @@ document.addEventListener(
       e.preventDefault();
       ui.search.focus();
       ui.search.select();
+    } else if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "t") {
+      e.preventDefault();
+      trainDialog();
     } else if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "l") {
       e.preventDefault();
       if (S.lock.enabled) rf.lockNow();
@@ -3815,6 +4197,7 @@ async function boot() {
     refreshAll(true);
     renderTts();
     settingsUI?.refresh();
+    train?.refresh();
   });
   rf.on("sync", (d) => {
     S.sync = { ...S.sync, status: d.status, lastSyncAt: d.lastSyncAt, lastError: d.lastError };
@@ -3844,6 +4227,7 @@ async function boot() {
     if (!ttsProgress) return;
     if (d.done >= 0) ttsProgress = d;
     renderTts();
+    trainTtsProgress(d);
   });
   rf.on("lock", () => showLock());
   rf.on("update", (r) => showUpdate(r));

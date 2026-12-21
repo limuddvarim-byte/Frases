@@ -205,6 +205,23 @@ export async function speak(key, voiceId, text, fetchImpl = fetch) {
   });
 }
 
+/**
+ * Gera o áudio junto com o tempo de cada letra (função de teste "Destacar a palavra falada"): o
+ * mesmo áudio e o mesmo preço do speak, com o alinhamento letra por letra. Devolve {bytes, alignment}.
+ */
+export async function speakWithTimes(key, voiceId, text, fetchImpl = fetch) {
+  const t = spokenText(text);
+  if (!t) throw new TtsError("A frase está vazia.");
+  if (!voiceId) throw new TtsError("Escolha uma voz nas configurações.");
+  const q = new URLSearchParams({ output_format: FORMAT });
+  const r = await call(fetchImpl, key, "POST", `/v1/text-to-speech/${encodeURIComponent(voiceId)}/with-timestamps?${q}`, {
+    body: { text: t, model_id: MODEL },
+  });
+  const bytes = Buffer.from(String(r?.audio_base64 || ""), "base64");
+  if (!bytes.length) throw new TtsError("O ElevenLabs mandou um áudio vazio. Tente de novo.");
+  return { bytes, alignment: r?.alignment || r?.normalized_alignment || null };
+}
+
 /** Prévia de uma voz (o mp3 de exemplo que o ElevenLabs guarda). Só endereços https conhecidos. */
 export async function fetchPreview(url, fetchImpl = fetch) {
   let u;
@@ -375,5 +392,37 @@ export class AudioCache {
       }
     }
     return n;
+  }
+}
+
+/**
+ * Tempo de cada palavra dos áudios gerados com a função de teste ligada, um arquivo pequeno por áudio
+ * dentro do app (a pasta dos áudios fica só com os mp3). Sem o arquivo, a aba de treino estima.
+ */
+export class WordTimes {
+  constructor(dir) {
+    this.dir = dir;
+  }
+
+  file(voiceId, text) {
+    return path.join(this.dir, `${audioKey(voiceId, text)}.json`);
+  }
+
+  read(voiceId, text) {
+    try {
+      const w = JSON.parse(fs.readFileSync(this.file(voiceId, text), "utf8"))?.w;
+      return Array.isArray(w) && w.length ? w : null;
+    } catch {
+      return null;
+    }
+  }
+
+  write(voiceId, text, times) {
+    try {
+      fs.mkdirSync(this.dir, { recursive: true });
+      fs.writeFileSync(this.file(voiceId, text), JSON.stringify({ w: times }));
+    } catch {
+      // sem os tempos, a aba de treino estima
+    }
   }
 }

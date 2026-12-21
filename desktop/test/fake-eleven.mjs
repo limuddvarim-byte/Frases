@@ -62,6 +62,18 @@ export async function fakeElevenFetch(url, init = {}) {
   }
   const add = /^\/v1\/voices\/add\/([^/]+)\/([^/]+)$/.exec(u.pathname);
   if (add && init.method === "POST") return json(200, { voice_id: `${decodeURIComponent(add[2])}-na-conta` });
+  // Com o tempo de cada letra (função "Destacar a palavra falada"): o áudio em base64 e o alinhamento
+  const timed = /^\/v1\/text-to-speech\/([^/]+)\/with-timestamps$/.exec(u.pathname);
+  if (timed && init.method === "POST") {
+    const body = JSON.parse(init.body || "{}");
+    if (!body.text) return json(422, { detail: [{ msg: "text is required" }] });
+    const chars = [...body.text];
+    const step = 1.4 / chars.length;
+    const st = chars.map((_, i) => Math.round(i * step * 1000) / 1000);
+    const en = chars.map((_, i) => Math.round((i + 1) * step * 1000) / 1000);
+    const alignment = { characters: chars, character_start_times_seconds: st, character_end_times_seconds: en };
+    return json(200, { audio_base64: beep(1500).toString("base64"), alignment, normalized_alignment: alignment });
+  }
   const speak = /^\/v1\/text-to-speech\/([^/]+)$/.exec(u.pathname);
   if (speak && init.method === "POST") {
     const body = JSON.parse(init.body || "{}");

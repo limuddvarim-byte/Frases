@@ -371,6 +371,98 @@ try {
     await page.evaluate(() => window.rf.setSettings({ ttsEnabled: true }));
   });
 
+  await step("Treino: as frases com áudio, tocar todas com repetição, esconder as frases, palavra falada e trocar a voz", async () => {
+    const trainBtn = page.locator('.icon-btn[aria-label^="Treino"]');
+    // O fone fica logo depois da câmera
+    const order = await page.evaluate(() => [...document.querySelector("header .actions").children].map((b) => (b.getAttribute("aria-label") || "").split(/[ :]/)[0]));
+    assert.ok(order.indexOf("Treino") === order.findIndex((l) => /^Ler/.test(l)) + 1, `ordem dos botões: ${order}`);
+    await trainBtn.click();
+    await page.waitForSelector(".train-dialog .train-card");
+    const plains = (await state()).phrases.filter((p) => p.status === 0).sort((a, b) => b.created - a.created).map((p) => p.plain);
+    // As mesmas frases da lista, na mesma ordem (a mais nova em cima), sem tradução nem explicação
+    assert.deepEqual(await page.locator(".train-card .tc-text").allInnerTexts(), plains);
+    assert.equal(await page.locator(".train-dialog .tr, .train-dialog .ctx, .train-dialog .meaning").count(), 0);
+    await shot("treino");
+    // Repetir a 2ª frase 3 vezes
+    await page.locator(".train-card").nth(1).locator(".tc-rep").click();
+    await page.waitForSelector(".rep-grid");
+    assert.equal(await page.locator(".rep-grid button").count(), 10);
+    await shot("treino_repeticoes");
+    await page.click('.rep-grid button:text-is("3×")');
+    await page.waitForSelector(".rep-grid", { state: "detached" });
+    const second = (await state()).phrases.find((p) => p.plain === plains[1]);
+    assert.deepEqual((await state()).settings.trainRepeats, { [second.id]: 3 });
+    assert.equal(await page.locator(".train-card").nth(1).locator(".tc-rep").innerText(), "3×");
+    // O play do meio: começa na de cima, contorno azul, e a 2ª toca 3 vezes
+    await page.click(".train-play");
+    await page.waitForSelector(".train-card:nth-child(1).playing");
+    await page.waitForSelector(".train-card:nth-child(2).playing", { timeout: 6000 });
+    await page.waitForFunction(() => document.querySelector(".train-card:nth-child(2) .tc-rep")?.innerText === "2/3", null, { timeout: 6000 });
+    await shot("treino_tocando");
+    assert.equal(await page.locator(".train-card.playing").count(), 1);
+    await page.click(".train-play");
+    await page.waitForSelector(".train-card.playing", { state: "detached" });
+    // Esconder as frases: só os áudios
+    await page.click('.train-dialog .icon-btn[aria-label^="Esconder as frases"]');
+    await page.waitForSelector(".train-card .tc-hidden");
+    assert.deepEqual(await page.locator(".train-card .tc-text").allInnerTexts(), plains.map((_, i) => `Áudio ${i + 1}`));
+    assert.equal((await state()).settings.trainHideText, true);
+    // O ▶ de uma frase toca só ela
+    await page.locator(".train-card").nth(2).locator(".tc-play").click();
+    await page.waitForSelector(".train-card:nth-child(3).playing");
+    await shot("treino_so_audios");
+    await page.waitForSelector(".train-card.playing", { state: "detached", timeout: 5000 });
+    await page.click('.train-dialog .icon-btn[aria-label^="Mostrar as frases"]');
+    await page.waitForSelector(".train-card .tc-hidden", { state: "detached" });
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".train-dialog", { state: "detached" });
+    // Função de teste nas configurações: destacar a palavra falada
+    await page.click('.icon-btn[aria-label^="Configurações"]');
+    const hl = page.locator('.s-row:has-text("Destacar a palavra falada")');
+    await hl.scrollIntoViewIfNeeded();
+    await hl.locator(".switch").click();
+    await page.waitForFunction(async () => (await window.rf.state()).settings.wordHighlight === true);
+    await shot("configuracoes_palavra_falada");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press(process.platform === "darwin" ? "Meta+t" : "Control+t");
+    await page.waitForSelector(".train-dialog .train-card");
+    await page.locator(".train-card").nth(0).locator(".tc-play").click();
+    await page.waitForSelector(".train-card:nth-child(1) .w.on");
+    await shot("treino_palavra_falada");
+    await page.waitForSelector(".train-card.playing", { state: "detached", timeout: 5000 });
+    assert.equal(await page.locator(".w.on").count(), 0);
+    // Trocar a voz aqui mesmo: os áudios das frases do treino são gerados de novo (com o tempo de cada palavra)
+    assert.match(await page.locator(".train-voice").innerText(), /Maya/);
+    await page.click(".train-voice");
+    await page.waitForSelector(".voice-dialog .voice");
+    await page.click('.voice:has-text("George")');
+    await page.waitForSelector(".voice-dialog", { state: "detached" });
+    await page.waitForSelector('.pill:has-text("Voz trocada: 4 áudios novos")', { timeout: 8000 });
+    assert.match(await page.locator(".train-voice").innerText(), /George/);
+    assert.equal(await page.locator(".train-card").count(), 4);
+    const timings = fs.readdirSync(path.join(userData, "timings"));
+    assert.equal(timings.length, 4, "o tempo das palavras ficou guardado");
+    await page.locator(".train-card").nth(0).locator(".tc-play").click();
+    await page.waitForSelector(".train-card:nth-child(1) .w.on");
+    await page.click(".train-play");
+    await page.waitForSelector(".train-card.playing", { state: "detached" });
+    // Volta para a voz de antes (as próximas etapas contam com ela) e desliga o teste
+    await page.click(".train-voice");
+    await page.waitForSelector(".voice-dialog .voice");
+    await page.click('.voice-dialog .segment button:has-text("Biblioteca")');
+    await page.waitForSelector('.voice:has-text("Oliver")');
+    await page.fill('.voice-dialog input[type="search"]', "calm");
+    await page.waitForFunction(() => document.querySelectorAll(".voice").length === 1);
+    await page.click('.voice:has-text("Maya")');
+    await page.waitForSelector(".voice-dialog", { state: "detached" });
+    // Os áudios com a Maya já existiam: nada para gerar
+    await page.waitForSelector('.pill:has-text("as frases já tinham áudio com esta voz")', { timeout: 8000 });
+    assert.match(await page.locator(".train-voice").innerText(), /Maya/);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".train-dialog", { state: "detached" });
+    await page.evaluate(() => window.rf.setSettings({ wordHighlight: false }));
+  });
+
   await step("ChatGPT: traduzir as frases, meaning do negrito e consumo de tokens", async () => {
     assert.equal(await page.locator(".tr-btn").isVisible(), false, "sem a tradução ligada, nada de botão Traduzir");
     // Espera as configurações de antes terminarem de fechar (no GitHub a animação demora mais)

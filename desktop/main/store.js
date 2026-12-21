@@ -6,6 +6,7 @@ import crypto from "node:crypto";
 import { DEFAULT_SYNC_URL } from "./sync.js";
 import { cleanChunks, cleanMeaning, cleanNotes, explainLang } from "./ai.js";
 import { clampCount, exColorValue, exMark } from "../renderer/lib/examples.mjs";
+import { cleanRepeats } from "../renderer/lib/training.mjs";
 
 export const ACTIVE = 0, LEARNED = 1, DELETED = 2;
 
@@ -31,6 +32,11 @@ const DEFAULT_SETTINGS = {
   ttsVoiceName: "",
   // Pasta onde ficam os áudios ("" = a padrão, na pasta Música)
   ttsAudioDir: "",
+  // Aba de treino: frases escondidas (só os áudios) e quantas vezes tocar cada frase (id → 2 a 10)
+  trainHideText: false,
+  trainRepeats: {},
+  // Função de teste: na aba de treino, destaca a palavra que o áudio está falando
+  wordHighlight: false,
   // ChatGPT (API da OpenAI): botão "Traduzir" na lista
   translateEnabled: false,
   // Tradução linha a linha automática: toda frase nova já é traduzida ao salvar
@@ -279,6 +285,8 @@ export class Store {
       else if (k === "copyMode") s.copyMode = v === "rich" ? "rich" : "chat";
       else if (OWN.has(k)) continue; // só pelos próprios métodos
       else if (k === "ttsEnabled") s.ttsEnabled = !!v && !!s.ttsVoiceId;
+      else if (k === "trainHideText" || k === "wordHighlight") s[k] = !!v;
+      else if (k === "trainRepeats") s.trainRepeats = cleanRepeats(v);
       else if (k === "ctxLang") s.ctxLang = explainLang(v);
       else if (k === "examplesEnabled") s.examplesEnabled = !!v;
       else if (k === "examplesMark") s.examplesMark = exMark(v);

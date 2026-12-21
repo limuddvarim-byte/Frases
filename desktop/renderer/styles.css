@@ -992,3 +992,85 @@ body.ctx-on .card .gp, body.ctx-on .card .gl-full, body.ctx-on .card .gl-whole {
 .ex-light { display: block; margin-top: 8px; color: #b45309; font-size: 12.5px; }
 .ex-light[hidden] { display: none; }
 .ex-preview { margin: 4px 0 0; font-size: 14.5px; }
+
+/* ---------- Treino: as frases com áudio ---------- */
+.dialog.train-dialog {
+  width: min(640px, 100%); height: min(760px, calc(100vh - 48px)); max-height: none;
+  padding: 18px 0 0; display: flex; flex-direction: column; overflow: hidden;
+}
+.train-head { display: flex; align-items: center; gap: 8px; padding: 0 16px 0 22px; color: var(--blue); }
+.train-head h3 { margin: 0; font-size: 18px; color: var(--ink); }
+.train-head .spacer { flex: 1; }
+.train-head .icon-btn { color: var(--muted); }
+.train-head .icon-btn.on { color: var(--blue); }
+.train-voice {
+  display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px 0 12px; max-width: 220px;
+  border: 0; border-radius: 999px; background: var(--chip); color: var(--ink); font: inherit; font-size: 13px; font-weight: 600;
+  cursor: pointer; transition: background-color 0.15s, color 0.15s;
+}
+.train-voice span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.train-voice .ic { flex: none; color: var(--blue); }
+.train-voice:hover { background: var(--blue-tint); color: var(--blue); }
+.train-voice[hidden] { display: none; }
+.dialog .train-sub { margin: 6px 22px 10px; color: var(--muted); font-size: 12.5px; line-height: 1.4; min-height: 1.4em; }
+.train-list {
+  flex: 1; min-height: 0; overflow-y: auto; padding: 6px 22px 26px;
+  display: flex; flex-direction: column; gap: 10px; scroll-padding: 40px 0;
+}
+.train-card {
+  display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 8px; border-radius: 16px;
+  border: 1.5px solid var(--line); background: #fff; animation: rise 0.3s var(--ease) both;
+  transition: border-color 0.2s, box-shadow 0.2s, background-color 0.2s, opacity 0.2s;
+}
+.train-card.playing { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-tint), var(--shadow-sm); }
+.train-card.pending { opacity: 0.5; }
+.train-card .tc-play { flex: none; width: 36px; height: 36px; border-radius: 50%; color: var(--blue); background: var(--blue-tint); }
+.train-card .tc-play:hover { background: var(--blue-sel); color: var(--blue-dark); }
+.train-card.playing .tc-play { background: var(--blue); color: #fff; }
+.tc-text { flex: 1; min-width: 0; font-size: 16px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; white-space: pre-wrap; }
+.tc-text .w { border-radius: 5px; transition: background-color 0.1s, box-shadow 0.1s; }
+.tc-text .w.on { background: var(--blue-sel); color: var(--blue-dark); box-shadow: 0 0 0 3px var(--blue-sel); }
+.tc-hidden { color: var(--muted); font-weight: 600; font-size: 14.5px; }
+.tc-hidden::before {
+  content: ""; display: inline-block; width: 52px; height: 8px; margin-right: 10px; vertical-align: middle; border-radius: 4px;
+  background: repeating-linear-gradient(90deg, var(--outline) 0 4px, transparent 4px 7px);
+}
+.train-card.playing .tc-hidden { color: var(--blue); }
+.train-card.playing .tc-hidden::before { background: repeating-linear-gradient(90deg, var(--blue) 0 4px, transparent 4px 7px); }
+.tc-rep {
+  flex: none; display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 10px; border: 0; border-radius: 999px;
+  background: transparent; color: var(--faint); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  font-variant-numeric: tabular-nums; transition: background-color 0.15s, color 0.15s;
+}
+.tc-rep:hover { background: var(--chip); color: var(--ink); }
+.tc-rep.set { background: var(--blue-tint); color: var(--blue); }
+.train-foot {
+  flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 0 14px;
+  border-top: 1px solid var(--line2); background: #fff;
+}
+.train-play {
+  width: 64px; height: 64px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer;
+  background: var(--blue); color: #fff; box-shadow: 0 6px 18px rgba(37, 87, 214, 0.32);
+  transition: transform 0.18s var(--ease), background-color 0.18s, box-shadow 0.18s;
+}
+.train-play:hover { background: var(--blue-dark); transform: scale(1.04); }
+.train-play:active { transform: scale(0.94); }
+.train-play.on { background: var(--ink); box-shadow: 0 6px 18px rgba(22, 24, 29, 0.25); }
+.train-play[disabled] { background: var(--outline); box-shadow: none; pointer-events: none; }
+.train-play .ic { margin-left: 3px; }
+.train-play.on .ic { margin-left: 0; }
+.train-play-lbl { color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.train-empty { margin: auto; max-width: 360px; padding: 30px 10px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+.train-empty-ic { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--blue-tint); color: var(--blue); margin-bottom: 6px; }
+.train-empty b { font-size: 15.5px; }
+.dialog .train-empty p { margin: 0 0 8px; color: var(--muted); font-size: 13.5px; }
+/* A grade das repetições fica por cima da janela do treino */
+.pop:has(.rep-pop) { z-index: 95; }
+.rep-title { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 2px 8px; }
+.rep-grid { display: grid; grid-template-columns: repeat(5, 40px); gap: 6px; }
+.rep-grid button {
+  height: 34px; border: 0; border-radius: 10px; background: var(--chip); color: var(--ink); font: inherit; font-size: 13.5px;
+  font-weight: 600; cursor: pointer; font-variant-numeric: tabular-nums; transition: background-color 0.12s, color 0.12s;
+}
+.rep-grid button:hover, .rep-grid button:focus-visible { background: var(--blue-tint); color: var(--blue); outline: none; }
+.rep-grid button.sel { background: var(--blue); color: #fff; }

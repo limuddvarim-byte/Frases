@@ -217,3 +217,19 @@ test("PIN: confere, e trava um tempo depois de 5 erros", () => {
   s.setApiKey("sk-ant-x");
   assert.equal(new Secure(s.dir, vault).apiKey(), "sk-ant-x");
 });
+
+test("treino: esconder as frases, repetições de 2 a 10 por frase e o destaque da palavra ficam guardados", () => {
+  const dir = tmp();
+  const s = new Store(dir);
+  assert.equal(s.settings.trainHideText, false);
+  assert.deepEqual(s.settings.trainRepeats, {});
+  assert.equal(s.settings.wordHighlight, false);
+  s.setSettings({ trainHideText: 1, wordHighlight: "sim", trainRepeats: { a: 3, b: 1, c: 99, d: "4", "": 5, e: 2.6 } });
+  s.flush();
+  const again = new Store(dir);
+  assert.equal(again.settings.trainHideText, true);
+  assert.equal(again.settings.wordHighlight, true);
+  // 1 vez é o normal (não guarda); acima de 10 vira 10
+  assert.deepEqual(again.settings.trainRepeats, { a: 3, c: 10, d: 4, e: 3 });
+  fs.rmSync(dir, { recursive: true, force: true });
+});

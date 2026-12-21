@@ -251,3 +251,25 @@ test("áudio só liga com uma voz escolhida; a voz não muda por setSettings", (
   store.setAudioDir("/tmp/minha");
   assert.equal(store.settings.ttsAudioDir, "/tmp/minha");
 });
+
+test("ElevenLabs com o tempo de cada letra: áudio em base64 e tempos das palavras guardados", async () => {
+  const { timesFromAlignment } = await import("../renderer/lib/training.mjs");
+  const r = await tts.speakWithTimes(FAKE_KEY, "voz-1", "  We are\n gonna  ", fakeElevenFetch);
+  const call = calls.at(-1);
+  assert.equal(call.path, "/v1/text-to-speech/voz-1/with-timestamps");
+  assert.deepEqual(call.body, { text: "We are gonna", model_id: "eleven_multilingual_v2" });
+  assert.ok(r.bytes.length > 100);
+  const times = timesFromAlignment(tts.spokenText("  We are\n gonna  "), r.alignment);
+  assert.equal(times.length, 3);
+  assert.ok(times.every(([a, b], i) => a < b && (i === 0 || a >= times[i - 1][1])));
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rf-times-"));
+  const wt = new tts.WordTimes(dir);
+  assert.equal(wt.read("voz-1", "We are gonna"), null);
+  wt.write("voz-1", "We are gonna", times);
+  // O mesmo texto com outros espaços é o mesmo áudio; outra voz não
+  assert.deepEqual(wt.read("voz-1", " We  are gonna "), times);
+  assert.equal(wt.read("voz-2", "We are gonna"), null);
+  assert.equal(path.basename(wt.file("voz-1", "We are gonna")), `${tts.audioKey("voz-1", "We are gonna")}.json`);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

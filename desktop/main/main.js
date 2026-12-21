@@ -11,6 +11,7 @@ import * as openai from "./openai.js";
 import * as ocr from "./ocr.js";
 import * as updates from "./updates.js";
 import * as tts from "./tts.js";
+import { timesFromAlignment } from "../renderer/lib/training.mjs";
 import { applyStartAtLogin, openedAtLogin } from "./startup.js";
 import { cleanSent } from "../renderer/lib/textjoin.mjs";
 import { RichText } from "../renderer/lib/richtext.mjs";
@@ -42,6 +43,8 @@ let syncStatus = { state: "idle", message: "" };
 // Áudio das frases (ElevenLabs)
 let audioCache = null;
 let legacyAudioDir = null;
+// Tempo de cada palavra dos áudios (função de teste "Destacar a palavra falada")
+let wordTimes = null;
 let ttsFetch = fetch;
 let ttsBatch = null;
 // ChatGPT (API da OpenAI)
@@ -686,11 +689,19 @@ function handlers() {
     const voice = store.settings.ttsVoiceId;
     if (!voice) throw new tts.TtsError("Escolha uma voz nas configurações.");
     const cached = audioCache.read(voice, text);
-    if (cached) return { bytes: cached, cached: true };
+    if (cached) return { bytes: cached, cached: true, times: wordTimes.read(voice, text) };
     audioCache.ensureDir();
+    // Com a função de teste ligada, o áudio vem com o tempo de cada letra (mesmo preço)
+    if (store.settings.wordHighlight) {
+      const r = await tts.speakWithTimes(secure.elevenKey(), voice, text, ttsFetch);
+      audioCache.write(voice, text, r.bytes);
+      const times = timesFromAlignment(tts.spokenText(text), r.alignment);
+      if (times) wordTimes.write(voice, text, times);
+      return { bytes: r.bytes, cached: false, times };
+    }
     const bytes = await tts.speak(secure.elevenKey(), voice, text, ttsFetch);
     audioCache.write(voice, text, bytes);
-    return { bytes, cached: false };
+    return { bytes, cached: false, times: null };
   };
   ipcMain.handle("tts:audio", async (_e, text) => {
     try {
@@ -867,6 +878,7 @@ app.whenReady().then(async () => {
   // Antes os áudios ficavam aqui, com um código no nome: vão para a pasta escolhida aos poucos
   legacyAudioDir = path.join(dir, "audio");
   audioCache = new tts.AudioCache(audioDir(), legacyAudioDir);
+  wordTimes = new tts.WordTimes(path.join(dir, "timings"));
   // Só nos testes automáticos: um ElevenLabs e uma OpenAI de mentira, sem internet
   if (process.env.RF_FAKE_TTS) {
     try {
