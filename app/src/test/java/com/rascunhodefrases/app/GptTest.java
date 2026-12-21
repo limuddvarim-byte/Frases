@@ -42,7 +42,7 @@ import java.util.UUID;
 @LooperMode(LooperMode.Mode.PAUSED)
 public class GptTest {
     /** O mesmo valor do teste do computador: as instruções têm de ser idênticas nos dois apps. */
-    private static final String GPT_PROMPTS_HASH = "ab254d8a8d4c03ea";
+    private static final String GPT_PROMPTS_HASH = "d780c16512ed3b35";
     /** Identificador de expressões e Selecionador de contexto: o mesmo valor do teste do computador. */
     private static final String CONTEXT_PROMPTS_HASH = "09111796ef2dc581";
     /** Resumo das instruções do gerador de exemplos (o mesmo no teste do computador). */
@@ -306,7 +306,15 @@ public class GptTest {
         assertTrue(Gpt.TRANSLATE_PROMPT.contains("\"beat the pants off me\" = \"me dado uma surra daquelas\" (x 1)"));
         assertTrue(Gpt.TRANSLATE_PROMPT.contains("In \"n\" explain, in simple Brazilian Portuguese for a beginner"));
         JSONObject line = Gpt.translateSchema().getJSONObject("properties").getJSONObject("l").getJSONObject("items");
-        assertEquals("[\"i\",\"t\",\"c\",\"n\"]", line.getJSONArray("required").toString());
+        assertEquals("[\"i\",\"n\",\"c\",\"t\"]", line.getJSONArray("required").toString());
+        // O ChatGPT escreve os campos nessa ordem: primeiro o que é difícil, depois os blocos e por fim a frase
+        // inteira, para os blocos seguirem a explicação e não serem forçados a caber numa frase errada
+        assertEquals("[\"i\",\"n\",\"c\",\"t\"]", line.getJSONObject("properties").names().toString());
+        // Phrasal verb de três palavras inteiro, get + alguém + ação num bloco só, palavrão junto da coisa
+        assertTrue(Gpt.TRANSLATE_PROMPT.contains("\"It could\" = \"Isso pode\"; \"add up to\" = \"somar\" (x 1)"));
+        assertTrue(Gpt.TRANSLATE_PROMPT.contains("\"We're gonna\" = \"Vamos\"; \"get you cleaned up.\" = \"te limpar.\" (x 1)"));
+        assertTrue(Gpt.TRANSLATE_PROMPT.contains("\"all the fuckin' padlocks?\" = \"tantos malditos cadeados?\""));
+        assertTrue(Gpt.TRANSLATE_PROMPT.contains("Each block must make sense alone"));
     }
 
     @Test

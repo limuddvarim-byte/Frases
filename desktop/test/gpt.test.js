@@ -141,7 +141,15 @@ test("blocos pela estrutura: ficam como vieram, com a frase natural no fim", () 
   assert.match(ai.TRANSLATE_PROMPT, /Never put the whole line in one block/);
   assert.match(ai.TRANSLATE_PROMPT, /"beat the pants off me" = "me dado uma surra daquelas" \(x 1\)/);
   assert.match(ai.TRANSLATE_PROMPT, /In "n" explain, in simple Brazilian Portuguese for a beginner/);
-  assert.deepEqual(ai.TRANSLATE_SCHEMA.properties.l.items.required, ["i", "t", "c", "n"]);
+  assert.deepEqual(ai.TRANSLATE_SCHEMA.properties.l.items.required, ["i", "n", "c", "t"]);
+  // O ChatGPT escreve os campos nessa ordem: primeiro o que é difícil, depois os blocos e por fim a frase
+  // inteira, para os blocos seguirem a explicação e não serem forçados a caber numa frase errada
+  assert.deepEqual(Object.keys(ai.TRANSLATE_SCHEMA.properties.l.items.properties), ["i", "n", "c", "t"]);
+  // Phrasal verb de três palavras inteiro, get + alguém + ação num bloco só, palavrão junto da coisa
+  assert.match(ai.TRANSLATE_PROMPT, /"It could" = "Isso pode"; "add up to" = "somar" \(x 1\)/);
+  assert.match(ai.TRANSLATE_PROMPT, /"We're gonna" = "Vamos"; "get you cleaned up\." = "te limpar\." \(x 1\)/);
+  assert.match(ai.TRANSLATE_PROMPT, /"all the fuckin' padlocks\?" = "tantos malditos cadeados\?"/);
+  assert.match(ai.TRANSLATE_PROMPT, /Each block must make sense alone/);
   assert.deepEqual(ai.TRANSLATE_SCHEMA.properties.l.items.properties.n.items.required, ["w", "d"]);
 });
 
@@ -333,7 +341,7 @@ test("chave da OpenAI separada; a chave antiga da Anthropic sai ao salvar", () =
 });
 
 /** Resumo das instruções (o mesmo no teste do Android). */
-const GPT_PROMPTS_HASH = "ab254d8a8d4c03ea";
+const GPT_PROMPTS_HASH = "d780c16512ed3b35";
 
 // ---------- Identificador de expressões e Selecionador de contexto ----------
 
