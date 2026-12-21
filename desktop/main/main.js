@@ -515,7 +515,7 @@ function handlers() {
           const opts = gptOpts();
           const count = opts.onUsage;
           opts.onUsage = (u) => {
-            cost = openai.costOf(u);
+            cost += openai.costOf(u);
             count(u);
           };
           got = await ai.translateLines(key, lines, opts, alt ? group.map((p) => ai.previousOf(p.tr)) : []);

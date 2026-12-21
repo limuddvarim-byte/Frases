@@ -341,7 +341,7 @@ test("chave da OpenAI separada; a chave antiga da Anthropic sai ao salvar", () =
 });
 
 /** Resumo das instruções (o mesmo no teste do Android). */
-const GPT_PROMPTS_HASH = "40c9b2bff68a0836";
+const GPT_PROMPTS_HASH = "1544cfa062acd538";
 
 // ---------- Identificador de expressões e Selecionador de contexto ----------
 
@@ -577,4 +577,108 @@ test("Refazer numa frase traduzida: manda a tradução anterior e pede outra tra
   // Sem tradução anterior, o pedido é o de sempre
   assert.equal(ai.translateInput(["Hi"], [null]), "1. Hi");
   assert.equal(crypto.createHash("sha256").update(input).digest("hex").slice(0, 16), ALT_INPUT_HASH);
+});
+
+// ---------- Tradução que veio faltando um pedaço ----------
+
+/** OpenAI de mentira que devolve, a cada pedido de tradução, a próxima resposta da lista (e guarda o que foi pedido). */
+function scripted(answers) {
+  const asked = [];
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    asked.push(body.input);
+    const next = answers[Math.min(asked.length - 1, answers.length - 1)];
+    if (next instanceof Error) throw next;
+    const text = JSON.stringify(next);
+    return new Response(JSON.stringify({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text }] }], usage: { input_tokens: 100, output_tokens: 50 } }), { status: 200 });
+  };
+  return { fetchImpl, asked };
+}
+
+const DIE = "They're about to die. They should be scared.";
+const dieBlocks = [w2("They're about to", "Eles estão prestes a"), w2("die.", "morrer."), w2("They should be", "Eles deveriam estar"), w2("scared.", "com medo.")];
+function w2(e, p, x = 0) {
+  return { e, p, x };
+}
+
+test("conferência da tradução: blocos que cobrem a frase toda, frase natural inteira e o 'não' nos blocos", () => {
+  assert.equal(ai.sentenceCount(DIE), 2);
+  assert.equal(ai.sentenceCount("Certo, o seguinte: você me ajuda."), 1);
+  assert.equal(ai.sentenceCount('"I\'ll be back," he said. And left'), 2);
+  assert.equal(ai.sentenceCount("Wait... what?"), 2);
+  assert.equal(ai.negations("Não sei, nunca vi nada. Sem bilhete. Nãotem"), 4);
+  const c = (blocks, t) => (t === undefined ? blocks : [...blocks, { t }]);
+  // A resposta que o usuário viu: parou na primeira frase (blocos e frase natural)
+  assert.deepEqual(ai.checkTranslation(DIE, c(dieBlocks.slice(0, 2), "Eles estão prestes a morrer.")), { grade: 0, why: "cut" });
+  assert.deepEqual(ai.checkTranslation(DIE, c(dieBlocks, "Eles estão prestes a morrer. Deveriam estar com medo.")), { grade: 2, why: "" });
+  // Só a frase natural parou no meio: os blocos servem
+  assert.deepEqual(ai.checkTranslation(DIE, c(dieBlocks, "Eles estão prestes a morrer.")), { grade: 1, why: "cut" });
+  // Só os blocos pararam no meio: a frase natural serve
+  assert.deepEqual(ai.checkTranslation(DIE, c(dieBlocks.slice(0, 2), "Eles estão prestes a morrer. Deveriam estar com medo.")), { grade: 1, why: "cut" });
+  // Frase natural mais curta, mas com as mesmas frases: está certa
+  assert.equal(ai.checkTranslation("Took you long enough.", c([w2("Took you long enough.", "Até que enfim!")], "Até que enfim!")).grade, 2);
+  assert.equal(ai.checkTranslation("Okay, here's the deal. You help me.", c([w2("Okay,", "Certo,"), w2("here's the deal.", "o seguinte:"), w2("You help me.", "você me ajuda.")], "Certo, o seguinte: você me ajuda.")).grade, 2);
+  // Um bloco perdeu o "não": diria o contrário da frase
+  const off = [w2("Back off!", "Cai fora!"), w2("This is", "Isso é"), w2("none of your business.", "da sua conta.", 1)];
+  assert.deepEqual(ai.checkTranslation("Back off! This is none of your business.", c(off, "Cai fora! Isso não é da sua conta.")), { grade: 1, why: "negation" });
+  // Sem resposta, ou com as marcas de destaque na linha
+  assert.deepEqual(ai.checkTranslation(DIE, null), { grade: 0, why: "cut" });
+  assert.equal(ai.checkTranslation("I **can't stand** him.", c([w2("I can't stand", "Eu não suporto"), w2("him.", "ele.")], "Eu não suporto ele.")).grade, 2);
+});
+
+test("tradução que parou na primeira frase: pede de novo só essa linha, dizendo o que faltou", async () => {
+  const ok = { i: 1, t: "Oi.", c: [w2("Hi.", "Oi.")], n: [] };
+  const s = scripted([
+    { l: [ok, { i: 2, t: "Eles estão prestes a morrer.", c: dieBlocks.slice(0, 2), n: [] }] },
+    { l: [{ i: 1, t: "Eles estão prestes a morrer. Deveriam estar com medo.", c: dieBlocks, n: [{ w: "about to", d: "prestes a" }] }] },
+  ]);
+  const retried = [];
+  let spent = 0;
+  const got = await ai.translateLines(FAKE_KEY, ["Hi.", DIE], { fetchImpl: s.fetchImpl, onUsage: () => spent++, onRetry: (r) => retried.push(...r) });
+  assert.equal(s.asked.length, 2);
+  assert.equal(spent, 2);
+  // O segundo pedido leva só a linha que faltou, com o aviso do que veio errado
+  assert.match(s.asked[1], /^1\. They're about to die\. They should be scared\.\nLine 1 again: your last answer for line 1 was wrong because it stopped before the end of the line/);
+  assert.doesNotMatch(s.asked[1], /Hi\./);
+  assert.deepEqual(retried.map((r) => r.why), ["cut"]);
+  assert.deepEqual(got[0].c, [w2("Hi.", "Oi."), { t: "Oi." }]);
+  assert.deepEqual(got[1].c, [...dieBlocks, { t: "Eles estão prestes a morrer. Deveriam estar com medo." }]);
+  assert.deepEqual(got[1].n, [{ w: "about to", d: "prestes a" }]);
+});
+
+test("tradução que continua cortada: fica sem tradução (meia tradução ensina errado)", async () => {
+  const cut = { l: [{ i: 1, t: "Eles estão prestes a morrer.", c: dieBlocks.slice(0, 2), n: [] }] };
+  const s = scripted([cut, cut, cut]);
+  const got = await ai.translateLines(FAKE_KEY, [DIE], { fetchImpl: s.fetchImpl });
+  assert.equal(s.asked.length, 1 + ai.TRANSLATE_RETRIES);
+  assert.equal(got[0], null);
+  // Na segunda tentativa a internet caiu: fica o melhor que já veio
+  const half = { l: [{ i: 1, t: "Eles estão prestes a morrer.", c: dieBlocks, n: [] }] };
+  const s2 = scripted([half, new Error("offline")]);
+  const got2 = await ai.translateLines(FAKE_KEY, [DIE], { fetchImpl: s2.fetchImpl });
+  assert.equal(s2.asked.length, 2);
+  // Os blocos cobrem tudo, mas a frase natural parou no meio: ficam só os blocos
+  assert.deepEqual(got2[0].c, dieBlocks);
+  // No primeiro pedido, o erro vale
+  await assert.rejects(ai.translateLines(FAKE_KEY, [DIE], { fetchImpl: scripted([new Error("offline")]).fetchImpl }), /Sem conexão/);
+});
+
+test("bloco que perdeu o 'não': pede de novo; se continuar, fica só a frase natural", async () => {
+  const line = "Back off! This is none of your business.";
+  const t = "Cai fora! Isso não é da sua conta.";
+  const bad = { l: [{ i: 1, t, c: [w2("Back off!", "Cai fora!", 1), w2("This is", "Isso é"), w2("none of your business.", "da sua conta.", 1)], n: [] }] };
+  const good = { l: [{ i: 1, t, c: [w2("Back off!", "Cai fora!", 1), w2("This is none of your business.", "Isso não é da sua conta.", 1)], n: [] }] };
+  const s = scripted([bad, good]);
+  const got = await ai.translateLines(FAKE_KEY, [line], { fetchImpl: s.fetchImpl });
+  assert.match(s.asked[1], /Line 1 again: your last answer for line 1 was wrong because a block lost a negation/);
+  assert.deepEqual(got[0].c, [...good.l[0].c, { t }]);
+  const s2 = scripted([bad, bad, bad]);
+  const got2 = await ai.translateLines(FAKE_KEY, [line], { fetchImpl: s2.fetchImpl });
+  assert.equal(s2.asked.length, 3);
+  assert.deepEqual(got2[0].c, [w2(line, t), { t }]);
+  // Refazer: o pedido de outra tradução continua junto do aviso
+  const prev = { t: "Sai!", c: [{ e: line, p: "Sai!" }] };
+  const s3 = scripted([bad, good]);
+  await ai.translateLines(FAKE_KEY, [line], { fetchImpl: s3.fetchImpl }, [prev]);
+  assert.match(s3.asked[1], /Line 1 again: the learner asked for another translation[\s\S]*\nLine 1 again: your last answer/);
 });

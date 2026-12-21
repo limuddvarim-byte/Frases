@@ -42,7 +42,7 @@ import java.util.UUID;
 @LooperMode(LooperMode.Mode.PAUSED)
 public class GptTest {
     /** O mesmo valor do teste do computador: as instruções têm de ser idênticas nos dois apps. */
-    private static final String GPT_PROMPTS_HASH = "40c9b2bff68a0836";
+    private static final String GPT_PROMPTS_HASH = "1544cfa062acd538";
     /** Identificador de expressões e Selecionador de contexto: o mesmo valor do teste do computador. */
     private static final String CONTEXT_PROMPTS_HASH = "09111796ef2dc581";
     /** Resumo das instruções do gerador de exemplos (o mesmo no teste do computador). */
@@ -982,5 +982,155 @@ public class GptTest {
         }
         assertTrue(bold);
         assertEquals(0, ((android.text.Spanned) Examples.styled(1, "He [[backed away]].", "", "u", 0, 0)).getSpans(0, 5, android.text.style.UnderlineSpan.class).length);
+    }
+
+    // ---------- Tradução que veio faltando um pedaço (as mesmas regras do teste do computador) ----------
+
+    /** OpenAI de mentira que devolve, a cada pedido de tradução, a próxima resposta da lista (null = sem internet). */
+    private static final class Scripted implements OpenAi.Http {
+        final List<JSONObject> answers;
+        final List<String> asked = new ArrayList<>();
+
+        Scripted(JSONObject... answers) {
+            this.answers = Arrays.asList(answers);
+        }
+
+        @Override
+        public ElevenLabs.Reply send(String method, String url, String key, String jsonBody) throws java.io.IOException {
+            try {
+                asked.add(new JSONObject(jsonBody).getString("input"));
+                JSONObject next = answers.get(Math.min(asked.size() - 1, answers.size() - 1));
+                if (next == null) throw new java.io.IOException("offline");
+                JSONObject resp = new JSONObject().put("status", "completed")
+                        .put("output", new JSONArray().put(new JSONObject().put("type", "message")
+                                .put("content", new JSONArray().put(new JSONObject().put("type", "output_text").put("text", next.toString())))))
+                        .put("usage", new JSONObject().put("input_tokens", 100).put("output_tokens", 50));
+                return new ElevenLabs.Reply(200, resp.toString().getBytes(StandardCharsets.UTF_8));
+            } catch (org.json.JSONException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+
+    private static final String DIE = "They're about to die. They should be scared.";
+
+    private static JSONArray blocks(String... ep) throws Exception {
+        JSONArray a = new JSONArray();
+        for (int i = 0; i < ep.length; i += 2) a.put(new JSONObject().put("e", ep[i]).put("p", ep[i + 1]).put("x", 0));
+        return a;
+    }
+
+    private static JSONArray dieBlocks(int n) throws Exception {
+        String[] all = {"They're about to", "Eles estão prestes a", "die.", "morrer.", "They should be", "Eles deveriam estar", "scared.", "com medo."};
+        return blocks(Arrays.copyOf(all, n * 2));
+    }
+
+    private static JSONObject answer(String t, JSONArray c) throws Exception {
+        return new JSONObject().put("l", new JSONArray().put(new JSONObject().put("i", 1).put("t", t).put("c", c).put("n", new JSONArray())));
+    }
+
+    private static List<Gpt.Chunk> chunks(String t, JSONArray c) throws Exception {
+        List<Gpt.Chunk> out = new ArrayList<>();
+        for (int i = 0; i < c.length(); i++) out.add(new Gpt.Chunk(c.getJSONObject(i).getString("e"), c.getJSONObject(i).getString("p"), false));
+        if (t != null) out.add(Gpt.Chunk.whole(t));
+        return out;
+    }
+
+    @Test
+    public void translationCheckCoversWholeLineWholeSentenceAndNegations() throws Exception {
+        assertEquals(2, Gpt.sentenceCount(DIE));
+        assertEquals(1, Gpt.sentenceCount("Certo, o seguinte: você me ajuda."));
+        assertEquals(2, Gpt.sentenceCount("\"I'll be back,\" he said. And left"));
+        assertEquals(2, Gpt.sentenceCount("Wait... what?"));
+        assertEquals(4, Gpt.negations("Não sei, nunca vi nada. Sem bilhete. Nãotem"));
+        // A resposta que o usuário viu: parou na primeira frase (blocos e frase natural)
+        Gpt.Check r = Gpt.checkTranslation(DIE, chunks("Eles estão prestes a morrer.", dieBlocks(2)));
+        assertEquals(0, r.grade);
+        assertEquals("cut", r.why);
+        assertEquals(2, Gpt.checkTranslation(DIE, chunks("Eles estão prestes a morrer. Deveriam estar com medo.", dieBlocks(4))).grade);
+        // Só a frase natural parou no meio; só os blocos pararam no meio
+        assertEquals(1, Gpt.checkTranslation(DIE, chunks("Eles estão prestes a morrer.", dieBlocks(4))).grade);
+        assertEquals(1, Gpt.checkTranslation(DIE, chunks("Eles estão prestes a morrer. Deveriam estar com medo.", dieBlocks(2))).grade);
+        // Frase natural mais curta, mas com as mesmas frases: está certa
+        assertEquals(2, Gpt.checkTranslation("Took you long enough.", chunks("Até que enfim!", blocks("Took you long enough.", "Até que enfim!"))).grade);
+        assertEquals(2, Gpt.checkTranslation("Okay, here's the deal. You help me.",
+                chunks("Certo, o seguinte: você me ajuda.", blocks("Okay,", "Certo,", "here's the deal.", "o seguinte:", "You help me.", "você me ajuda."))).grade);
+        // Um bloco perdeu o "não": diria o contrário da frase
+        Gpt.Check neg = Gpt.checkTranslation("Back off! This is none of your business.",
+                chunks("Cai fora! Isso não é da sua conta.", blocks("Back off!", "Cai fora!", "This is", "Isso é", "none of your business.", "da sua conta.")));
+        assertEquals(1, neg.grade);
+        assertEquals("negation", neg.why);
+        assertEquals(0, Gpt.checkTranslation(DIE, null).grade);
+        assertEquals(2, Gpt.checkTranslation("I **can't stand** him.", chunks("Eu não suporto ele.", blocks("I can't stand", "Eu não suporto", "him.", "ele."))).grade);
+    }
+
+    @Test
+    public void cutTranslationIsAskedAgainAloneWithWhatWasMissing() throws Exception {
+        JSONObject first = new JSONObject().put("l", new JSONArray()
+                .put(new JSONObject().put("i", 1).put("t", "Oi.").put("c", blocks("Hi.", "Oi.")).put("n", new JSONArray()))
+                .put(new JSONObject().put("i", 2).put("t", "Eles estão prestes a morrer.").put("c", dieBlocks(2)).put("n", new JSONArray())));
+        Scripted s = new Scripted(first, answer("Eles estão prestes a morrer. Deveriam estar com medo.", dieBlocks(4)));
+        OpenAi.http = s;
+        int[] spent = {0};
+        List<Gpt.Translated> got = Gpt.translateLines(FakeOpenAi.KEY, Arrays.asList("Hi.", DIE), u -> spent[0]++);
+        assertEquals(2, s.asked.size());
+        assertEquals(2, spent[0]);
+        assertTrue(s.asked.get(1).startsWith("1. " + DIE + "\nLine 1 again: your last answer for line 1 was wrong because it stopped before the end of the line"));
+        assertFalse(s.asked.get(1).contains("Hi."));
+        assertEquals("Oi.", Gloss.wholeTranslation(got.get(0).c));
+        assertEquals(5, got.get(1).c.size());
+        assertEquals("Eles estão prestes a morrer. Deveriam estar com medo.", Gloss.wholeTranslation(got.get(1).c));
+        assertNotNull(Gloss.align(DIE, got.get(1).c));
+    }
+
+    @Test
+    public void translationStillCutStaysUntranslated() throws Exception {
+        JSONObject cut = answer("Eles estão prestes a morrer.", dieBlocks(2));
+        Scripted s = new Scripted(cut);
+        OpenAi.http = s;
+        assertNull(Gpt.translateLines(FakeOpenAi.KEY, Arrays.asList(DIE), null).get(0));
+        assertEquals(1 + Gpt.TRANSLATE_RETRIES, s.asked.size());
+        // Na segunda tentativa a internet caiu: fica o melhor que já veio (os blocos, sem a frase natural cortada)
+        Scripted s2 = new Scripted(answer("Eles estão prestes a morrer.", dieBlocks(4)), null);
+        OpenAi.http = s2;
+        List<Gpt.Chunk> c = Gpt.translateLines(FakeOpenAi.KEY, Arrays.asList(DIE), null).get(0).c;
+        assertEquals(2, s2.asked.size());
+        assertEquals(4, c.size());
+        assertEquals("", Gloss.wholeTranslation(c));
+        // No primeiro pedido, o erro vale
+        OpenAi.http = new Scripted((JSONObject) null);
+        try {
+            Gpt.translateLines(FakeOpenAi.KEY, Arrays.asList(DIE), null);
+            fail();
+        } catch (OpenAi.AiException e) {
+            assertTrue(e.getMessage().contains("Sem conexão"));
+        }
+    }
+
+    @Test
+    public void blockThatLostNegationIsAskedAgainElseOnlyTheWholeSentenceStays() throws Exception {
+        String line = "Back off! This is none of your business.";
+        String t = "Cai fora! Isso não é da sua conta.";
+        JSONObject bad = answer(t, blocks("Back off!", "Cai fora!", "This is", "Isso é", "none of your business.", "da sua conta."));
+        JSONObject good = answer(t, blocks("Back off!", "Cai fora!", "This is none of your business.", "Isso não é da sua conta."));
+        Scripted s = new Scripted(bad, good);
+        OpenAi.http = s;
+        List<Gpt.Chunk> c = Gpt.translateLines(FakeOpenAi.KEY, Arrays.asList(line), null).get(0).c;
+        assertTrue(s.asked.get(1).contains("Line 1 again: your last answer for line 1 was wrong because a block lost a negation"));
+        assertEquals(3, c.size());
+        assertEquals("Isso não é da sua conta.", c.get(1).p);
+        Scripted s2 = new Scripted(bad);
+        OpenAi.http = s2;
+        List<Gpt.Chunk> one = Gpt.translateLines(FakeOpenAi.KEY, Arrays.asList(line), null).get(0).c;
+        assertEquals(3, s2.asked.size());
+        assertEquals(2, one.size());
+        assertEquals(line, one.get(0).e);
+        assertEquals(t, one.get(0).p);
+        assertEquals(t, Gloss.wholeTranslation(one));
+        // Refazer: o pedido de outra tradução continua junto do aviso
+        Scripted s3 = new Scripted(bad, good);
+        OpenAi.http = s3;
+        Gpt.translateLines(FakeOpenAi.KEY, Arrays.asList(line), Arrays.asList(new Gpt.Previous("Sai!", new ArrayList<>())), null);
+        assertTrue(s3.asked.get(1).matches("(?s).*Line 1 again: the learner asked for another translation.*\nLine 1 again: your last answer.*"));
     }
 }

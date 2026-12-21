@@ -107,7 +107,7 @@ public final class GptJobs {
     private OpenAi.UsageListener usage(double[] cost) {
         Prefs prefs = Prefs.get(app);
         return u -> {
-            if (cost != null) cost[0] = u.cost();
+            if (cost != null) cost[0] += u.cost();
             prefs.addGptUsage(u, System.currentTimeMillis());
         };
     }
