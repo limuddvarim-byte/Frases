@@ -165,6 +165,10 @@ public class ScreensTest {
                 vh.itemView.findViewById(R.id.card).performClick();
                 ClipboardManager cm = a.getSystemService(ClipboardManager.class);
                 assertEquals("Break a leg tonight!", cm.getPrimaryClip().getItemAt(0).getText().toString());
+                // O aviso "Frase copiada" aparece sempre (também no Android 13 ou mais novo)
+                TextView copied = ((ViewGroup) a.findViewById(android.R.id.content)).findViewWithTag("rf_pill");
+                assertNotNull(copied);
+                assertEquals("Frase copiada", copied.getText().toString());
 
                 // Toque longo abre o menu com Informações
                 vh.itemView.findViewById(R.id.card).performLongClick();
@@ -351,6 +355,12 @@ public class ScreensTest {
             final android.net.Uri[] photo = new android.net.Uri[1];
             sc.onActivity(a -> {
                 idle();
+                // Abre na escolha entre Câmera e Galeria, sem abrir a câmera sozinho
+                assertEquals(null, Shadows.shadowOf(a).getNextStartedActivityForResult());
+                assertEquals(View.VISIBLE, a.findViewById(R.id.emptyState).getVisibility());
+                assertEquals(View.VISIBLE, a.findViewById(R.id.emptyCamera).getVisibility());
+                assertEquals(View.VISIBLE, a.findViewById(R.id.emptyGallery).getVisibility());
+                a.findViewById(R.id.emptyCamera).performClick();
                 org.robolectric.shadows.ShadowActivity.IntentForResult ifr = Shadows.shadowOf(a).getNextStartedActivityForResult();
                 assertNotNull("abre a câmera", ifr);
                 assertEquals(android.provider.MediaStore.ACTION_IMAGE_CAPTURE, ifr.intent.getAction());
@@ -435,6 +445,7 @@ public class ScreensTest {
             final android.net.Uri[] photo = new android.net.Uri[1];
             sc.onActivity(a -> {
                 idle();
+                a.findViewById(R.id.emptyCamera).performClick();
                 org.robolectric.shadows.ShadowActivity.IntentForResult ifr = Shadows.shadowOf(a).getNextStartedActivityForResult();
                 rc[0] = ifr.requestCode;
                 photo[0] = ifr.intent.getParcelableExtra(android.provider.MediaStore.EXTRA_OUTPUT);

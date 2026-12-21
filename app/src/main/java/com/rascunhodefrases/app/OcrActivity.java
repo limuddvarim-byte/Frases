@@ -180,9 +180,8 @@ public class OcrActivity extends AppCompatActivity {
             if (u != null && savedInstanceState == null) {
                 load(u, false);
             }
-        } else if (savedInstanceState == null) {
-            image.post(this::openCamera);
         }
+        // Abre na escolha: Câmera ou Galeria (não abre a câmera direto)
         updatePreview();
     }
 

@@ -11,7 +11,6 @@ import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Rect;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -1075,8 +1074,8 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         String html = Html.toHtml(new SpannedString(cs), Html.TO_HTML_PARAGRAPH_LINES_CONSECUTIVE);
         cm.setPrimaryClip(ClipData.newHtmlText("Frase", cs.toString(), html));
         flashCard(card);
-        // A partir do Android 13 o próprio sistema mostra um aviso ao copiar.
-        if (Build.VERSION.SDK_INT < 33) Ui.pill(this, "Frase copiada", R.drawable.ic_copy);
+        // Sempre o aviso do app (no Android 13 ou mais novo, alguns celulares não mostram nada ao copiar)
+        Ui.pill(this, "Frase copiada", R.drawable.ic_copy);
     }
 
     private void flashCard(View card) {
