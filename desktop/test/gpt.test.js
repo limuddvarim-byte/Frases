@@ -58,8 +58,8 @@ test("respostas curtas: limites de tokens pequenos e várias frases por pedido",
   assert.ok(ai.reviewLimit("I dont know") < 300);
   assert.ok(ai.meaningLimit(["take off"]) <= 300);
   // Blocos, frase natural e "como entender": o limite tem folga, mas continua perto do necessário
-  assert.ok(ai.translateLimit(["I gotta take off now, see ya!"]) < 800);
-  assert.ok(ai.translateLimit(Array(8).fill("x".repeat(80))) <= 12000);
+  assert.ok(ai.translateLimit(["I gotta take off now, see ya!"]) < 1000);
+  assert.ok(ai.translateLimit(Array(8).fill("x".repeat(80))) <= 16000);
   assert.ok(ai.BATCH >= 5);
 });
 
@@ -136,20 +136,24 @@ test("blocos pela estrutura: ficam como vieram, com a frase natural no fim", () 
   assert.equal(ai.cleanChunks([{ t: "só a frase" }]), null);
   assert.equal(ai.cleanChunks("x"), null);
   assert.equal(ai.cleanMeaning([{ w: "", d: "x" }]), null);
-  // As instruções: para um aluno iniciante, blocos pela estrutura, expressões inteiras e "como entender"
-  assert.match(ai.TRANSLATE_PROMPT, /Brazilian beginner/);
-  assert.match(ai.TRANSLATE_PROMPT, /Never put the whole line in one block/);
-  assert.match(ai.TRANSLATE_PROMPT, /"beat the pants off me" = "me dado uma surra daquelas" \(x 1\)/);
-  assert.match(ai.TRANSLATE_PROMPT, /In "n" explain, in simple Brazilian Portuguese for a beginner/);
-  assert.deepEqual(ai.TRANSLATE_SCHEMA.properties.l.items.required, ["i", "n", "c", "t"]);
-  // O ChatGPT escreve os campos nessa ordem: primeiro o que é difícil, depois os blocos e por fim a frase
-  // inteira, para os blocos seguirem a explicação e não serem forçados a caber numa frase errada
-  assert.deepEqual(Object.keys(ai.TRANSLATE_SCHEMA.properties.l.items.properties), ["i", "n", "c", "t"]);
-  // Phrasal verb de três palavras inteiro, get + alguém + ação num bloco só, palavrão junto da coisa
+  // As instruções: para um aluno iniciante, o que a pessoa quis dizer, as estruturas comparadas com o
+  // português, o alinhamento inglês-português completo e a frase natural
+  assert.match(ai.TRANSLATE_PROMPT, /Brazilian beginners/);
+  assert.match(ai.TRANSLATE_PROMPT, /what the speaker really means here: the intention, not the words/);
+  assert.match(ai.TRANSLATE_PROMPT, /the structures the learner needs to understand this line, compared with Portuguese/);
+  assert.match(ai.TRANSLATE_PROMPT, /in the form "em inglês \.\.\.; em português \.\.\."/);
+  assert.match(ai.TRANSLATE_PROMPT, /together they are a complete translation of the line, in the English order/);
+  assert.match(ai.TRANSLATE_PROMPT, /A sentence of more than three words is never one block/);
+  assert.match(ai.TRANSLATE_PROMPT, /never change a meaning to make them sound better/);
+  assert.deepEqual(ai.TRANSLATE_SCHEMA.properties.l.items.required, ["i", "s", "n", "c", "t"]);
+  // O ChatGPT escreve os campos nessa ordem: primeiro o que a pessoa quis dizer ("s", não é guardado), depois
+  // as estruturas, os blocos e por fim a frase inteira: tudo segue o sentido de verdade
+  assert.deepEqual(Object.keys(ai.TRANSLATE_SCHEMA.properties.l.items.properties), ["i", "s", "n", "c", "t"]);
+  // Os exemplos das frases que o usuário mostrou
   assert.match(ai.TRANSLATE_PROMPT, /"It could" = "Isso pode"; "add up to" = "somar" \(x 1\)/);
   assert.match(ai.TRANSLATE_PROMPT, /"We're gonna" = "Vamos"; "get you cleaned up\." = "te limpar\." \(x 1\)/);
   assert.match(ai.TRANSLATE_PROMPT, /"all the fuckin' padlocks\?" = "tantos malditos cadeados\?"/);
-  assert.match(ai.TRANSLATE_PROMPT, /Each block must make sense alone/);
+  assert.match(ai.TRANSLATE_PROMPT, /"beat the pants off me" = "me dado uma surra" \(x 1\)/);
   assert.deepEqual(ai.TRANSLATE_SCHEMA.properties.l.items.properties.n.items.required, ["w", "d"]);
 });
 
@@ -341,7 +345,7 @@ test("chave da OpenAI separada; a chave antiga da Anthropic sai ao salvar", () =
 });
 
 /** Resumo das instruções (o mesmo no teste do Android). */
-const GPT_PROMPTS_HASH = "1544cfa062acd538";
+const GPT_PROMPTS_HASH = "43de90fec4227909";
 
 // ---------- Identificador de expressões e Selecionador de contexto ----------
 
@@ -607,6 +611,7 @@ test("conferência da tradução: blocos que cobrem a frase toda, frase natural 
   assert.equal(ai.sentenceCount('"I\'ll be back," he said. And left'), 2);
   assert.equal(ai.sentenceCount("Wait... what?"), 2);
   assert.equal(ai.negations("Não sei, nunca vi nada. Sem bilhete. Nãotem"), 4);
+  assert.equal(ai.englishNegations("No, no. That's not how it works. Y'all ain’t seen nothin' yet. Nobody. Notebook, knot."), 6);
   const c = (blocks, t) => (t === undefined ? blocks : [...blocks, { t }]);
   // A resposta que o usuário viu: parou na primeira frase (blocos e frase natural)
   assert.deepEqual(ai.checkTranslation(DIE, c(dieBlocks.slice(0, 2), "Eles estão prestes a morrer.")), { grade: 0, why: "cut" });
@@ -621,6 +626,9 @@ test("conferência da tradução: blocos que cobrem a frase toda, frase natural 
   // Um bloco perdeu o "não": diria o contrário da frase
   const off = [w2("Back off!", "Cai fora!"), w2("This is", "Isso é"), w2("none of your business.", "da sua conta.", 1)];
   assert.deepEqual(ai.checkTranslation("Back off! This is none of your business.", c(off, "Cai fora! Isso não é da sua conta.")), { grade: 1, why: "negation" });
+  // O "não" só na frase natural de uma expressão que não tem "not" no inglês: está certa
+  assert.equal(ai.checkTranslation("Nice try.", c([w2("Nice try.", "Boa tentativa.", 1)], "Boa tentativa, mas não.")).grade, 2);
+  assert.equal(ai.checkTranslation("I can't wait.", c([w2("I can't wait.", "Mal posso esperar.", 1)], "Mal posso esperar.")).grade, 2);
   // Sem resposta, ou com as marcas de destaque na linha
   assert.deepEqual(ai.checkTranslation(DIE, null), { grade: 0, why: "cut" });
   assert.equal(ai.checkTranslation("I **can't stand** him.", c([w2("I can't stand", "Eu não suporto"), w2("him.", "ele.")], "Eu não suporto ele.")).grade, 2);
@@ -663,7 +671,7 @@ test("tradução que continua cortada: fica sem tradução (meia tradução ensi
   await assert.rejects(ai.translateLines(FAKE_KEY, [DIE], { fetchImpl: scripted([new Error("offline")]).fetchImpl }), /Sem conexão/);
 });
 
-test("bloco que perdeu o 'não': pede de novo; se continuar, fica só a frase natural", async () => {
+test("bloco que perdeu o 'não': pede de novo; se continuar, ficam os blocos e a frase natural", async () => {
   const line = "Back off! This is none of your business.";
   const t = "Cai fora! Isso não é da sua conta.";
   const bad = { l: [{ i: 1, t, c: [w2("Back off!", "Cai fora!", 1), w2("This is", "Isso é"), w2("none of your business.", "da sua conta.", 1)], n: [] }] };
@@ -675,7 +683,7 @@ test("bloco que perdeu o 'não': pede de novo; se continuar, fica só a frase na
   const s2 = scripted([bad, bad, bad]);
   const got2 = await ai.translateLines(FAKE_KEY, [line], { fetchImpl: s2.fetchImpl });
   assert.equal(s2.asked.length, 3);
-  assert.deepEqual(got2[0].c, [w2(line, t), { t }]);
+  assert.deepEqual(got2[0].c, [...bad.l[0].c, { t }]);
   // Refazer: o pedido de outra tradução continua junto do aviso
   const prev = { t: "Sai!", c: [{ e: line, p: "Sai!" }] };
   const s3 = scripted([bad, good]);

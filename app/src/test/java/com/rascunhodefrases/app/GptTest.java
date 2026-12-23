@@ -42,7 +42,7 @@ import java.util.UUID;
 @LooperMode(LooperMode.Mode.PAUSED)
 public class GptTest {
     /** O mesmo valor do teste do computador: as instruções têm de ser idênticas nos dois apps. */
-    private static final String GPT_PROMPTS_HASH = "1544cfa062acd538";
+    private static final String GPT_PROMPTS_HASH = "43de90fec4227909";
     /** Identificador de expressões e Selecionador de contexto: o mesmo valor do teste do computador. */
     private static final String CONTEXT_PROMPTS_HASH = "09111796ef2dc581";
     /** Resumo das instruções do gerador de exemplos (o mesmo no teste do computador). */
@@ -161,10 +161,10 @@ public class GptTest {
     public void shortAnswersSmallLimitsAndSeveralPhrasesPerRequest() {
         assertEquals(8, Gpt.BATCH);
         // Blocos, frase natural e "como entender": o limite tem folga, mas continua perto do necessário
-        assertTrue(Gpt.translateLimit(Arrays.asList("I gotta take off now, see ya!")) < 800);
+        assertTrue(Gpt.translateLimit(Arrays.asList("I gotta take off now, see ya!")) < 1000);
         String[] many = new String[8];
         Arrays.fill(many, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx");
-        assertTrue(Gpt.translateLimit(Arrays.asList(many)) <= 12000);
+        assertTrue(Gpt.translateLimit(Arrays.asList(many)) <= 16000);
         assertTrue(Gpt.meaningLimit(Arrays.asList("take off")) <= 300);
         assertTrue(Gpt.reviewLimit("hi") <= 210);
     }
@@ -300,21 +300,25 @@ public class GptTest {
         assertEquals("Ela tem um carro vermelho.", stored.get(2).p);
         assertEquals(json, Gpt.chunksJson(stored).toString());
         assertNull(Gpt.cleanChunks(new JSONArray("[{\"t\":\"só a frase\"}]")));
-        // As instruções: para um aluno iniciante, blocos pela estrutura, expressões inteiras e "como entender"
-        assertTrue(Gpt.TRANSLATE_PROMPT.contains("Brazilian beginner"));
-        assertTrue(Gpt.TRANSLATE_PROMPT.contains("Never put the whole line in one block"));
-        assertTrue(Gpt.TRANSLATE_PROMPT.contains("\"beat the pants off me\" = \"me dado uma surra daquelas\" (x 1)"));
-        assertTrue(Gpt.TRANSLATE_PROMPT.contains("In \"n\" explain, in simple Brazilian Portuguese for a beginner"));
+        // As instruções: para um aluno iniciante, o que a pessoa quis dizer, as estruturas comparadas com o
+        // português, o alinhamento inglês-português completo e a frase natural
+        assertTrue(Gpt.TRANSLATE_PROMPT.contains("Brazilian beginners"));
+        assertTrue(Gpt.TRANSLATE_PROMPT.contains("what the speaker really means here: the intention, not the words"));
+        assertTrue(Gpt.TRANSLATE_PROMPT.contains("the structures the learner needs to understand this line, compared with Portuguese"));
+        assertTrue(Gpt.TRANSLATE_PROMPT.contains("in the form \"em inglês ...; em português ...\""));
+        assertTrue(Gpt.TRANSLATE_PROMPT.contains("together they are a complete translation of the line, in the English order"));
+        assertTrue(Gpt.TRANSLATE_PROMPT.contains("A sentence of more than three words is never one block"));
+        assertTrue(Gpt.TRANSLATE_PROMPT.contains("never change a meaning to make them sound better"));
         JSONObject line = Gpt.translateSchema().getJSONObject("properties").getJSONObject("l").getJSONObject("items");
-        assertEquals("[\"i\",\"n\",\"c\",\"t\"]", line.getJSONArray("required").toString());
-        // O ChatGPT escreve os campos nessa ordem: primeiro o que é difícil, depois os blocos e por fim a frase
-        // inteira, para os blocos seguirem a explicação e não serem forçados a caber numa frase errada
-        assertEquals("[\"i\",\"n\",\"c\",\"t\"]", line.getJSONObject("properties").names().toString());
-        // Phrasal verb de três palavras inteiro, get + alguém + ação num bloco só, palavrão junto da coisa
+        assertEquals("[\"i\",\"s\",\"n\",\"c\",\"t\"]", line.getJSONArray("required").toString());
+        // O ChatGPT escreve os campos nessa ordem: primeiro o que a pessoa quis dizer ("s", não é guardado), depois
+        // as estruturas, os blocos e por fim a frase inteira: tudo segue o sentido de verdade
+        assertEquals("[\"i\",\"s\",\"n\",\"c\",\"t\"]", line.getJSONObject("properties").names().toString());
+        // Os exemplos das frases que o usuário mostrou
         assertTrue(Gpt.TRANSLATE_PROMPT.contains("\"It could\" = \"Isso pode\"; \"add up to\" = \"somar\" (x 1)"));
         assertTrue(Gpt.TRANSLATE_PROMPT.contains("\"We're gonna\" = \"Vamos\"; \"get you cleaned up.\" = \"te limpar.\" (x 1)"));
         assertTrue(Gpt.TRANSLATE_PROMPT.contains("\"all the fuckin' padlocks?\" = \"tantos malditos cadeados?\""));
-        assertTrue(Gpt.TRANSLATE_PROMPT.contains("Each block must make sense alone"));
+        assertTrue(Gpt.TRANSLATE_PROMPT.contains("\"beat the pants off me\" = \"me dado uma surra\" (x 1)"));
     }
 
     @Test
@@ -1043,6 +1047,7 @@ public class GptTest {
         assertEquals(2, Gpt.sentenceCount("\"I'll be back,\" he said. And left"));
         assertEquals(2, Gpt.sentenceCount("Wait... what?"));
         assertEquals(4, Gpt.negations("Não sei, nunca vi nada. Sem bilhete. Nãotem"));
+        assertEquals(6, Gpt.englishNegations("No, no. That's not how it works. Y'all ain’t seen nothin' yet. Nobody. Notebook, knot."));
         // A resposta que o usuário viu: parou na primeira frase (blocos e frase natural)
         Gpt.Check r = Gpt.checkTranslation(DIE, chunks("Eles estão prestes a morrer.", dieBlocks(2)));
         assertEquals(0, r.grade);
@@ -1060,6 +1065,9 @@ public class GptTest {
                 chunks("Cai fora! Isso não é da sua conta.", blocks("Back off!", "Cai fora!", "This is", "Isso é", "none of your business.", "da sua conta.")));
         assertEquals(1, neg.grade);
         assertEquals("negation", neg.why);
+        // O "não" só na frase natural de uma expressão que não tem "not" no inglês: está certa
+        assertEquals(2, Gpt.checkTranslation("Nice try.", chunks("Boa tentativa, mas não.", blocks("Nice try.", "Boa tentativa."))).grade);
+        assertEquals(2, Gpt.checkTranslation("I can't wait.", chunks("Mal posso esperar.", blocks("I can't wait.", "Mal posso esperar."))).grade);
         assertEquals(0, Gpt.checkTranslation(DIE, null).grade);
         assertEquals(2, Gpt.checkTranslation("I **can't stand** him.", chunks("Eu não suporto ele.", blocks("I can't stand", "Eu não suporto", "him.", "ele."))).grade);
     }
@@ -1108,7 +1116,7 @@ public class GptTest {
     }
 
     @Test
-    public void blockThatLostNegationIsAskedAgainElseOnlyTheWholeSentenceStays() throws Exception {
+    public void blockThatLostNegationIsAskedAgainElseTheBlocksStay() throws Exception {
         String line = "Back off! This is none of your business.";
         String t = "Cai fora! Isso não é da sua conta.";
         JSONObject bad = answer(t, blocks("Back off!", "Cai fora!", "This is", "Isso é", "none of your business.", "da sua conta."));
@@ -1123,9 +1131,9 @@ public class GptTest {
         OpenAi.http = s2;
         List<Gpt.Chunk> one = Gpt.translateLines(FakeOpenAi.KEY, Arrays.asList(line), null).get(0).c;
         assertEquals(3, s2.asked.size());
-        assertEquals(2, one.size());
-        assertEquals(line, one.get(0).e);
-        assertEquals(t, one.get(0).p);
+        // Continuou sem o "não": ficam os blocos (o alinhamento) e a frase natural, que tem o "não"
+        assertEquals(4, one.size());
+        assertEquals("This is", one.get(1).e);
         assertEquals(t, Gloss.wholeTranslation(one));
         // Refazer: o pedido de outra tradução continua junto do aviso
         Scripted s3 = new Scripted(bad, good);
