@@ -86,8 +86,8 @@ public class ReviewActivity extends AppCompatActivity {
         if (Prefs.get(this).fixOffline()) {
             ((TextView) findViewById(R.id.reviewTitle)).setText("Correção sem internet");
             ((TextView) findViewById(R.id.loadingTitle)).setText("Revisando…");
-            ((TextView) findViewById(R.id.loadingSub)).setText("Procurando erros de palavras e de gramática");
-            ((TextView) findViewById(R.id.noteText)).setText("Corrige palavras e gramática no próprio celular, sem gastar nada. Desmarque o que não quiser mudar: a formatação fica como está.");
+            ((TextView) findViewById(R.id.loadingSub)).setText("Procurando erros de palavras, pontuação e gramática");
+            ((TextView) findViewById(R.id.noteText)).setText("Corrige palavras, espaços, pontuação e gramática no próprio celular, sem gastar nada. Desmarque o que não quiser mudar: a formatação fica como está.");
         }
         start();
     }
@@ -155,11 +155,12 @@ public class ReviewActivity extends AppCompatActivity {
         String rep = c.replacement.trim();
         for (TypoFixer.Fix f : fixes) {
             String fo = f.original.trim(), ff = f.fixed.trim();
-            if ((!fo.isEmpty() && (fo.equals(orig) || orig.contains(fo) || fo.contains(orig)))
+            if ((!fo.isEmpty() && !orig.isEmpty() && (fo.equals(orig) || orig.contains(fo) || fo.contains(orig)))
                     || (!ff.isEmpty() && ff.equals(rep))) {
                 return label(f.kind);
             }
         }
+        if (!orig.equals(rep) && orig.equalsIgnoreCase(rep)) return label("capital");
         if (orig.matches(".*\\d.*")) return label("ocr");
         if (orig.replace(" ", "").equalsIgnoreCase(rep.replace(" ", ""))) return label("spacing");
         return label("spelling");
@@ -181,6 +182,10 @@ public class ReviewActivity extends AppCompatActivity {
                 return "gramática";
             case "agreement":
                 return "concordância";
+            case "punctuation":
+                return "pontuação";
+            case "capital":
+                return "maiúscula";
             default:
                 return "correção";
         }
@@ -258,8 +263,8 @@ public class ReviewActivity extends AppCompatActivity {
             CheckBox cb = row.findViewById(R.id.changeCheck);
             TextView text = row.findViewById(R.id.changeText);
             TextView kind = row.findViewById(R.id.changeKind);
-            String from = originalPlain.substring(c.start, c.end).trim();
-            String to = c.replacement.trim();
+            String[] shown = WordDiff.shown(c, originalPlain);
+            String from = shown[0], to = shown[1];
             SpannableStringBuilder sb = new SpannableStringBuilder();
             int s0 = sb.length();
             sb.append(from.isEmpty() ? "(espaço)" : from);

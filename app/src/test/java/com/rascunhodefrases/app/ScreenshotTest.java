@@ -187,7 +187,7 @@ public class ScreenshotTest {
                 sc.onActivity(a -> {
                     try {
                         idle();
-                        scrollTo(a, R.id.rowAi);
+                        scrollTo(a, R.id.rowFixer);
                         save(a.getWindow().getDecorView(), "16_chatgpt_config");
                         scrollTo(a, R.id.rowGptUsed);
                         save(a.getWindow().getDecorView(), "17_consumo_chatgpt");

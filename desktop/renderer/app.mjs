@@ -605,7 +605,7 @@ function buildEditor() {
   ui.count = h("span", { text: "" });
   ui.aiSwitch = toggle(S.settings.aiEnabled, async (v) => {
     await setSettings({ aiEnabled: v });
-    pill(v ? "A IA vai revisar antes de salvar" : "Salvando sem revisão da IA");
+    pill(!v ? "Salvando sem corrigir" : fixOffline() ? "O corretor sem internet vai revisar antes de salvar" : "A IA vai revisar antes de salvar");
   }, "Revisar antes de salvar");
   ui.aiSwitch.input.id = "aiSwitch";
   ui.saveBtn = h(
@@ -2237,7 +2237,7 @@ function openReview(content) {
     origCard,
     middle,
     h("div", { class: "note" }, ic("info", 18), offline
-      ? "Corrige palavras e gramática no próprio computador, sem gastar nada. Desmarque o que não quiser mudar: a formatação fica como está."
+      ? "Corrige palavras, espaços, pontuação e gramática no próprio computador, sem gastar nada. Desmarque o que não quiser mudar: a formatação fica como está."
       : "A IA só corrige erros de digitação em inglês. Ela não muda o sentido, as gírias nem a sua formatação (cores, negrito, itálico…)."),
     h("div", { class: "actions-row" }, btnEdit, btnKeep, btnAccept),
   );
@@ -2281,7 +2281,7 @@ function openReview(content) {
           "div",
           { class: "r-loading shimmer" },
           h("span", { class: "spinner" }),
-          h("div", {}, h("b", { text: offline ? "Revisando…" : "Revisando com IA…" }), h("span", { text: offline ? "Procurando erros de palavras e de gramática" : "Procurando erros de digitação em inglês" })),
+          h("div", {}, h("b", { text: offline ? "Revisando…" : "Revisando com IA…" }), h("span", { text: offline ? "Procurando erros de palavras, pontuação e gramática" : "Procurando erros de digitação em inglês" })),
         ),
       );
       btnAccept.textContent = "Aceitar e salvar";
@@ -2308,8 +2308,7 @@ function openReview(content) {
       const { rich, ranges } = selectedApplied();
       const list = h("div", { class: "changes" });
       changes.forEach((c, i) => {
-        const from = original.slice(c.start, c.end).trim();
-        const to = c.replacement.trim();
+        const { from, to } = wd.shown(c, original);
         const row = h(
           "div",
           {
@@ -2713,12 +2712,22 @@ function openSettings(focusKey = null, openKey = false) {
       renderGptRows();
     },
   });
-  const aiSw = toggle(S.settings.aiEnabled, (v) => setSettings({ aiEnabled: v }), "Sugerir correções antes de salvar");
-  const offSw = toggle(fixOffline(), async (v) => {
-    await setSettings({ offlineFix: v });
+  // Um corretor só: no próprio computador, o ChatGPT ou nenhum
+  const fixer = () => (!S.settings.aiEnabled ? "off" : fixOffline() ? "offline" : "ai");
+  const FIXERS = [
+    ["offline", "Sem internet", "Palavras, espaços, pontuação e gramática, no próprio computador e sem gastar nada"],
+    ["ai", "IA (ChatGPT)", "O ChatGPT entende o contexto e corrige os erros de digitação (gasta tokens)"],
+    ["off", "Desligado", "As frases são salvas como você escreveu"],
+  ];
+  const fixSel = h("select", { class: "input fixer", "aria-label": "Corretor" }, ...FIXERS.map(([v, name]) => h("option", { value: v, text: name })));
+  const fixRow = row("sparkle", "", "Corretor", "", fixSel);
+  fixSel.onchange = async () => {
+    const v = fixSel.value;
+    // Sem a chave não há IA: se a pessoa desistir de colocar, fica como estava
+    if (v === "ai" && !S.hasApiKey && !(await apiKeyDialog())) return renderGptRows();
+    await setSettings(v === "off" ? { aiEnabled: false } : { aiEnabled: true, offlineFix: v === "offline" });
     renderGptRows();
-    if (!v && !S.hasApiKey) pill("Sem a chave da OpenAI, a correção é sempre sem internet");
-  }, "Corretor sem internet");
+  };
   const trSw = toggle(trOn(), async (v) => {
     trSw.input.checked = false;
     if (v && !S.hasApiKey && !(await apiKeyDialog())) return renderGptRows();
@@ -2911,8 +2920,8 @@ function openSettings(focusKey = null, openKey = false) {
   const exColorField = h("div", { class: "field" }, h("label", { text: "Cor dos exemplos" }), exColorRow, exPalette, exPreview);
   const renderGptRows = () => {
     keyRow.sub.textContent = S.hasApiKey ? "Configurada" : "Não configurada";
-    aiSw.input.checked = !!S.settings.aiEnabled;
-    offSw.input.checked = fixOffline();
+    fixSel.value = fixer();
+    fixRow.sub.textContent = FIXERS.find(([v]) => v === fixSel.value)[2];
     trSw.input.checked = trOn();
     autoSw.input.checked = trAuto();
     exprSw.input.checked = exprOn();
@@ -2923,6 +2932,7 @@ function openSettings(focusKey = null, openKey = false) {
     exColorField.classList.toggle("disabled", !exOn());
   };
   renderGptRows();
+  section("fix", "Correção antes de salvar", h("div", { class: "s-card" }, fixRow));
   section(
     "ai",
     "ChatGPT (API da OpenAI)",
@@ -2930,8 +2940,6 @@ function openSettings(focusKey = null, openKey = false) {
       "div",
       { class: "s-card" },
       levelField,
-      row("sparkle", "", "Sugerir correções antes de salvar", "Frases em inglês, com o ChatGPT ou sem internet", aiSw),
-      row("check", "", "Corretor sem internet", "Palavras e gramática no próprio computador, sem chave e sem gastar nada", offSw),
       row("translate", "", "Tradução linha a linha", "Botão ao lado da contagem: o português fica embaixo de cada parte da frase", trSw),
       row("refresh", "", "Tradução linha a linha automática", "Toda frase nova já é traduzida ao salvar (gasta tokens a cada frase)", autoSw),
       row("book", "", "Identificador de expressões", "Sublinha as expressões e phrasal verbs na frase e na tradução linha a linha", exprSw),

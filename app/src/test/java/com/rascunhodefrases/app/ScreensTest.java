@@ -1664,6 +1664,21 @@ public class ScreensTest {
 
             try (ActivityScenario<SettingsActivity> sc = ActivityScenario.launch(SettingsActivity.class)) {
                 sc.onActivity(a -> {
+                    // Corretor: um menu só, com o do celular, o ChatGPT ou nenhum
+                    boolean aiBefore = prefs.aiEnabled();
+                    String[] names = {"Sem internet", "IA (ChatGPT)", "Desligado"};
+                    for (int k : new int[]{0, 2, 1}) {
+                        a.findViewById(R.id.rowFixer).performClick();
+                        idle();
+                        androidx.appcompat.app.AlertDialog menu = (androidx.appcompat.app.AlertDialog) ShadowDialog.getLatestDialog();
+                        assertEquals(3, menu.getListView().getAdapter().getCount());
+                        menu.getListView().performItemClick(null, k, k);
+                        idle();
+                        assertEquals(names[k], ((TextView) a.findViewById(R.id.fixerValue)).getText().toString());
+                        assertEquals(k != 2, prefs.aiEnabled());
+                        if (k != 2) assertEquals(k == 0, prefs.fixOffline());
+                    }
+                    prefs.setAiEnabled(aiBefore);
                     // Nível de inglês: a escolha muda o nível dos próximos pedidos
                     assertEquals("B2", ((TextView) a.findViewById(R.id.levelValue)).getText().toString());
                     a.findViewById(R.id.rowLevel).performClick();
@@ -2033,10 +2048,10 @@ public class ScreensTest {
         assertTrue(Prefs.get(ctx).fixOffline());
         long wait = Offline.grammarWaitS;
         Offline.grammarWaitS = 0;
-        Intent r = new Intent(ctx, ReviewActivity.class).putExtra(ReviewActivity.EXTRA_CONTENT, SpanCodec.encode("I dont recieve it"));
+        Intent r = new Intent(ctx, ReviewActivity.class).putExtra(ReviewActivity.EXTRA_CONTENT, SpanCodec.encode("I dont really recieve it"));
         try (ActivityScenario<ReviewActivity> sc = ActivityScenario.launch(r)) {
             String[] got = new String[3];
-            for (int i = 0; i < 200 && !"2 correções".equals(got[1]); i++) {
+            for (int i = 0; i < 200 && !"3 correções".equals(got[1]); i++) {
                 Thread.sleep(50);
                 Shadows.shadowOf(Looper.getMainLooper()).idle();
                 sc.onActivity(a -> {
@@ -2046,7 +2061,7 @@ public class ScreensTest {
                 });
             }
             assertEquals("Correção sem internet", got[0]);
-            assertEquals("I don't receive it", got[2]);
+            assertEquals("I don't really receive it.", got[2]);
         } finally {
             Offline.grammarWaitS = wait;
         }

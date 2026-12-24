@@ -39,6 +39,25 @@ public final class WordDiff {
         }
     }
 
+    /**
+     * O que mostrar numa troca: {de, para}. Um ponto, uma vírgula ou um espaço sozinho não diz nada: vai junto
+     * a palavra do lado.
+     */
+    static String[] shown(Change c, String original) {
+        String from = original.substring(c.start, c.end), to = c.replacement;
+        if (hasWord(from) && hasWord(to)) return new String[]{from.trim(), to.trim()};
+        int a = c.start, b = c.end;
+        while (a > 0 && !Character.isWhitespace(original.charAt(a - 1))) a--;
+        while (b < original.length() && !Character.isWhitespace(original.charAt(b))) b++;
+        String left = original.substring(a, c.start), right = original.substring(c.end, b);
+        return new String[]{(left + from + right).trim(), (left + to + right).trim()};
+    }
+
+    private static boolean hasWord(String s) {
+        for (int i = 0; i < s.length(); i++) if (Character.isLetterOrDigit(s.charAt(i))) return true;
+        return false;
+    }
+
     private static boolean wordChar(char c) {
         return Character.isLetterOrDigit(c) || c == '\'' || c == '’';
     }

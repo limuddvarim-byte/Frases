@@ -45,7 +45,7 @@ public class OfflineLogicTest {
                 assertEquals(from, to, kind.equals("clean") ? words.clean(from) : words.fix(from).corrected);
             }
         }
-        TypoFixer.Result r = words.fix("I recieve it");
+        TypoFixer.Result r = words.fix("I recieve it.");
         assertEquals(1, r.fixes.size());
         assertEquals("receive", r.fixes.get(0).fixed);
         assertEquals("spelling", r.fixes.get(0).kind);
@@ -84,10 +84,24 @@ public class OfflineLogicTest {
 
     @Test
     public void joinsWordsAndGrammar() throws Exception {
-        TypoFixer.Result r = Offline.withGrammar(words.fix("She dont like it"),
-                "{\"text\":\"She doesn't like it\",\"fixes\":[{\"original\":\"don't\",\"fixed\":\"doesn't\",\"kind\":\"agreement\"}]}");
-        assertEquals("She doesn't like it", r.corrected);
+        TypoFixer.Result r = Offline.withGrammar(words.fix("She dont like it."),
+                "{\"text\":\"She doesn't like it.\",\"fixes\":[{\"original\":\"don't\",\"fixed\":\"doesn't\",\"kind\":\"agreement\"}]}");
+        assertEquals("She doesn't like it.", r.corrected);
         assertEquals(2, r.fixes.size());
         assertEquals("agreement", r.fixes.get(1).kind);
+    }
+
+    /** Um ponto ou um espaço sozinho aparece junto da palavra do lado. */
+    @Test
+    public void showsPunctuationWithItsWord() {
+        String src = "no i  go home.she stays";
+        TypoFixer.Result r = words.fix(src);
+        assertEquals("No, I go home. She stays.", r.corrected);
+        List<WordDiff.Change> all = WordDiff.diff(src, r.corrected);
+        for (WordDiff.Change c : all) {
+            String[] s = WordDiff.shown(c, src);
+            assertTrue(s[0] + "|" + s[1], s[0].matches(".*[a-zA-Z].*") && s[1].matches(".*[a-zA-Z].*"));
+        }
+        assertEquals("stays.", WordDiff.shown(all.get(all.size() - 1), src)[1]);
     }
 }

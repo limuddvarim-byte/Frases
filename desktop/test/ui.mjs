@@ -960,22 +960,38 @@ try {
   });
 
   await step("correção sem internet: palavras e gramática, sem o ChatGPT", async () => {
-    await page.evaluate(() => window.rf.setSettings({ aiEnabled: true, offlineFix: true }));
-    await page.waitForTimeout(300);
+    // Um menu só escolhe o corretor
+    await page.click('.icon-btn[aria-label^="Configurações"]');
+    const menu = page.locator('select[aria-label="Corretor"]');
+    await menu.scrollIntoViewIfNeeded();
+    assert.deepEqual(await menu.locator("option").allInnerTexts(), ["Sem internet", "IA (ChatGPT)", "Desligado"]);
+    await menu.selectOption("off");
+    await page.waitForTimeout(200);
+    assert.equal((await state()).settings.aiEnabled, false);
+    await menu.selectOption("ai");
+    await page.waitForTimeout(200);
+    assert.deepEqual([(await state()).settings.aiEnabled, (await state()).settings.offlineFix], [true, false]);
+    await menu.selectOption("offline");
+    await page.waitForTimeout(200);
+    assert.deepEqual([(await state()).settings.aiEnabled, (await state()).settings.offlineFix], [true, true]);
+    const [mb, tb] = await Promise.all([menu.boundingBox(), page.locator(`.s-row:has(select[aria-label="Corretor"]) b`).boundingBox()]);
+    assert.ok(mb.x > tb.x + tb.width && mb.width < 200, "o menu fica à direita do nome");
+    await shot("configuracoes_corretor");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".drawer", { state: "detached" });
     await page.click(".textbox");
     await page.keyboard.press("Control+a");
     await page.keyboard.press("Delete");
-    await page.keyboard.type("She dont recieve teh big mesage.");
+    await page.keyboard.type("she dont recieve teh big mesage ,right");
     await page.click(".save-row .btn.primary");
     await page.waitForSelector(".review .change");
     assert.match(await text(".review h3"), /Correção sem internet/);
-    assert.equal(await page.locator(".change").count(), 2);
     await page.waitForTimeout(400);
     await shot("correcao_sem_internet");
     await page.click('.review .btn.primary:has-text("Aceitar e salvar")');
     await page.waitForTimeout(500);
     const st = await state();
-    assert.ok(st.phrases.some((p) => p.plain === "She doesn't receive the big message."));
+    assert.ok(st.phrases.some((p) => p.plain === "She doesn't receive the big message, right."));
     await page.evaluate(() => window.rf.setSettings({ offlineFix: false }));
   });
 

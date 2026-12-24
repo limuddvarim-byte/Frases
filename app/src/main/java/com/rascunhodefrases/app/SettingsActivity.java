@@ -55,8 +55,8 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
     private boolean manualSync;
     private TextView exMarkValue, exColorValue, exPreview;
     private View exColorDot;
-    private TextView goalValue, lockAfterValue, apiKeyValue, ctxLangValue, levelValue, levelSub, gptUsedSub, gptBalanceValue, gptLeftSub, bioSub, versionText, updateSub, elevenKeyValue, voiceValue, audioFolderValue;
-    private MaterialSwitch switchLock, switchBio, switchAi, switchOffline, switchTranslate, switchTranslateAuto, switchExpr, switchCtx, switchExamples, switchMerge, switchAnim, switchTts, switchWordHighlight;
+    private TextView goalValue, lockAfterValue, apiKeyValue, ctxLangValue, levelValue, levelSub, fixerValue, fixerSub, gptUsedSub, gptBalanceValue, gptLeftSub, bioSub, versionText, updateSub, elevenKeyValue, voiceValue, audioFolderValue;
+    private MaterialSwitch switchLock, switchBio, switchTranslate, switchTranslateAuto, switchExpr, switchCtx, switchExamples, switchMerge, switchAnim, switchTts, switchWordHighlight;
     private PhraseAudio audio;
     /** Ligando o áudio: a chave e a voz ainda estão sendo pedidas, o botão fica ligado enquanto isso. */
     private boolean ttsSetup;
@@ -108,8 +108,8 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         updateSub = findViewById(R.id.updateSub);
         switchLock = findViewById(R.id.switchLock);
         switchBio = findViewById(R.id.switchBio);
-        switchAi = findViewById(R.id.switchAi);
-        switchOffline = findViewById(R.id.switchOffline);
+        fixerValue = findViewById(R.id.fixerValue);
+        fixerSub = findViewById(R.id.fixerSub);
         switchMerge = findViewById(R.id.switchMerge);
         switchAnim = findViewById(R.id.switchAnim);
         switchTts = findViewById(R.id.switchTts);
@@ -193,18 +193,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         findViewById(R.id.rowLockAfter).setOnClickListener(v -> chooseLockAfter());
 
         // ChatGPT (API da OpenAI): revisão, tradução e meaning
-        rowToggles(R.id.rowAi, switchAi);
-        switchAi.setOnCheckedChangeListener((b, on) -> {
-            if (binding) return;
-            prefs.setAiEnabled(on);
-        });
-        rowToggles(R.id.rowOffline, switchOffline);
-        switchOffline.setOnCheckedChangeListener((b, on) -> {
-            if (binding) return;
-            prefs.setOfflineFix(on);
-            if (!on && !prefs.hasGptKey()) Ui.pill(this, "Sem a chave da OpenAI, a correção é sempre sem internet");
-            bind();
-        });
+        findViewById(R.id.rowFixer).setOnClickListener(v -> chooseFixer());
         rowToggles(R.id.rowTranslate, switchTranslate);
         switchTranslate.setOnCheckedChangeListener((b, on) -> {
             if (binding) return;
@@ -367,8 +356,8 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         int idx = 0;
         for (int i = 0; i < LOCK_AFTER.length; i++) if (LOCK_AFTER[i] == after) idx = i;
         lockAfterValue.setText(idx == 0 ? "Imediatamente" : LOCK_AFTER_NAMES[idx].replace("Depois de ", ""));
-        switchAi.setChecked(prefs.aiEnabled());
-        switchOffline.setChecked(prefs.fixOffline());
+        fixerValue.setText(FIXERS[fixer()]);
+        fixerSub.setText(FIXER_HINTS[fixer()]);
         apiKeyValue.setText(prefs.hasGptKey() ? "Configurada" : "Não configurada");
         apiKeyValue.setTextColor(Ui.color(this, prefs.hasGptKey() ? R.color.teal : R.color.orange));
         switchTranslate.setChecked(prefs.translateOn());
@@ -1010,6 +999,36 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
             "Avançado: só o que é difícil, com as diferenças de sentido e de tom.",
             "Quase nativo: só as sutilezas.",
     };
+
+    private static final String[] FIXERS = {"Sem internet", "IA (ChatGPT)", "Desligado"};
+    private static final String[] FIXER_HINTS = {
+            "Palavras, espaços, pontuação e gramática, no próprio celular e sem gastar nada",
+            "O ChatGPT entende o contexto e corrige os erros de digitação (gasta tokens)",
+            "As frases são salvas como você escreveu"};
+
+    /** Um corretor só: no próprio celular (0), o ChatGPT (1) ou nenhum (2). */
+    private int fixer() {
+        return !prefs.aiEnabled() ? 2 : prefs.fixOffline() ? 0 : 1;
+    }
+
+    private void setFixer(int which) {
+        prefs.setAiEnabled(which != 2);
+        if (which != 2) prefs.setOfflineFix(which == 0);
+        bind();
+    }
+
+    private void chooseFixer() {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Corretor")
+                .setSingleChoiceItems(FIXERS, fixer(), (d, which) -> {
+                    d.dismiss();
+                    // Sem a chave não há IA: se a pessoa desistir de colocar, fica como estava
+                    if (which == 1 && !prefs.hasGptKey()) showApiKeyDialog(() -> setFixer(1));
+                    else setFixer(which);
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
 
     /** Nível de inglês: muda o jeito de traduzir e explicar. */
     private void chooseLevel() {
