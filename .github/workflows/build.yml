@@ -37,6 +37,14 @@ jobs:
       - name: Preparar Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # O Android que os testes usam (Robolectric) fica guardado entre as compilações, sem baixar de novo
+      - name: Guardar o Android dos testes
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('app/build.gradle') }}
+          restore-keys: robolectric-
+
       - name: Abrir a chave de assinatura
         env:
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}

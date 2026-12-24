@@ -76,6 +76,9 @@ android {
             includeAndroidResources = true
             all {
                 maxHeapSize = "3g"
+                // O Robolectric baixa o Android dos testes do Maven Central; o espelho do Google não recusa
+                // as máquinas do GitHub como o repo1.maven.org às vezes faz
+                systemProperty "robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2/"
             }
         }
     }
