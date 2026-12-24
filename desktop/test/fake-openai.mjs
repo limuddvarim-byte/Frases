@@ -125,16 +125,21 @@ function respond(body) {
       return { i: Number(m[1]), t, c, n };
     });
     out = { l };
+  } else if (name === "gloss_check") {
+    // A conferência do sentido: nada a corrigir
+    out = { ok: true, why: "", fix: [] };
+  } else if (name === "context_check") {
+    // A conferência do "Entender significado": a resposta está certa
+    out = { m: "", ok: true, ...JSON.parse(/^Answer to check: (.*)$/m.exec(input)[1]) };
   } else if (name === "context") {
     // Entender significado: a parte entre [[ e ]]; em português vem a tradução, em inglês não
-    const pt = /explain it in Brazilian Portuguese/.test(String(body.instructions || ""));
+    const pt = /the explanation, in Brazilian Portuguese/.test(String(body.instructions || ""));
     const sel = /^Marked: (.*)$/m.exec(input)?.[1] || "";
     const low = sel.toLowerCase();
     // "take" e "gott" são só um pedaço: a resposta traz a estrutura inteira
     const f = low === "take" ? "take off" : low === "gott" ? "gotta" : sel;
     out = f.toLowerCase() === "take off"
       ? {
-          s: sel,
           f,
           tr: "ir embora",
           d: pt
@@ -144,7 +149,6 @@ function respond(body) {
         }
       : f === "gotta"
         ? {
-            s: sel,
             f,
             tr: "tenho que",
             d: pt
@@ -152,7 +156,7 @@ function respond(body) {
               : "“Gott” is the start of “gotta”, the spoken form of “got to”: it means “have to”. When you see “gotta” before a verb, think of something you must do.",
             ex: "I gotta go now.",
           }
-        : { s: sel, f, tr: `tradução de “${sel}”`, d: pt ? `Explicação em português de “${sel}” nesta frase.` : `“${sel}” explained in simple English.`, ex: `An example with “${sel}”.` };
+        : { f, tr: `tradução de “${sel}”`, d: pt ? `Explicação em português de “${sel}” nesta frase.` : `“${sel}” explained in simple English.`, ex: `An example with “${sel}”.` };
     // O formato em inglês não tem tradução
     if (!pt) delete out.tr;
   } else if (name === "examples") {

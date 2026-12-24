@@ -1047,6 +1047,16 @@ function phraseMenu(p, card, x, y) {
   ].filter(Boolean));
 }
 
+/** Níveis de inglês e como ficam a tradução e as explicações em cada um (os mesmos textos do celular). */
+const LEVELS = [
+  ["A1", "Não sei nada: português bem simples, com cada palavra explicada."],
+  ["A2", "Sei o básico: cada palavra explicada, com menos detalhe nas mais comuns."],
+  ["B1", "Intermediário: cada palavra, com mais atenção às expressões e aos tempos verbais."],
+  ["B2", "Intermediário avançado: só phrasal verbs, expressões e palavras menos comuns."],
+  ["C1", "Avançado: só o que é difícil, com as diferenças de sentido e de tom."],
+  ["C2", "Quase nativo: só as sutilezas."],
+];
+
 // ---------- Selecionador de contexto ("Entender significado") ----------
 
 /** Com o Selecionador ligado, o texto das frases pode ser selecionado (o português embaixo, não). */
@@ -2776,6 +2786,31 @@ function openSettings(focusKey = null, openKey = false) {
     return f;
   };
   const ctxLang = langField("ctxLang", "Explicações do Selecionador em");
+  // Nível de inglês: as traduções e as explicações do ChatGPT seguem o nível
+  const levelSeg = h("div", { class: "segment", role: "radiogroup", "aria-label": "Nível de inglês" });
+  const levelHint = h("p", { class: "level-hint" });
+  const renderLevel = () => {
+    const cur = LEVELS.some(([v]) => v === S.settings.level) ? S.settings.level : "A1";
+    levelHint.textContent = LEVELS.find(([v]) => v === cur)[1];
+    levelSeg.replaceChildren(
+      ...LEVELS.map(([v, hint]) =>
+        h("button", {
+          type: "button",
+          role: "radio",
+          "aria-checked": String(v === cur),
+          title: hint,
+          class: v === cur ? "sel" : "",
+          text: v,
+          onclick: async () => {
+            await setSettings({ level: v });
+            renderLevel();
+          },
+        }),
+      ),
+    );
+  };
+  renderLevel();
+  const levelField = h("div", { class: "field" }, h("label", { text: "Nível de inglês" }), levelSeg, levelHint);
   // Gerador de exemplos de uso: liga o botão ao lado da contagem; destaque e cor dos exemplos
   const exSw = toggle(exOn(), async (v) => {
     exSw.input.checked = false;
@@ -2894,6 +2929,7 @@ function openSettings(focusKey = null, openKey = false) {
     h(
       "div",
       { class: "s-card" },
+      levelField,
       row("sparkle", "", "Sugerir correções antes de salvar", "Só erros de digitação, frases em inglês", aiSw),
       row("translate", "", "Tradução linha a linha", "Botão ao lado da contagem: o português fica embaixo de cada parte da frase", trSw),
       row("refresh", "", "Tradução linha a linha automática", "Toda frase nova já é traduzida ao salvar (gasta tokens a cada frase)", autoSw),
@@ -2907,7 +2943,7 @@ function openSettings(focusKey = null, openKey = false) {
     ),
     h("p", {
       class: "s-note",
-      text: `Sempre o modelo ${S.gpt.model}, com respostas curtas para gastar poucos tokens. Meaning: clique com o botão direito numa frase com uma palavra em negrito ou sublinhado e escolha “Meaning”: a explicação em inglês fica embaixo da frase, em itálico. Com a tradução automática, cada frase nova vai para o ChatGPT logo depois de salvar; as frases que já estavam na lista continuam pelo botão de tradução. O Identificador de expressões só sublinha as expressões que a tradução linha a linha já marcou (não gasta tokens). O Identificador e o Selecionador de contexto não funcionam juntos: ligar um desliga o outro. No Selecionador em Inglês vem só a explicação, em inglês, sem tradução. O Gerador de exemplos de uso pede e recebe tudo em inglês; se a definição escrita estiver errada para a palavra, os exemplos não são gerados, para você não aprender errado.`,
+      text: `Sempre o modelo ${S.gpt.model}, que lê a frase inteira, interpreta e confere a própria resposta antes de mostrar. O nível de inglês muda o jeito de traduzir e explicar (vale para as próximas; use Refazer nas frases já traduzidas). Meaning: clique com o botão direito numa frase com uma palavra em negrito ou sublinhado e escolha “Meaning”: a explicação em inglês fica embaixo da frase, em itálico. Com a tradução automática, cada frase nova vai para o ChatGPT logo depois de salvar; as frases que já estavam na lista continuam pelo botão de tradução. O Identificador de expressões só sublinha as expressões que a tradução linha a linha já marcou (não gasta tokens). O Identificador e o Selecionador de contexto não funcionam juntos: ligar um desliga o outro. No Selecionador em Inglês vem só a explicação, em inglês, sem tradução. O Gerador de exemplos de uso pede e recebe tudo em inglês; se a definição escrita estiver errada para a palavra, os exemplos não são gerados, para você não aprender errado.`,
     }),
   );
 

@@ -857,6 +857,7 @@ a { color: var(--blue); }
 
 /* ---------- Identificador de expressões e Selecionador de contexto ---------- */
 .s-card .field.disabled { opacity: 0.45; }
+.level-hint { color: var(--muted); font-size: 12.5px; margin: 0; line-height: 1.4; }
 /* Explicações das expressões: cinza-claro e itálico, embaixo da tradução */
 /* Identificador de expressões: a expressão sublinhada em cima (inglês) e embaixo (português) */
 .card .text.expr .g.gx .ge, .card .text.expr .g.gx .gp {

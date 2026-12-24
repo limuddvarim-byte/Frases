@@ -474,7 +474,14 @@ try {
     await page.waitForSelector('.pill:has-text("Tradução linha a linha ligada")');
     assert.equal((await state()).settings.translateEnabled, true);
     await page.locator('.s-section h3:text-is("ChatGPT (API da OpenAI)")').scrollIntoViewIfNeeded();
+    // Nível de inglês: começa no A1 (iniciante)
+    const level = page.locator('.field:has(label:text-is("Nível de inglês"))');
+    assert.equal(await level.locator('[aria-checked="true"]').innerText(), "A1");
+    assert.match(await level.locator(".level-hint").innerText(), /cada palavra explicada/);
     await shot("configuracoes_chatgpt");
+    await level.locator('button:text-is("B2")').click();
+    await page.waitForFunction(() => document.querySelector(".level-hint").textContent.includes("phrasal verbs"));
+    assert.equal((await state()).settings.level, "B2");
     await page.keyboard.press("Escape");
     // O botão Traduzir fica entre a contagem de frases e o alto-falante
     await page.waitForSelector(".tr-btn:not([hidden])");
@@ -820,7 +827,7 @@ try {
     const cols = await ex1.locator(".ex-gloss .g").evaluateAll((gs) => gs.map((g) => Math.round(g.querySelector(".ge").getBoundingClientRect().left - g.querySelector(".gp").getBoundingClientRect().left)));
     assert.deepEqual(cols, [0, 0, 0]);
     assert.equal(await tr1.getAttribute("aria-pressed"), "true");
-    assert.equal((await state()).settings.gptUsage.calls, used + 1, "uma chamada à API");
+    assert.equal((await state()).settings.gptUsage.calls, used + 2, "a tradução e a conferência");
     await dlg.locator(".ex-item").nth(1).locator(".ex-tr").click();
     await dlg.locator(".ex-item").nth(1).locator(".ex-gloss:not([hidden])").waitFor();
     await shot("exemplo_traduzido");
@@ -830,7 +837,7 @@ try {
     assert.equal(await ex1.locator(".ex-t").isVisible(), true);
     await tr1.click();
     assert.equal(await ex1.locator(".ex-gloss").isVisible(), true);
-    assert.equal((await state()).settings.gptUsage.calls, used + 2, "a tradução fica guardada");
+    assert.equal((await state()).settings.gptUsage.calls, used + 4, "a tradução fica guardada");
     await page.keyboard.press("Escape");
     await page.waitForSelector(".ex-dialog", { state: "detached" });
 

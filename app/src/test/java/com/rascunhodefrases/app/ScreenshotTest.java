@@ -131,6 +131,7 @@ public class ScreenshotTest {
         prefs.setTtsVoice("voz-sarah", "Sarah");
         prefs.setTtsEnabled(true);
         prefs.setGptKey(FakeOpenAi.KEY);
+        prefs.setLevel("B2"); // as respostas de mentira não explicam cada palavra, como o A1 pede
         prefs.setTranslateEnabled(true);
         prefs.resetGptUsage(System.currentTimeMillis());
         prefs.setGptBalance(5);
@@ -228,6 +229,7 @@ public class ScreenshotTest {
         OpenAi.Http real = OpenAi.http;
         OpenAi.http = fake;
         prefs.setGptKey(FakeOpenAi.KEY);
+        prefs.setLevel("B2"); // as respostas de mentira não explicam cada palavra, como o A1 pede
         prefs.setExprEnabled(true);
         prefs.setCtxLang("pt");
         PhraseDb db = PhraseDb.get(ctx);
@@ -333,6 +335,7 @@ public class ScreenshotTest {
         OpenAi.Http real = OpenAi.http;
         OpenAi.http = fake;
         prefs.setGptKey(FakeOpenAi.KEY);
+        prefs.setLevel("B2"); // as respostas de mentira não explicam cada palavra, como o A1 pede
         prefs.setExamplesEnabled(true);
         prefs.setExamplesMark("b");
         prefs.setExamplesColor("green");

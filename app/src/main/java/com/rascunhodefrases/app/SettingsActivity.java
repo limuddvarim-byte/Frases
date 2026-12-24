@@ -55,7 +55,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
     private boolean manualSync;
     private TextView exMarkValue, exColorValue, exPreview;
     private View exColorDot;
-    private TextView goalValue, lockAfterValue, apiKeyValue, ctxLangValue, gptUsedSub, gptBalanceValue, gptLeftSub, bioSub, versionText, updateSub, elevenKeyValue, voiceValue, audioFolderValue;
+    private TextView goalValue, lockAfterValue, apiKeyValue, ctxLangValue, levelValue, levelSub, gptUsedSub, gptBalanceValue, gptLeftSub, bioSub, versionText, updateSub, elevenKeyValue, voiceValue, audioFolderValue;
     private MaterialSwitch switchLock, switchBio, switchAi, switchTranslate, switchTranslateAuto, switchExpr, switchCtx, switchExamples, switchMerge, switchAnim, switchTts, switchWordHighlight;
     private PhraseAudio audio;
     /** Ligando o áudio: a chave e a voz ainda estão sendo pedidas, o botão fica ligado enquanto isso. */
@@ -96,6 +96,8 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         switchExpr = findViewById(R.id.switchExpr);
         switchCtx = findViewById(R.id.switchCtx);
         ctxLangValue = findViewById(R.id.ctxLangValue);
+        levelValue = findViewById(R.id.levelValue);
+        levelSub = findViewById(R.id.levelSub);
         switchExamples = findViewById(R.id.switchExamples);
         exMarkValue = findViewById(R.id.exMarkValue);
         exColorValue = findViewById(R.id.exColorValue);
@@ -236,6 +238,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
             }
             setCtx(on);
         });
+        findViewById(R.id.rowLevel).setOnClickListener(v -> chooseLevel());
         findViewById(R.id.rowCtxLang).setOnClickListener(v -> chooseCtxLang());
         // Gerador de exemplos de uso: o botão ao lado de "Frases", o destaque e a cor dos exemplos
         rowToggles(R.id.rowExamples, switchExamples);
@@ -364,6 +367,8 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         switchTranslateAuto.setChecked(prefs.translateAuto());
         switchExpr.setChecked(prefs.exprOn());
         switchCtx.setChecked(prefs.ctxOn());
+        levelValue.setText(prefs.level());
+        levelSub.setText(LEVEL_HINTS[java.util.Arrays.asList(Gpt.LEVELS).indexOf(prefs.level())]);
         ctxLangValue.setText(langName(prefs.ctxLang()));
         findViewById(R.id.rowCtxLang).setAlpha(prefs.ctxOn() ? 1f : 0.5f);
         bindExamples();
@@ -986,6 +991,31 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         int in = Ui.dp(this, 4);
         l.setLayerInset(1, in, in, in, in);
         return l;
+    }
+
+    /** Como ficam a tradução e as explicações em cada nível de Gpt.LEVELS (os mesmos textos do computador). */
+    private static final String[] LEVEL_HINTS = {
+            "Não sei nada: português bem simples, com cada palavra explicada.",
+            "Sei o básico: cada palavra explicada, com menos detalhe nas mais comuns.",
+            "Intermediário: cada palavra, com mais atenção às expressões e aos tempos verbais.",
+            "Intermediário avançado: só phrasal verbs, expressões e palavras menos comuns.",
+            "Avançado: só o que é difícil, com as diferenças de sentido e de tom.",
+            "Quase nativo: só as sutilezas.",
+    };
+
+    /** Nível de inglês: muda o jeito de traduzir e explicar. */
+    private void chooseLevel() {
+        String[] names = new String[Gpt.LEVELS.length];
+        for (int i = 0; i < names.length; i++) names[i] = Gpt.LEVELS[i] + " · " + LEVEL_HINTS[i];
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Nível de inglês")
+                .setSingleChoiceItems(names, java.util.Arrays.asList(Gpt.LEVELS).indexOf(prefs.level()), (d, which) -> {
+                    prefs.setLevel(Gpt.LEVELS[which]);
+                    d.dismiss();
+                    bind();
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
     }
 
     /** Idioma do "Entender significado": em português, a tradução e a explicação; em inglês, só a explicação. */

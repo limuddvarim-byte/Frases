@@ -32,6 +32,8 @@ public final class GptJobs {
 
     private final Context app;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    /** O "Entender significado" não espera a tradução das frases terminar. */
+    private final ExecutorService quick = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
     private Listener listener;
     private volatile boolean running, cancel;
@@ -107,7 +109,12 @@ public final class GptJobs {
     private OpenAi.UsageListener usage(double[] cost) {
         Prefs prefs = Prefs.get(app);
         return u -> {
-            if (cost != null) cost[0] += u.cost();
+            // Os pedidos de várias frases terminam em linhas diferentes
+            if (cost != null) {
+                synchronized (cost) {
+                    cost[0] += u.cost();
+                }
+            }
             prefs.addGptUsage(u, System.currentTimeMillis());
         };
     }
@@ -154,9 +161,8 @@ public final class GptJobs {
             boolean keyProblem = false;
             PhraseDb db = PhraseDb.get(app);
             Prefs prefs = Prefs.get(app);
-            int size = Gpt.BATCH;
             for (int k = 0; k < todo.size() && !cancel; ) {
-                int span = Math.min(size, todo.size() - k);
+                int span = Math.min(Gpt.BATCH, todo.size() - k);
                 // Lê de novo antes de mandar: a frase pode ter sido traduzida (ou apagada) no meio do
                 // caminho, por exemplo pela sincronização. Assim nada já traduzido vai de novo ao ChatGPT.
                 List<Phrase> group = new ArrayList<>();
@@ -179,16 +185,15 @@ public final class GptJobs {
                 double[] cost = {0};
                 List<Gpt.Translated> got;
                 try {
-                    got = Gpt.translateLines(key, lines, prev, usage(cost));
+                    got = Gpt.translateLines(key, lines, prev, prefs.level(), usage(cost));
                 } catch (OpenAi.AiException e) {
-                    // A resposta não coube: menos frases por pedido
-                    if (e.retry && size > 1) {
-                        size = Math.max(1, size / 2);
-                        continue;
+                    // As respostas vieram cortadas: estas ficam sem tradução, e as próximas continuam
+                    if (!e.retry) {
+                        error = e.getMessage();
+                        keyProblem = e.keyProblem;
+                        break;
                     }
-                    error = e.getMessage();
-                    keyProblem = e.keyProblem;
-                    break;
+                    got = java.util.Arrays.asList(new Gpt.Translated[group.size()]);
                 } catch (RuntimeException e) {
                     error = "Não deu para traduzir agora (" + e.getClass().getSimpleName() + ").";
                     break;
@@ -243,12 +248,12 @@ public final class GptJobs {
         String key = prefs.gptKey();
         String lang = prefs.ctxLang();
         String text = SpanCodec.decode(p.content).toString();
-        io.execute(() -> {
+        quick.execute(() -> {
             Gpt.Understood got = null;
             String error = null;
             boolean keyProblem = false;
             try {
-                got = Gpt.understand(key, text, start, end, lang, usage(null));
+                got = Gpt.understand(key, text, start, end, lang, prefs.level(), usage(null));
             } catch (OpenAi.AiException e) {
                 error = e.getMessage();
                 keyProblem = e.keyProblem;
@@ -301,7 +306,7 @@ public final class GptJobs {
             String error = null;
             boolean keyProblem = false;
             try {
-                List<Gpt.Translated> r = Gpt.translateLines(key, java.util.Collections.singletonList(line), usage(null));
+                List<Gpt.Translated> r = Gpt.translateLines(key, java.util.Collections.singletonList(line), null, Prefs.get(app).level(), usage(null));
                 got = r.isEmpty() ? null : r.get(0);
                 if (got == null) error = "A tradução não veio. Tente de novo.";
             } catch (OpenAi.AiException e) {
@@ -325,7 +330,7 @@ public final class GptJobs {
             String error = null;
             boolean keyProblem = false;
             try {
-                List<Gpt.Meaning> m = Gpt.meaning(key, p.content, usage(null));
+                List<Gpt.Meaning> m = Gpt.meaning(key, p.content, Prefs.get(app).level(), usage(null));
                 PhraseDb.get(app).setExtra(p.id, "mn", Gpt.meaningJson(m).toString(), System.currentTimeMillis());
                 SyncManager.get(app).request(0);
             } catch (OpenAi.AiException e) {

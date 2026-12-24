@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { DEFAULT_SYNC_URL } from "./sync.js";
-import { cleanChunks, cleanMeaning, cleanNotes, explainLang } from "./ai.js";
+import { cleanChunks, cleanLevel, cleanMeaning, cleanNotes, explainLang } from "./ai.js";
 import { clampCount, exColorValue, exMark } from "../renderer/lib/examples.mjs";
 import { cleanRepeats } from "../renderer/lib/training.mjs";
 
@@ -48,6 +48,8 @@ const DEFAULT_SETTINGS = {
   exprEnabled: false,
   ctxEnabled: false,
   ctxLang: "pt",
+  // Nível de inglês (A1 a C2): as traduções e as explicações do ChatGPT seguem o nível
+  level: "A1",
   // Gerador de exemplos de uso (botão ao lado da contagem de frases): destaque da expressão nos
   // exemplos ("u" sublinhado ou "b" negrito), cor dos exemplos e a última quantidade escolhida
   examplesEnabled: false,
@@ -288,6 +290,7 @@ export class Store {
       else if (k === "trainHideText" || k === "wordHighlight") s[k] = !!v;
       else if (k === "trainRepeats") s.trainRepeats = cleanRepeats(v);
       else if (k === "ctxLang") s.ctxLang = explainLang(v);
+      else if (k === "level") s.level = cleanLevel(v);
       else if (k === "examplesEnabled") s.examplesEnabled = !!v;
       else if (k === "examplesMark") s.examplesMark = exMark(v);
       else if (k === "examplesColor") s.examplesColor = exColorValue(v);
