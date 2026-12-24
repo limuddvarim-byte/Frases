@@ -1605,7 +1605,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Segure uma palavra, letra ou parte da frase e toque em “Entender significado” (a tradução e a explicação) ou em “Explicação com gramática”" />
+                        android:text="Segure uma palavra, letra ou parte da frase e toque em “Entender significado” (a tradução e a explicação) ou em “Explicação com gramática” (sempre em inglês)" />
                 </LinearLayout>
 
                 <com.google.android.material.materialswitch.MaterialSwitch
@@ -1773,7 +1773,7 @@
                 android:paddingStart="16dp"
                 android:paddingEnd="16dp"
                 android:paddingBottom="14dp"
-                android:text="Sempre o modelo gpt-6-luna, que lê a frase inteira, interpreta e confere a própria resposta antes de mostrar. O nível de inglês muda o jeito de traduzir e explicar (vale para as próximas; use Refazer nas frases já traduzidas). Com a Definição em inglês, as frases novas não são traduzidas: ligar uma desliga a tradução automática. As frases já traduzidas continuam com a tradução; para trocar uma, segure a frase. Meaning: segure uma frase com uma palavra em negrito ou sublinhado e escolha Meaning: a explicação em inglês fica embaixo da frase, em itálico. O Identificador de expressões só sublinha as expressões que a tradução linha a linha já marcou (não gasta tokens). O Identificador e o Selecionador não funcionam juntos: ligar um desliga o outro. No Selecionador em Inglês vem só a explicação, em inglês, sem tradução. O Gerador de exemplos de uso pede e recebe tudo em inglês; se a definição escrita estiver errada para a palavra, os exemplos não são gerados, para você não aprender errado."
+                android:text="Sempre o modelo gpt-6-luna, que lê a frase inteira, interpreta e confere a própria resposta antes de mostrar. O nível de inglês muda o jeito de traduzir e explicar (vale para as próximas; use Refazer nas frases já traduzidas). Com a Definição em inglês, as frases novas não são traduzidas: ligar uma desliga a tradução automática. As frases já traduzidas continuam com a tradução; para trocar uma, segure a frase. Meaning: segure uma frase com uma palavra em negrito ou sublinhado e escolha Meaning: a explicação em inglês fica embaixo da frase, em itálico. O Identificador de expressões só sublinha as expressões que a tradução linha a linha já marcou (não gasta tokens). O Identificador e o Selecionador não funcionam juntos: ligar um desliga o outro. A Explicação com gramática vem sempre em inglês. No Selecionador em Inglês vem só a explicação, em inglês, sem tradução. O Gerador de exemplos de uso pede e recebe tudo em inglês; se a definição escrita estiver errada para a palavra, os exemplos não são gerados, para você não aprender errado."
                 android:textColor="@color/muted"
                 android:textSize="12sp" />
         </LinearLayout>

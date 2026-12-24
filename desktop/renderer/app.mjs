@@ -1176,7 +1176,7 @@ function watchSelection() {
 /** Pop-up quadrado com a explicação da parte selecionada (cinza-claro e itálico), ou com a gramática dela. */
 async function understandSel(sel, grammar = false) {
   hideCtxBtn();
-  const lang = S.settings.ctxLang === "en" ? "en" : "pt-BR";
+  const lang = grammar || S.settings.ctxLang === "en" ? "en" : "pt-BR";
   const title = grammar ? "Explicação com gramática" : "Entender significado";
   const d = dialog({ label: title, cls: "ctx-dialog" });
   const body = h("div", { class: "ctx-body", lang }, h("div", { class: "ctx-wait" }, h("span", { class: "spinner" }), "Explicando…"));
@@ -1191,13 +1191,14 @@ async function understandSel(sel, grammar = false) {
   const r = await rf.gptUnderstand(sel.p.id, sel.start, sel.end, grammar);
   if (d.layer.closed) return;
   if (r?.ok) {
-    const en = lang === "en";
+    // A gramática vem sempre em inglês, seja qual for o idioma do Selecionador
+    const en = grammar || lang === "en";
     // Só um pedaço de uma estrutura maior: a estrutura inteira vem primeiro
     body.replaceChildren(
       ...[
         r.f ? h("p", { class: "ctx-f" }, en ? "Complete structure: " : "Estrutura completa: ", h("b", { lang: "en", text: `“${r.f}”` })) : null,
-        r.g ? h("p", { class: "ctx-g" }, en ? "Grammar: " : "Gramática: ", h("b", { text: r.g })) : null,
-        r.u ? h("p", { class: "ctx-u" }, en ? "How it is built: " : "Como se forma: ", h("b", { lang: "en", text: r.u })) : null,
+        r.g ? h("p", { class: "ctx-g" }, "Grammar: ", h("b", { text: r.g })) : null,
+        r.u ? h("p", { class: "ctx-u" }, "How it is built: ", h("b", { lang: "en", text: r.u })) : null,
         // Em português, a tradução; em inglês, só a explicação
         r.tr && !en ? h("p", { class: "ctx-tr" }, "Tradução: ", h("b", { text: r.tr })) : null,
         h("p", { class: "ctx-d", text: r.d }),
@@ -3007,7 +3008,7 @@ function openSettings(focusKey = null, openKey = false) {
       row("refresh", "", "Tradução linha a linha automática", "Toda frase nova já é traduzida ao salvar (gasta tokens a cada frase)", autoSw),
       row("info", "", "Definição em inglês", "Toda frase nova vem com o “How to understand”: a frase num inglês mais fácil e cada palavra definida em inglês, sem português (gasta tokens a cada frase)", defSw),
       row("book", "", "Identificador de expressões", "Sublinha as expressões e phrasal verbs na frase e na tradução linha a linha", exprSw),
-      row("highlighter", "", "Selecionador de contexto", "Selecione uma palavra, letra ou parte da frase e clique em “Entender significado” (a tradução e a explicação) ou em “Explicação com gramática”", ctxSw),
+      row("highlighter", "", "Selecionador de contexto", "Selecione uma palavra, letra ou parte da frase e clique em “Entender significado” (a tradução e a explicação) ou em “Explicação com gramática” (sempre em inglês)", ctxSw),
       ctxLang,
       row("examples", "", "Gerador de exemplos de uso", "Botão ao lado da contagem: exemplos de uma palavra, expressão ou phrasal verb, do fácil ao difícil", exSw),
       exMarkField,
@@ -3015,7 +3016,7 @@ function openSettings(focusKey = null, openKey = false) {
     ),
     h("p", {
       class: "s-note",
-      text: `Sempre o modelo ${S.gpt.model}, que lê a frase inteira, interpreta e confere a própria resposta antes de mostrar. O nível de inglês muda o jeito de traduzir e explicar (vale para as próximas; use Refazer nas frases já traduzidas). Com a Definição em inglês, as frases novas não são traduzidas: ligar uma desliga a tradução automática. As frases já traduzidas continuam com a tradução; para trocar uma, clique com o botão direito nela. Meaning: clique com o botão direito numa frase com uma palavra em negrito ou sublinhado e escolha “Meaning”: a explicação em inglês fica embaixo da frase, em itálico. Com a tradução automática, cada frase nova vai para o ChatGPT logo depois de salvar; as frases que já estavam na lista continuam pelo botão de tradução. O Identificador de expressões só sublinha as expressões que a tradução linha a linha já marcou (não gasta tokens). O Identificador e o Selecionador de contexto não funcionam juntos: ligar um desliga o outro. No Selecionador em Inglês vem só a explicação, em inglês, sem tradução. O Gerador de exemplos de uso pede e recebe tudo em inglês; se a definição escrita estiver errada para a palavra, os exemplos não são gerados, para você não aprender errado.`,
+      text: `Sempre o modelo ${S.gpt.model}, que lê a frase inteira, interpreta e confere a própria resposta antes de mostrar. O nível de inglês muda o jeito de traduzir e explicar (vale para as próximas; use Refazer nas frases já traduzidas). Com a Definição em inglês, as frases novas não são traduzidas: ligar uma desliga a tradução automática. As frases já traduzidas continuam com a tradução; para trocar uma, clique com o botão direito nela. Meaning: clique com o botão direito numa frase com uma palavra em negrito ou sublinhado e escolha “Meaning”: a explicação em inglês fica embaixo da frase, em itálico. Com a tradução automática, cada frase nova vai para o ChatGPT logo depois de salvar; as frases que já estavam na lista continuam pelo botão de tradução. O Identificador de expressões só sublinha as expressões que a tradução linha a linha já marcou (não gasta tokens). O Identificador e o Selecionador de contexto não funcionam juntos: ligar um desliga o outro. A Explicação com gramática vem sempre em inglês. No Selecionador em Inglês vem só a explicação, em inglês, sem tradução. O Gerador de exemplos de uso pede e recebe tudo em inglês; se a definição escrita estiver errada para a palavra, os exemplos não são gerados, para você não aprender errado.`,
     }),
   );
 

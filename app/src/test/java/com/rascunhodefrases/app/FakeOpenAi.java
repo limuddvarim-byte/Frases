@@ -308,7 +308,7 @@ final class FakeOpenAi implements OpenAi.Http {
         } else if (name.equals("grammar")) {
             Matcher m = Pattern.compile("(?m)^Marked: (.*)$").matcher(input);
             out = new JSONObject().put("m", "").put("f", m.find() ? m.group(1) : "").put("g", "phrasal verb").put("u", "verb + particle")
-                    .put("d", "“Off” completa o verbo.").put("ex", "We took off early.");
+                    .put("d", "“Off” completes the verb.").put("ex", "We took off early.");
         } else if (name.equals("context_check") || name.equals("grammar_check")) {
             Matcher m = Pattern.compile("(?m)^Answer to check: (.*)$").matcher(input);
             out = m.find() ? new JSONObject(m.group(1)).put("m", "").put("ok", true) : new JSONObject();

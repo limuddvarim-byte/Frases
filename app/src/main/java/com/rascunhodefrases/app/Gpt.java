@@ -442,31 +442,30 @@ public final class Gpt {
 
     // ---------- "Explicação com gramática" (Selecionador de contexto) ----------
 
-    /** A gramática da parte marcada: a estrutura, o nome dela, como se forma e por que está ali. */
-    static String grammarPrompt(String lang) {
-        boolean en = "en".equals(explainLang(lang));
+    /** A gramática da parte marcada: a estrutura, o nome dela, como se forma e por que está ali. Sempre em inglês. */
+    static String grammarPrompt() {
         return (
             "You are an expert English grammar teacher for Brazilians. The student marked a part of an English sentence and wants to know the " +
             "grammar of it: the marked part is between [[ and ]] in the sentence and is repeated after \"Marked:\". It can be a whole word, a piece of " +
             "a word, an ending, a contraction or a group of words. A wrong explanation teaches the student something false. Fill the fields in this order:\n" +
-            "- \"m\": read the WHOLE sentence and write in one sentence, in " + (en ? "simple English" : "Brazilian Portuguese") + ", what the person means.\n" +
+            "- \"m\": read the WHOLE sentence and write in one sentence, in " + "simple English" + ", what the person means.\n" +
             "- \"f\": the complete grammar structure the marked part belongs to in this sentence: a verb with its helper words (\"have been waiting\" for " +
             "\"been\"), the two parts of a comparison or of a conditional (\"If ... had known ... would have told\"), a phrasal verb with its preposition, " +
             "a verb with the form that it asks for after it (\"used to live\", \"stop smoking\"), a contraction, a question word with its helper verb. " +
             "It is copied exactly from the sentence, with \"...\" in place of words in the middle that are not part of it. When the marked part is a complete " +
             "group of words, \"f\" is that group. Never change the form of the words and never add words that are not in the sentence.\n" +
             "- \"g\": the name of this grammar point, short, " +
-            (en ? "in English (\"present perfect continuous\", \"second conditional\", \"separable phrasal verb\")" : "in Portuguese, with the English name between parentheses when it has one (\"presente perfeito contínuo (present perfect continuous)\", \"phrasal verb separável\")") +
+            "in English (\"present perfect continuous\", \"second conditional\", \"separable phrasal verb\")" +
             ".\n" +
             "- \"u\": how it is built, as a short pattern in English that shows each part: \"subject + have/has + been + verb-ing\". Only the pattern, and " +
             "it must fit this sentence.\n" +
-            "- \"d\": the explanation, in " + (en ? "simple English" : "Brazilian Portuguese") +
+            "- \"d\": the explanation, in " + "simple English" +
             ", in three to five short sentences: what each word of the structure does in this sentence; why the speaker uses this form here and not " +
             "another one; the rule that is always true for it (word order, the form of the verb, what comes after it); and, when there is one, the mistake that " +
-            "Brazilians usually make with it" + (en ? "" : " and how Portuguese says the same thing") + ". If the sentence uses informal or non-standard grammar (\"ain't\", \"gonna\", " +
+            "Brazilians usually make with it" + "" + ". If the sentence uses informal or non-standard grammar (\"ain't\", \"gonna\", " +
             "\"me and him went\", a missing \"do\" or \"are\"), say so and give the standard form. If the marked part is an idiom or a fixed expression, explain how it " +
             "works in the sentence: which word changes with the tense or the person, where the object goes, what can come after it. Talk about the grammar of this part, not about the rest of the sentence, and say only what " +
-            "you are sure is true." + (en ? " Write everything in English and do not translate anything into Portuguese." : "") + "\n" +
+            "you are sure is true." + " Write everything in English and do not translate anything into Portuguese." + "\n" +
             "- \"ex\": one short, easy new sentence in English with the same grammar.\n" +
             "The student's level (CEFR) changes only how you write, never the content. A1 and A2: everyday words and very short sentences; explain every grammar " +
             "term that you use in a few easy words. B1 and B2: common grammar terms are fine; be direct. C1 and C2: precise terms, the nuance and the exceptions.\n" +
@@ -475,7 +474,7 @@ public final class Gpt {
         );
     }
 
-    static String grammarCheckPrompt(String lang) {
+    static String grammarCheckPrompt() {
         return (
             "You review a grammar explanation written for a Brazilian student of English before the student sees it. First, without trusting the answer, " +
             "decide by yourself which grammar the marked part has in the sentence. Then check the answer: \"f\" is the complete structure of the sentence that contains " +
@@ -483,7 +482,7 @@ public final class Gpt {
             "\"ok\" is true when everything is right: then copy the other fields unchanged. \"ok\" is false only when something is wrong or would teach " +
             "something false, not because of style: then write the other fields again, correct, following the rules below.\n\n" +
             "Rules of the answer:\n" +
-            grammarPrompt(lang)
+            grammarPrompt()
         );
     }
 
@@ -495,12 +494,12 @@ public final class Gpt {
         return obj("m", type("string"), "ok", type("boolean"), "f", type("string"), "g", type("string"), "u", type("string"), "d", type("string"), "ex", type("string"));
     }
 
-    static OpenAi.Prompt grammarAsk(String lang) {
-        return new OpenAi.Prompt("grammar", grammarPrompt(lang), grammarSchema(), "medium");
+    static OpenAi.Prompt grammarAsk() {
+        return new OpenAi.Prompt("grammar", grammarPrompt(), grammarSchema(), "medium");
     }
 
-    static OpenAi.Prompt grammarCheckAsk(String lang) {
-        return new OpenAi.Prompt("grammar_check", grammarCheckPrompt(lang), grammarCheckSchema(), "medium");
+    static OpenAi.Prompt grammarCheckAsk() {
+        return new OpenAi.Prompt("grammar_check", grammarCheckPrompt(), grammarCheckSchema(), "medium");
     }
 
     // ---------- Limites de tokens da resposta (o bastante, sem sobra para gastar) ----------
@@ -1345,12 +1344,12 @@ public final class Gpt {
         boolean pt = "pt".equals(explainLang(lang)) && !grammar;
         int limit = grammar ? GRAMMAR_LIMIT : CONTEXT_LIMIT;
         String input = "Level: " + cleanLevel(level) + "\n" + q[0];
-        JSONObject o = OpenAi.ask(OpenAi.http, key, grammar ? grammarAsk(lang) : contextAsk(lang), input, limit, usage);
+        JSONObject o = OpenAi.ask(OpenAi.http, key, grammar ? grammarAsk() : contextAsk(lang), input, limit, usage);
         // A conferência: relê a frase e corrige o que estiver errado. Se ela falhar (internet), fica a primeira resposta
         try {
             JSONObject answer = new JSONObject();
             for (String k : new String[]{"f", "tr", "g", "u", "d", "ex"}) if (o.has(k)) answer.put(k, o.get(k));
-            JSONObject c = OpenAi.ask(OpenAi.http, key, grammar ? grammarCheckAsk(lang) : contextCheckAsk(lang), input + "\nAnswer to check: " + answer, limit, usage);
+            JSONObject c = OpenAi.ask(OpenAi.http, key, grammar ? grammarCheckAsk() : contextCheckAsk(lang), input + "\nAnswer to check: " + answer, limit, usage);
             if (goodAnswer(c, text, start, end, pt, grammar) && (!c.optBoolean("ok", true) || !goodAnswer(o, text, start, end, pt, grammar))) o = c;
         } catch (OpenAi.AiException | JSONException e) {
             // fica a primeira resposta

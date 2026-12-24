@@ -702,8 +702,8 @@ try {
     await page.click('.menu button:has-text("Explicação com gramática")');
     await pop.locator(".ctx-g").waitFor({ timeout: 8000 });
     assert.equal(await pop.locator("h3").innerText(), "Explicação com gramática");
-    assert.equal(await pop.locator(".ctx-g").innerText(), "Gramática: phrasal verb");
-    assert.equal(await pop.locator(".ctx-u").innerText(), "Como se forma: verb + particle");
+    assert.equal(await pop.locator(".ctx-g").innerText(), "Grammar: phrasal verb");
+    assert.equal(await pop.locator(".ctx-u").innerText(), "How it is built: verb + particle");
     await shot("explicacao_com_gramatica");
     await pop.locator('.btn:has-text("Fechar")').click();
     await page.waitForSelector(".dialog", { state: "detached" });

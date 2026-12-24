@@ -526,7 +526,8 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
             w.setLayout(side, side);
         }
         d.show();
-        boolean en = "en".equals(prefs.ctxLang());
+        // A gramática vem sempre em inglês, seja qual for o idioma do Selecionador
+        boolean en = grammar || "en".equals(prefs.ctxLang());
         gpt.understand(p, a, b, grammar, (got, error, keyProblem) -> {
             if (!d.isShowing()) return;
             v.findViewById(R.id.understandWait).setVisibility(View.GONE);
@@ -540,12 +541,12 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
                 // A gramática: o nome da estrutura e como ela se forma
                 if (!got.g.isEmpty()) {
                     TextView g = v.findViewById(R.id.understandGrammar);
-                    g.setText(Gloss.labelled(en ? "Grammar: " : "Gramática: ", got.g));
+                    g.setText(Gloss.labelled("Grammar: ", got.g));
                     g.setVisibility(View.VISIBLE);
                 }
                 if (!got.u.isEmpty()) {
                     TextView u = v.findViewById(R.id.understandPattern);
-                    u.setText(Gloss.labelled(en ? "How it is built: " : "Como se forma: ", got.u));
+                    u.setText(Gloss.labelled("How it is built: ", got.u));
                     u.setVisibility(View.VISIBLE);
                 }
                 // Em português, a tradução; em inglês, só a explicação

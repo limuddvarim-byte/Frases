@@ -829,10 +829,10 @@ test("bloco que perdeu o 'não': pede de novo; se continuar, ficam os blocos e a
 // ---------- Definição em inglês e Explicação com gramática ----------
 
 /** Resumo das instruções das duas (o mesmo no teste do Android). */
-const LEARN_PROMPTS_HASH = "614b376cbe6dfb0b";
+const LEARN_PROMPTS_HASH = "10853257cfbc6a30";
 
 test("Definição em inglês: instruções iguais às do Android; a frase mais fácil e cada palavra, com a marca de inglês", async () => {
-  const all = [ai.DEFINE_PROMPT, ai.DEFINE_CHECK_PROMPT, ai.grammarPrompt("pt"), ai.grammarPrompt("en"), ai.grammarCheckPrompt("pt"), ai.grammarCheckPrompt("en")];
+  const all = [ai.DEFINE_PROMPT, ai.DEFINE_CHECK_PROMPT, ai.grammarPrompt(), ai.grammarCheckPrompt()];
   assert.equal(crypto.createHash("sha256").update(all.join("\n---\n")).digest("hex").slice(0, 16), LEARN_PROMPTS_HASH);
   const { asked, fetchImpl } = scripted([
     { s: "", m: "She said no to the job.", n: [{ w: "turned ... down", d: "Said no." }, { w: "banana", d: "Not in the line." }] },

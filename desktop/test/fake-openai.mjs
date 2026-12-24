@@ -136,7 +136,7 @@ function respond(body) {
     out = { ok: true, why: "", fix: [] };
   } else if (name === "grammar") {
     const f = /^Marked: (.*)$/m.exec(input)[1];
-    out = { m: "", f, g: "phrasal verb", u: "verb + particle", d: "“Off” completa o verbo.", ex: "We took off early." };
+    out = { m: "", f, g: "phrasal verb", u: "verb + particle", d: "“Off” completes the verb.", ex: "We took off early." };
   } else if (name === "context_check" || name === "grammar_check") {
     // A conferência do "Entender significado": a resposta está certa
     out = { m: "", ok: true, ...JSON.parse(/^Answer to check: (.*)$/m.exec(input)[1]) };

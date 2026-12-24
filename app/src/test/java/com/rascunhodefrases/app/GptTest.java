@@ -764,8 +764,8 @@ public class GptTest {
 
     @Test
     public void learnPromptsMatchTheComputer() throws Exception {
-        assertEquals("614b376cbe6dfb0b", sha16(String.join("\n---\n", Gpt.DEFINE_PROMPT, Gpt.DEFINE_CHECK_PROMPT,
-                Gpt.grammarPrompt("pt"), Gpt.grammarPrompt("en"), Gpt.grammarCheckPrompt("pt"), Gpt.grammarCheckPrompt("en"))));
+        assertEquals("10853257cfbc6a30", sha16(String.join("\n---\n", Gpt.DEFINE_PROMPT, Gpt.DEFINE_CHECK_PROMPT,
+                Gpt.grammarPrompt(), Gpt.grammarCheckPrompt())));
         assertEquals("[\"m\",\"f\",\"g\",\"u\",\"d\",\"ex\"]", Gpt.grammarSchema().getJSONArray("required").toString());
         String json = Gpt.notesJson(java.util.Collections.singletonList(new Gpt.Note("In other words", "x", true))).toString();
         assertTrue(Gpt.isDefinition(json));
