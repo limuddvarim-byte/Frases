@@ -33,6 +33,8 @@ const AUDIO_DEFAULT = path.join(userData, "Música", "Rascunho de Frases");
 const AUDIO_PICKED = path.join(userData, "Meus áudios");
 // APP_BIN: testar o app já empacotado (ex.: dist/linux-unpacked/rascunho-de-frases)
 const app = await pw._electron.launch({
+  // Sem isto o Playwright força o tema claro
+  colorScheme: null,
   executablePath: process.env.APP_BIN || electronPath,
   args: [...(process.env.APP_BIN ? [] : [ROOT]), "--no-sandbox", `--force-device-scale-factor=${SCALE}`],
   // RF_TEST_PLATFORM: a tela se comporta como no Windows (mostra "Iniciar com o Windows"); não mexe no sistema
@@ -42,6 +44,9 @@ const page = await app.firstWindow();
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+
+// RF_THEME=amoled: as mesmas fotos no tema Preto AMOLED
+if (process.env.RF_THEME) await page.evaluate((theme) => window.rf.setSettings({ theme }), process.env.RF_THEME);
 
 let n = 0;
 async function shot(name) {
@@ -516,13 +521,13 @@ try {
     assert.deepEqual(await notes.locator(".nt-w").allInnerTexts(), ["don't", "talking about"]);
     assert.match(await notes.locator(".nt-item").first().innerText(), /^don't: “do” \+ “not”; o “do” só ajuda a negar e não se traduz\.$/);
     assert.equal(await notes.evaluate((e) => getComputedStyle(e).fontStyle), "italic");
-    assert.equal(await notes.evaluate((e) => getComputedStyle(e).color), "rgb(138, 144, 156)");
+    if (!process.env.RF_THEME) assert.equal(await notes.evaluate((e) => getComputedStyle(e).color), "rgb(138, 144, 156)");
     const [whole, nbox] = await Promise.all([card.locator(".text").boundingBox(), notes.boundingBox()]);
     assert.ok(nbox.y >= whole.y + whole.height - 1, "como entender embaixo da tradução");
     // Cores: sem expressão, tudo no azul do app
     const colorOf = (loc) => loc.evaluate((el) => getComputedStyle(el).color);
     assert.equal(await card.locator(".gx").count(), 0);
-    assert.equal(await colorOf(card.locator(".gp").first()), "rgb(37, 87, 214)", "no azul do app");
+    if (!process.env.RF_THEME) assert.equal(await colorOf(card.locator(".gp").first()), "rgb(37, 87, 214)", "no azul do app");
     // A tradução de cada parte fica logo abaixo do inglês, alinhada à esquerda com ele
     const [en, pt] = await Promise.all([card.locator(".g").nth(1).locator(".ge").boundingBox(), card.locator(".g").nth(1).locator(".gp").boundingBox()]);
     assert.ok(Math.abs(en.x - pt.x) < 1 && pt.y > en.y, "português embaixo do inglês");
@@ -539,8 +544,8 @@ try {
     const fresh = page.locator('.card:has-text("take off")');
     assert.equal(await fresh.locator(".gx .gp").first().innerText(), "ir embora");
     // A expressão em laranja; o resto no azul do app
-    assert.equal(await colorOf(fresh.locator(".gx .gp").first()), "rgb(194, 65, 12)", "expressão em laranja");
-    assert.equal(await colorOf(fresh.locator(".g:not(.gx) .gp").first()), "rgb(37, 87, 214)");
+    if (!process.env.RF_THEME) assert.equal(await colorOf(fresh.locator(".gx .gp").first()), "rgb(194, 65, 12)", "expressão em laranja");
+    if (!process.env.RF_THEME) assert.equal(await colorOf(fresh.locator(".g:not(.gx) .gp").first()), "rgb(37, 87, 214)");
     assert.deepEqual(await fresh.locator(".notes .nt-w").allInnerTexts(), ["gotta", "take off"]);
     // Botão direito → Meaning: explicação em inglês, em itálico, embaixo da frase
     await fresh.locator(".text").click({ button: "right" });
@@ -689,7 +694,7 @@ try {
     assert.equal(await pop.locator(".ctx-tr").evaluate((e) => getComputedStyle(e).fontStyle), "italic");
     assert.equal(await pop.locator(".ctx-ex").innerText(), "Example: “We took off right after lunch.”");
     assert.equal(await pop.locator(".ctx-d").evaluate((e) => getComputedStyle(e).fontStyle), "italic");
-    assert.equal(await pop.locator(".ctx-d").evaluate((e) => getComputedStyle(e).color), "rgb(138, 144, 156)");
+    if (!process.env.RF_THEME) assert.equal(await pop.locator(".ctx-d").evaluate((e) => getComputedStyle(e).color), "rgb(138, 144, 156)");
     const box = await pop.boundingBox();
     assert.ok(Math.abs(box.width - box.height) < 2, "pop-up quadrado");
     await shot("entender_significado");
@@ -825,7 +830,7 @@ try {
     assert.equal(items[0], "1 - The dog barked, so I backed away.");
     assert.match(items[4], /^5 - As the flames spread/);
     const look = await dlg.locator(".ex-t").first().evaluate((e) => [getComputedStyle(e).fontStyle, getComputedStyle(e).color]);
-    assert.deepEqual(look, ["italic", "rgb(21, 128, 61)"]);
+    if (!process.env.RF_THEME) assert.deepEqual(look, ["italic", "rgb(21, 128, 61)"]);
     const mark = dlg.locator(".ex-m").first();
     assert.equal(await mark.innerText(), "backed away");
     assert.equal(await mark.evaluate((e) => getComputedStyle(e).fontWeight), "700");
@@ -852,7 +857,7 @@ try {
     ]);
     assert.equal(await ex1.locator(".gl-whole").count(), 0, "uma tradução só: sem repetir a frase inteira");
     assert.equal(await ex1.locator(".ex-gloss .gx .ex-m.b").innerText(), "backed away", "a expressão continua destacada");
-    assert.equal(await ex1.locator(".ex-gloss .ge").first().evaluate((e) => [getComputedStyle(e).fontStyle, getComputedStyle(e).color].join()), "italic,rgb(21, 128, 61)");
+    if (!process.env.RF_THEME) assert.equal(await ex1.locator(".ex-gloss .ge").first().evaluate((e) => [getComputedStyle(e).fontStyle, getComputedStyle(e).color].join()), "italic,rgb(21, 128, 61)");
     assert.match(await ex1.locator(".ex-notes").innerText(), /COMO ENTENDER\s+backed away: “back” \(para trás\)/i);
     // Cada bloco em cima do seu português: o português começa na mesma coluna do inglês
     const cols = await ex1.locator(".ex-gloss .g").evaluateAll((gs) => gs.map((g) => Math.round(g.querySelector(".ge").getBoundingClientRect().left - g.querySelector(".gp").getBoundingClientRect().left)));
@@ -886,7 +891,7 @@ try {
     assert.equal(await colorField.locator(".ex-swatch-name").innerText(), "Personalizada · #0E7490");
     assert.equal(await colorField.locator(".ex-tile.sel").getAttribute("aria-label"), "#0E7490");
     assert.equal(await more.evaluate((e) => e.classList.contains("sel")), true);
-    assert.equal(await colorField.locator(".ex-preview .ex-t").evaluate((e) => getComputedStyle(e).color), "rgb(14, 116, 144)");
+    if (!process.env.RF_THEME) assert.equal(await colorField.locator(".ex-preview .ex-t").evaluate((e) => getComputedStyle(e).color), "rgb(14, 116, 144)");
     assert.equal(await colorField.locator(".ex-light").isVisible(), false);
     await colorField.scrollIntoViewIfNeeded();
     await shot("paleta_de_cores_dos_exemplos");
@@ -918,7 +923,7 @@ try {
     assert.equal(await dlg.locator(".ex-ol").nth(1).locator(".ex-item").first().textContent(), "1 - He picked a flower.");
     const u = dlg.locator(".ex-m").first();
     assert.equal(await u.evaluate((e) => getComputedStyle(e).textDecorationLine), "underline");
-    assert.equal(await dlg.locator(".ex-t").first().evaluate((e) => getComputedStyle(e).color), "rgb(37, 87, 214)");
+    if (!process.env.RF_THEME) assert.equal(await dlg.locator(".ex-t").first().evaluate((e) => getComputedStyle(e).color), "rgb(37, 87, 214)");
     assert.equal(await dlg.locator(".ex-term").innerText(), "pick");
     await shot("exemplos_por_significado");
 
@@ -1201,6 +1206,25 @@ try {
     await card.locator(".notes").waitFor({ state: "hidden" });
   });
 
+  await step("tema: Claro, Preto AMOLED e Automático", async () => {
+    await page.waitForSelector(".drawer", { state: "detached" });
+    await page.click('.icon-btn[aria-label^="Configurações"]');
+    const sel = page.locator('select[aria-label="Tema"]');
+    await sel.scrollIntoViewIfNeeded();
+    assert.deepEqual(await sel.locator("option").allInnerTexts(), ["Claro", "Preto AMOLED", "Automático"]);
+    const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    await sel.selectOption("amoled");
+    await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor === "rgb(0, 0, 0)");
+    assert.equal(await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource), "dark");
+    await shot("tema_preto_amoled");
+    await sel.selectOption("auto");
+    await page.waitForFunction(() => document.querySelector('select[aria-label="Tema"]').closest(".s-row").innerText.includes("Segue o sistema"));
+    assert.equal(await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource), "system");
+    await sel.selectOption("light");
+    await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor === "rgb(255, 255, 255)");
+    assert.equal(await bg(), "rgb(255, 255, 255)");
+    await page.keyboard.press("Escape");
+  });
 
   assert.deepEqual(errors, [], "erros no console");
   console.log("\nTudo certo na tela do app de computador.");

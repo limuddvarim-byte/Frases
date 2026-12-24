@@ -1,7 +1,7 @@
 // Regras do texto formatado, revisão, contadores e junção de linhas (as mesmas do app Android).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { RichText, typedStyle, diffText, PLAIN } from "../renderer/lib/richtext.mjs";
+import { nightColor, RichText, typedStyle, diffText, PLAIN } from "../renderer/lib/richtext.mjs";
 import * as wd from "../renderer/lib/worddiff.mjs";
 import { counters, allTime, activeList, whenLabel, dayGroups, dayLabel } from "../renderer/lib/stats.mjs";
 import { join, cleanSent } from "../renderer/lib/textjoin.mjs";
@@ -72,6 +72,17 @@ test("cópia com formatação: <strong> para Word, Google Docs e e-mail", () => 
   const html = rt.toClipboardHTML();
   assert.match(html, /<strong>&lt;b&gt;<\/strong>/);
   assert.match(html, /<span style="color:rgb\(37, 87, 214\)">c<\/span>/);
+});
+
+test("tema Preto AMOLED: a cor escolhida clareia e o marca-texto escurece, só na tela (igual ao Android)", () => {
+  const x = (c, hl) => (nightColor(parseInt(c, 16), hl) >>> 0).toString(16);
+  assert.equal('ff2557d6 ffc2410c ff0f766e ff16181d ff1e3a8a ff9ca3af ff78350f'.split(" ").map((c) => x(c)).join(" "), 'ff7c9ae6 ffd78361 ff63a5a0 fff2f4f8 ff8e9cc4 ff9ca3af ffb48f7b');
+  assert.equal('ffffe58f ffbbf7d0 ffbfdbfe ffe9d5ff'.split(" ").map((c) => x(c, true)).join(" "), 'ff59470a ff264a32 ff334965 ff544466');
+  const rt = new RichText("a");
+  rt.setAttr("fg", 0, 1, BLUE);
+  assert.match(rt.toHTML(), /color:light-dark\(rgb\(37, 87, 214\), rgb\(/);
+  assert.match(rt.toClipboardHTML(), /color:rgb\(37, 87, 214\)/);
+  assert.match(rt.encode(), new RegExp(String(BLUE)));
 });
 
 test("revisão com IA: trocas por palavra e a formatação continua", () => {

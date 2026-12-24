@@ -22,6 +22,27 @@ import java.util.List;
 @Config(sdk = 34)
 public class LogicTest {
 
+    /** Tema Preto AMOLED: as mesmas cores do computador (lib.test.js); a cor guardada não muda. */
+    @Test
+    public void nightColorsMatchTheComputer() {
+        int[] text = {0xFF2557D6, 0xFFC2410C, 0xFF0F766E, 0xFF16181D, 0xFF1E3A8A, 0xFF9CA3AF, 0xFF78350F}, textNight = {0xFF7C9AE6, 0xFFD78361, 0xFF63A5A0, 0xFFF2F4F8, 0xFF8E9CC4, 0xFF9CA3AF, 0xFFB48F7B};
+        for (int i = 0; i < text.length; i++) assertEquals(textNight[i], Night.adapt(text[i], false));
+        int[] mark = {0xFFFFE58F, 0xFFBBF7D0, 0xFFBFDBFE, 0xFFE9D5FF}, markNight = {0xFF59470A, 0xFF264A32, 0xFF334965, 0xFF544466};
+        for (int i = 0; i < mark.length; i++) assertEquals(markNight[i], Night.adapt(mark[i], true));
+        boolean was = Night.on;
+        try {
+            Night.on = true;
+            String json = "{\"t\":\"ab\",\"s\":[[\"fg\",0,1,-14329898],[\"bg\",1,2,-6769]]}";
+            SpannableStringBuilder s = SpanCodec.decode(json);
+            assertEquals(json, SpanCodec.encode(s));
+            android.text.TextPaint tp = new android.text.TextPaint();
+            s.getSpans(0, 1, ForegroundColorSpan.class)[0].updateDrawState(tp);
+            assertEquals(textNight[0], tp.getColor());
+        } finally {
+            Night.on = was;
+        }
+    }
+
     @Test
     public void spanCodecRoundTrip() {
         SpannableStringBuilder sb = new SpannableStringBuilder("Break a leg tonight!");

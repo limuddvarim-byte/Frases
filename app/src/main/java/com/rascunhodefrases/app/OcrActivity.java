@@ -483,7 +483,7 @@ public class OcrActivity extends AppCompatActivity {
         if (on) imageArea.setBackgroundColor(0xFF0B0D12);
         else imageArea.setBackgroundResource(R.drawable.bg_image_area);
         image.setCornerRadius(on ? 0f : -1f);
-        root.setBackgroundColor(on ? 0xFF0B0D12 : Ui.color(this, R.color.white));
+        root.setBackgroundColor(on ? 0xFF0B0D12 : Ui.color(this, R.color.bg));
 
         // A lista e o aviso de zoom não podem ficar escondidos atrás da barra de baixo
         int barSpace = on ? Ui.dp(this, 84) : 0;
@@ -501,8 +501,8 @@ public class OcrActivity extends AppCompatActivity {
 
     private void applySystemBars(boolean full) {
         WindowInsetsControllerCompat c = WindowCompat.getInsetsController(getWindow(), root);
-        c.setAppearanceLightStatusBars(!full);
-        c.setAppearanceLightNavigationBars(!full);
+        c.setAppearanceLightStatusBars(!full && !Night.on);
+        c.setAppearanceLightNavigationBars(!full && !Night.on);
         if (full) {
             c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
             c.hide(WindowInsetsCompat.Type.systemBars());

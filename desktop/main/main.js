@@ -1,5 +1,5 @@
 // Rascunho de Frases para computador: janela, dados, sincronização, IA, leitor de imagens e atalhos.
-import { app, BrowserWindow, Menu, ipcMain, protocol, dialog, clipboard, ClipboardItem, shell, globalShortcut, safeStorage, powerMonitor, nativeImage, screen } from "electron";
+import { app, BrowserWindow, Menu, ipcMain, protocol, dialog, clipboard, ClipboardItem, shell, globalShortcut, safeStorage, powerMonitor, nativeImage, nativeTheme, screen } from "electron";
 import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -236,7 +236,16 @@ function boundsOk(b) {
   });
 }
 
+/** O tema escolhido: a janela inteira segue o nativeTheme (o CSS usa prefers-color-scheme). */
+function applyTheme() {
+  const t = store.settings.theme;
+  nativeTheme.themeSource = t === "amoled" ? "dark" : t === "auto" ? "system" : "light";
+}
+const windowColor = () => (nativeTheme.shouldUseDarkColors ? "#000000" : "#FFFFFF");
+nativeTheme.on("updated", () => win?.setBackgroundColor(windowColor()));
+
 function createWindow() {
+  applyTheme();
   const saved = store.settings.window;
   const opts = {
     width: 1160,
@@ -244,7 +253,7 @@ function createWindow() {
     minWidth: 380,
     minHeight: 560,
     title: "Rascunho de Frases",
-    backgroundColor: "#FFFFFF",
+    backgroundColor: windowColor(),
     show: false,
     autoHideMenuBar: true,
     alwaysOnTop: !!store.settings.alwaysOnTop,
@@ -411,6 +420,7 @@ function handlers() {
     const before = { ...store.settings };
     store.setSettings(patch);
     const s = store.settings;
+    if (s.theme !== before.theme) applyTheme();
     if (s.alwaysOnTop !== before.alwaysOnTop && win) win.setAlwaysOnTop(!!s.alwaysOnTop);
     if (s.startAtLogin !== before.startAtLogin) applyStartAtLogin(app, s.startAtLogin);
     if (s.ttsEnabled && !secure.hasElevenKey()) store.setSettings({ ttsEnabled: false });

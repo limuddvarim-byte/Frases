@@ -255,6 +255,12 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
     }
 
     @Override
+    protected void onRestoreInstanceState(Bundle in) {
+        super.onRestoreInstanceState(in);
+        editor.themeColors();
+    }
+
+    @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putBoolean("expanded", expanded);
@@ -1137,8 +1143,8 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
             w.setStatusBarColor(Color.TRANSPARENT);
             w.setNavigationBarColor(Color.TRANSPARENT);
             WindowInsetsControllerCompat c = WindowCompat.getInsetsController(w, v);
-            c.setAppearanceLightStatusBars(true);
-            c.setAppearanceLightNavigationBars(true);
+            c.setAppearanceLightStatusBars(!Night.on);
+            c.setAppearanceLightNavigationBars(!Night.on);
         }
         View scrim = v.findViewById(R.id.menuScrim);
         View content = v.findViewById(R.id.menuContent);

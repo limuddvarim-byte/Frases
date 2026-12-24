@@ -59,9 +59,9 @@ public final class SpanCodec {
             e.put("u").put(a).put(b);
         } else if (c == StrikethroughSpan.class) {
             e.put("x").put(a).put(b);
-        } else if (c == ForegroundColorSpan.class) {
+        } else if (c == ForegroundColorSpan.class || c == Night.Ink.class) {
             e.put("fg").put(a).put(b).put(((ForegroundColorSpan) s).getForegroundColor());
-        } else if (c == BackgroundColorSpan.class) {
+        } else if (c == BackgroundColorSpan.class || c == Night.Mark.class) {
             e.put("bg").put(a).put(b).put(((BackgroundColorSpan) s).getBackgroundColor());
         } else if (c == RelativeSizeSpan.class) {
             e.put("sz").put(a).put(b).put((double) ((RelativeSizeSpan) s).getSizeChange());
@@ -107,9 +107,9 @@ public final class SpanCodec {
             case "x":
                 return new StrikethroughSpan();
             case "fg":
-                return new ForegroundColorSpan(e.optInt(3));
+                return new Night.Ink(e.optInt(3));
             case "bg":
-                return new BackgroundColorSpan(e.optInt(3));
+                return new Night.Mark(e.optInt(3));
             case "sz":
                 return new RelativeSizeSpan((float) e.optDouble(3, 1.0));
             default:

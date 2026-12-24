@@ -8,7 +8,7 @@
         android:id="@+id/menuScrim"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#4D16181D"
+        android:background="@color/menu_scrim"
         android:contentDescription="Fechar menu" />
 
     <LinearLayout

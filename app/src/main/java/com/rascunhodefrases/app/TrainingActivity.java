@@ -444,7 +444,7 @@ public class TrainingActivity extends AppCompatActivity implements PhraseAudio.B
             bg.setCornerRadius(Ui.dp(this, 12));
             bg.setColor(Ui.color(this, sel ? R.color.blue : R.color.chip));
             b.setBackground(bg);
-            b.setTextColor(Ui.color(this, sel ? R.color.white : R.color.ink));
+            b.setTextColor(Ui.color(this, sel ? R.color.on_accent : R.color.ink));
             b.setSelected(sel);
             b.setContentDescription(n == 1 ? "1 vez" : n + " vezes");
             b.setTag("rep" + n);
@@ -587,7 +587,7 @@ public class TrainingActivity extends AppCompatActivity implements PhraseAudio.B
             ImageButton play = card.findViewById(R.id.tcPlay);
             play.setActivated(on);
             play.setImageResource(single ? R.drawable.ic_stop : R.drawable.ic_play);
-            play.setImageTintList(ColorStateList.valueOf(Ui.color(TrainingActivity.this, on ? R.color.white : R.color.blue)));
+            play.setImageTintList(ColorStateList.valueOf(Ui.color(TrainingActivity.this, on ? R.color.on_accent : R.color.blue)));
             play.setEnabled(!it.pending);
             int r = repeatOf(it);
             play.setContentDescription(single ? "Parar esta frase" : "Tocar só esta frase" + (r > 1 ? " (" + r + " vezes)" : ""));

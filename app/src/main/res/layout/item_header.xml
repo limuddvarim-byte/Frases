@@ -174,7 +174,7 @@
                     android:layout_gravity="center"
                     android:importantForAccessibility="no"
                     android:src="@drawable/ic_plus"
-                    app:tint="@color/white" />
+                    app:tint="@color/on_accent" />
             </FrameLayout>
 
             <TextView

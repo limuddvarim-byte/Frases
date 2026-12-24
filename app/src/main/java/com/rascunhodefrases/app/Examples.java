@@ -79,13 +79,18 @@ public final class Examples {
         return android.graphics.Color.parseColor(color(key)[2]);
     }
 
+    /** A cor dos exemplos como aparece no tema de agora. */
+    static int shownColor(String key) {
+        return Night.fg(colorInt(key));
+    }
+
     /** Contraste da cor com o fundo branco (1 a 21). Abaixo de 3, o texto fica difícil de ler. */
     public static double contrastOnWhite(int color) {
         double l = 0.2126 * lin((color >> 16) & 0xff) + 0.7152 * lin((color >> 8) & 0xff) + 0.0722 * lin(color & 0xff);
         return 1.05 / (l + 0.05);
     }
 
-    private static double lin(int v) {
+    static double lin(int v) {
         double c = v / 255.0;
         return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
     }

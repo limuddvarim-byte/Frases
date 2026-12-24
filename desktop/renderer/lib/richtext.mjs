@@ -32,6 +32,36 @@ export function css(argb) {
   return a >= 0.999 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${Math.round(a * 1000) / 1000})`;
 }
 
+const luma = (rgb) => {
+  const [r, g, b] = rgb.map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+/**
+ * A cor escolhida pela pessoa, como aparece no tema Preto AMOLED: o texto clareia até dar para ler no preto e
+ * o marca-texto escurece. Só muda o que aparece; a cor guardada é a mesma. Igual ao Night.java do Android.
+ */
+export function nightColor(argb, highlight = false) {
+  const n = argb >>> 0;
+  const base = [(n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+  const a = n & 0xff000000;
+  if (!highlight && Math.max(...base) - Math.min(...base) < 16 && luma(base) < 0.05) return toInt(a | 0xf2f4f8);
+  // Marca-texto: as cores são pastéis; mais vivas, continuam diferentes entre si depois de escurecer
+  const top = Math.max(...base);
+  const from = highlight ? base.map((v) => Math.max(0, 2 * v - top)) : base;
+  let c = from;
+  for (let k = 1; k <= 20 && (highlight ? luma(c) > 0.07 : luma(c) < 0.3); k++) {
+    c = from.map((v) => (highlight ? Math.floor((v * (20 - k)) / 20) : v + Math.floor(((255 - v) * k) / 20)));
+  }
+  return toInt(a | (c[0] << 16) | (c[1] << 8) | c[2]);
+}
+
+/** A cor na tela, nos dois temas: o CSS escolhe qual vale. */
+export const themed = (argb, highlight = false) => `light-dark(${css(argb)}, ${css(nightColor(argb, highlight))})`;
+
 /** "#RRGGBB" → inteiro ARGB opaco. */
 export function fromHex(hex) {
   const m = /^#?([0-9a-f]{6})$/i.exec(String(hex).trim());
@@ -279,8 +309,8 @@ export function styleCss(s) {
   if (s.i) out.push("font-style:italic");
   const deco = [s.u ? "underline" : "", s.x ? "line-through" : ""].filter(Boolean).join(" ");
   if (deco) out.push(`text-decoration:${deco}`);
-  if (s.fg) out.push(`color:${css(s.fg)}`);
-  if (s.bg) out.push(`background-color:${css(s.bg)}`, "border-radius:3px", "box-decoration-break:clone", "-webkit-box-decoration-break:clone");
+  if (s.fg) out.push(`color:${themed(s.fg)}`);
+  if (s.bg) out.push(`background-color:${themed(s.bg, true)}`, "border-radius:3px", "box-decoration-break:clone", "-webkit-box-decoration-break:clone");
   if (Math.abs(s.sz - 1) > 0.001) out.push(`font-size:${s.sz}em`);
   return out.join(";");
 }

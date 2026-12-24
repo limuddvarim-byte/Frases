@@ -248,6 +248,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
             setCtx(on);
         });
         findViewById(R.id.rowLevel).setOnClickListener(v -> chooseLevel());
+        findViewById(R.id.rowTheme).setOnClickListener(v -> chooseTheme());
         findViewById(R.id.rowCtxLang).setOnClickListener(v -> chooseCtxLang());
         // Gerador de exemplos de uso: o botão ao lado de "Frases", o destaque e a cor dos exemplos
         rowToggles(R.id.rowExamples, switchExamples);
@@ -394,6 +395,8 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         bindTts();
         switchMerge.setChecked(prefs.mergeLines());
         switchAnim.setChecked(prefs.animations());
+        ((TextView) findViewById(R.id.themeValue)).setText(THEME_NAMES[themeIndex()]);
+        ((TextView) findViewById(R.id.themeSub)).setText(THEME_SUBS[themeIndex()]);
         bindCounters(false);
         bindDelete();
         bindSync();
@@ -823,7 +826,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         switchExamples.setChecked(on);
         String mark = prefs.examplesMark();
         String[] c = Examples.color(prefs.examplesColor());
-        int color = Examples.colorInt(prefs.examplesColor());
+        int color = Examples.shownColor(prefs.examplesColor());
         exMarkValue.setText("b".equals(mark) ? "Negrito" : "Sublinhado");
         exColorValue.setText(c[1]);
         exColorDot.setBackgroundTintList(android.content.res.ColorStateList.valueOf(color));
@@ -938,8 +941,8 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         hexRow.addView(hexInput, new LinearLayout.LayoutParams(Ui.dp(this, 120), LinearLayout.LayoutParams.WRAP_CONTENT));
         box.addView(hexRow);
         TextView warn = new TextView(this);
-        warn.setText("Cor clara: pode ficar difícil de ler no fundo branco.");
-        warn.setTextColor(0xFFB45309);
+        warn.setText("Cor clara: pode ficar difícil de ler no tema claro.");
+        warn.setTextColor(Ui.color(this, R.color.warn));
         warn.setTextSize(12.5f);
         warn.setTag("exPaletteWarn");
         box.addView(warn);
@@ -948,20 +951,20 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         Runnable[] render = new Runnable[1];
         render[0] = () -> {
             String[] c = Examples.color(chosen[0]);
-            int color = Examples.colorInt(chosen[0]);
+            int color = Examples.shownColor(chosen[0]);
             preview.setText(Examples.styled(1, "I always [[pick]] the window seat.", "pick", mark, color, muted));
             name.setText(c[1]);
             for (int i = 0; i < presetViews.size(); i++) {
                 String[] p = Examples.COLORS[i];
-                presetViews.get(i).setBackground(swatch(android.graphics.Color.parseColor(p[2]), true, p[0].equals(c[0])));
+                presetViews.get(i).setBackground(swatch(Night.fg(android.graphics.Color.parseColor(p[2])), true, p[0].equals(c[0])));
             }
             int k = 0;
             for (String[] row : Examples.PALETTE) {
-                for (String hex : row) tiles.get(k++).setBackground(swatch(android.graphics.Color.parseColor(hex), false, hex.equalsIgnoreCase(c[2])));
+                for (String hex : row) tiles.get(k++).setBackground(swatch(Night.fg(android.graphics.Color.parseColor(hex)), false, hex.equalsIgnoreCase(c[2])));
             }
             hexDot.setBackground(swatch(color, true, false));
             if (!typing[0]) hexInput.setText(c[2].substring(1).toUpperCase(java.util.Locale.ROOT));
-            warn.setVisibility(Examples.tooLight(color) ? View.VISIBLE : View.GONE);
+            warn.setVisibility(Examples.tooLight(Examples.colorInt(chosen[0])) ? View.VISIBLE : View.GONE);
         };
         for (int i = 0; i < presetViews.size(); i++) {
             String key = Examples.COLORS[i][0];
@@ -1098,6 +1101,27 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
     }
 
     /** Idioma do "Entender significado": em português, a tradução e a explicação; em inglês, só a explicação. */
+    private static final String[] THEMES = {Night.LIGHT, Night.AMOLED, Night.AUTO};
+    private static final String[] THEME_NAMES = {"Claro", "Preto AMOLED", "Automático"};
+    private static final String[] THEME_SUBS = {"Fundo branco", "Fundo preto de verdade: poupa bateria em tela AMOLED",
+            "Segue o celular: claro de dia, Preto AMOLED no modo escuro"};
+
+    private int themeIndex() {
+        return Math.max(0, java.util.Arrays.asList(THEMES).indexOf(prefs.theme()));
+    }
+
+    private void chooseTheme() {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Tema")
+                .setSingleChoiceItems(THEME_NAMES, themeIndex(), (d, which) -> {
+                    d.dismiss();
+                    prefs.setTheme(THEMES[which]);
+                    bind();
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
     private void chooseCtxLang() {
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Explicações do Selecionador em")

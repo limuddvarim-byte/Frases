@@ -207,7 +207,7 @@ public class ExamplesActivity extends AppCompatActivity {
         showing = true;
         resultsList.removeAllViews();
         String mark = prefs.examplesMark();
-        int color = Examples.colorInt(prefs.examplesColor());
+        int color = Examples.shownColor(prefs.examplesColor());
         int muted = Ui.color(this, R.color.muted);
         boolean first = true;
         for (Examples.Sense s : got.senses) {
