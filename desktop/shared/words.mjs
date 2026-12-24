@@ -45,6 +45,22 @@ const AFTER_I = new Set(
 /** As palavras miúdas, que o leitor cola na vizinha. */
 const SMALL = new Set("a i i'm i'll i've i'd the to of and is it in on for you my me we he she they that this what not be are was do don't can so at with your his her if but or as all out up no it's you're".split(" "));
 
+/** O começo da fala que pede vírgula: "Yes, I do", "Well, that's it". */
+const OPENER = /((?:^|[.!?]\s+)["'“(-]*\s*)(yes|yeah|yep|no|nope|well|oh|okay|ok|actually|anyway|by the way) (?=(?:i|i'm|i'll|i've|i'd|he|he's|he'll|she|she's|she'll|it|it's|it'll|we|we're|we'll|we've|they|they're|they'll|that|that's|there|there's|this|don't|let's|you|you're|you'll)(?![\p{L}']))/giu;
+/** A perguntinha do fim: "don't you?". */
+const TAG = /(?<=\p{L}\s)([\p{L}\p{N}']+) ((?:don't|doesn't|didn't|isn't|aren't|wasn't|weren't|won't|wouldn't|couldn't|shouldn't|can't|haven't|hasn't|hadn't) (?:i|you|he|she|it|we|they)\s*[.?!]?\s*)$/iu;
+const NOT_TAG = new Set("why and or but if that what when how because so where who which then well yes no oh".split(" "));
+/** Duas frases ligadas por "but". */
+const BUT = /((?:[\p{L}\p{N}']+ ){2}[\p{L}\p{N}']+) (but (?:i|i'm|i'll|i've|i'd|he|he's|he'll|she|she's|she'll|it|it's|it'll|we|we're|we'll|we've|they|they're|they'll|that|that's|there|there's|this|don't|let's|you|you're)(?![\p{L}']))/giu;
+const NOT_BUT = new Set("nothing anything everything all anyone everyone nobody none not no can't couldn't who".split(" "));
+const NAMES = /(?<![\p{L}'@#])(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|september|october|november|december|english|american|brazilian|portuguese|brazil|america|europe|england|christmas)(?![\p{L}])/gu;
+/** Abreviações: o ponto delas não termina a frase. */
+const SHORT = new Set("mr mrs ms dr st vs etc jr sr prof".split(" "));
+/** Perguntas pela ordem das palavras: "where are you", "what time is it", "do you know". "Do it now" não é. */
+const LEAD = /^(?:(?:and|but|so|well|hey|oh|ok|okay|yes|yeah|no|wait|then)[, ]+)+/i;
+const ASK = /^(?:(?:what|where|when|why|who|how|which|whose)(?: (?:time|day|year|kind of \p{L}+|else|much|many|many \p{L}+|long|old|far|often|big|come))? (?:do|does|did|is|are|was|were|am|can|could|will|would|should|have|has|don't|doesn't|didn't|isn't|aren't|wasn't|weren't|can't|couldn't|won't|wouldn't|shouldn't|haven't|hasn't)(?![\p{L}'])(?! (?:done|over|important))|(?:who|what|where|how|when)['’]s |(?:do|have|don't|haven't) (?:i|you|we|they)(?![\p{L}'])(?! (?:dare|ever|worry))|(?!do |have |don't |haven't )(?:do|does|did|is|are|was|were|am|can|could|will|would|should|have|has|don't|doesn't|didn't|isn't|aren't|wasn't|weren't|can't|couldn't|won't|wouldn't|shouldn't|haven't|hasn't) (?:i|you|he|she|it|we|they|this|that|there|your|my|anybody|anyone|someone|somebody)(?![\p{L}']))/iu;
+const ASK_TAG = /, (?:don't|doesn't|didn't|isn't|aren't|wasn't|weren't|won't|wouldn't|couldn't|shouldn't|can't|haven't|hasn't|hadn't) (?:i|you|he|she|it|we|they)[.\s]*$/i;
+
 const isUpper = (c) => c !== c.toLowerCase();
 const isLower = (c) => c !== c.toUpperCase();
 const allUpper = (w) => w === w.toUpperCase() && w !== w.toLowerCase();
@@ -225,11 +241,57 @@ export class Words {
       const best = this.suggest(w, src, at);
       return best ? put(w, best, best.includes(" ") ? "spacing" : "spelling") : w;
     });
-    // Espaços: antes da pontuação, depois da vírgula e repetidos
-    s = s.replace(/(\p{L}) +([,.!?;:])(?=\s|$)/gu, (all, a, b) => (put(" " + b, b, "spacing"), a + b));
-    s = s.replace(/(\p{Ll}),(\p{L})/gu, (all, a, b) => (put(",", ", ", "spacing"), `${a}, ${b}`));
-    s = s.replace(/(\S) {2,}(?=\S)/g, (all, a) => (put("  ", " ", "spacing"), `${a} `));
-    return { text: s, fixes };
+    return { text: this.punctuate(s, fixes), fixes };
+  }
+
+  /** Espaços, pontuação e maiúsculas. Endereços da internet ficam como estão. */
+  punctuate(text, fixes) {
+    if (/:\/\/|www\.|\S@\S/.test(text)) return text;
+    let s = text;
+    const go = (re, to, kind, was = "", now = "") => {
+      s = s.replace(re, (...m) => {
+        const out = typeof to === "function" ? to(...m) : to.replace(/\$(\d)/g, (_, n) => m[n] ?? "");
+        if (out !== m[0]) fixes.push({ original: was, fixed: now, kind });
+        return out;
+      });
+    };
+    // Espaços: repetidos, antes da pontuação, por dentro dos parênteses e o que falta depois da pontuação
+    go(/(\S)[ \u00a0]{2,}(?=\S)/gu, "$1 ", "spacing");
+    go(/,(?: *,)+/gu, ",", "punctuation", "", ",");
+    go(/([\p{L}\p{N}'")]) +([,;]|[!?]+|\.(?!\.))(?=\p{L})/gu, "$1$2 ", "spacing");
+    go(/([\p{L}\p{N}'")]) +([,.!?;:]+)(?=\s|$)/gu, "$1$2", "spacing");
+    go(/\( +(?=\S)/gu, "(", "spacing");
+    go(/([^\s(]) +\)/gu, "$1)", "spacing");
+    go(/([\p{L}\p{N}])([,;])(?=\p{L})/gu, "$1$2 ", "spacing");
+    go(/(\p{Ll}{2}|\bI)(\.+)(?=\p{Lu}\p{Ll}|I\b)/gu, "$1$2 ", "spacing");
+    go(/(\p{Ll}{2}\.)(?=\p{Ll}{2})(?!(?:com|net|org|br|io|tv|co|gov|edu|app|js|exe|txt|pdf|jpg|png|mp3|mp4)(?!\p{L}))/gu, "$1 ", "spacing");
+    go(/(\p{L})([!?]+)(?=\p{L})/gu, "$1$2 ", "spacing");
+    // Pontuação repetida ou misturada
+    go(/,(?=[.!?])/gu, "", "punctuation");
+    go(/(^|[^.!?])\.\.(?![.!?])/gu, "$1...", "punctuation", "", "...");
+    go(/\.{4,}/gu, "...", "punctuation", "", "...");
+    go(/\?\.(?!\.)/gu, "?", "punctuation", "", "?");
+    // Vírgulas: "Yes, I do", "You know him, don't you", "I love you, but I can't stay"
+    go(OPENER, "$1$2, ", "punctuation", "", ",");
+    go(TAG, (all, a, b) => (NOT_TAG.has(a.toLowerCase()) ? all : `${a}, ${b}`), "punctuation", "", ",");
+    go(BUT, (all, a, b) => (NOT_BUT.has(a.split(" ").at(-1).toLowerCase()) ? all : `${a}, ${b}`), "punctuation", "", ",");
+    // Maiúsculas: dias, meses e idiomas, e o começo de cada frase
+    go(NAMES, (w) => capital(w), "capital");
+    const count = (s.match(TOKEN) || []).length;
+    const last = s.trim().split(/[.!?]\s+|\n/).at(-1).replace(/^[-"'“(\s]+/, "").replace(LEAD, "");
+    const ask = ASK.test(last) || ASK_TAG.test(last);
+    // Uma ou duas palavras podem ser só uma expressão guardada: ficam sem ponto
+    const whole = count >= 3 || (count === 2 && ask);
+    const sentence = whole || /[.!?]$/.test(s.trim());
+    if (sentence) go(/^((?:- *|["'“(])*)(\p{Ll})(\p{Ll}*)(?![\p{L}\p{N}])/u, (all, a, b, c) => a + b.toUpperCase() + c, "capital");
+    go(/([\p{L}\p{N}.]+)([.!?])(\s+["“(-]?)(\p{Ll})(\p{Ll}*)(?![\p{L}\p{N}])/gu, (all, w, p, sp, b, c) =>
+      p === "." && (w.includes(".") || SHORT.has(w.toLowerCase())) ? all : w + p + sp + b.toUpperCase() + c, "capital");
+    // O fim: a pergunta com "?", e o ponto que falta
+    if (whole) {
+      if (/[\p{L}\p{N}]\s*$/u.test(s)) go(/([\p{L}\p{N}])(\s*)$/u, `$1${ask ? "?" : "."}$2`, "punctuation", "", ask ? "?" : ".");
+      else if (ask) go(/([\p{L}\p{N}])\.(\s*)$/u, "$1?$2", "punctuation", ".", "?");
+    }
+    return s;
   }
 
   /** A palavra certa para uma que não existe; "" quando existe ou não há uma parecida o bastante. */

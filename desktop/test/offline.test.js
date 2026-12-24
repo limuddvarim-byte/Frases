@@ -5,6 +5,7 @@ import fs from "node:fs";
 import { PNG } from "pngjs";
 import * as ocr from "../main/ocr.js";
 import { decode, minRect, regions, keepLines } from "../main/reader.js";
+import * as wd from "../renderer/lib/worddiff.mjs";
 import { Words, distance } from "../shared/words.mjs";
 
 const words = new Words(fs.readFileSync(new URL("../shared/words.txt", import.meta.url), "utf8"));
@@ -29,7 +30,7 @@ test("texto lido de imagem: letras trocadas, maiúsculas do nada e letras soltas
 
 test("corretor de palavras: erros de digitação, aspas e espaços (as mesmas regras do Android)", () => {
   for (const [from, to] of cases.fix) assert.equal(words.fix(from).text, to, from);
-  assert.deepEqual(words.fix("I recieve it").fixes, [{ original: "recieve", fixed: "receive", kind: "spelling" }]);
+  assert.deepEqual(words.fix("I recieve it.").fixes, [{ original: "recieve", fixed: "receive", kind: "spelling" }]);
   assert.ok(distance("freind", "friend") < distance("freind", "trend"));
 });
 
@@ -67,21 +68,33 @@ test("contas do leitor: letras repetidas, retângulo inclinado e manchas", () =>
   assert.equal(regions(map, 60, 30).length, 1);
 });
 
-test("corretor completo sem internet: palavras e gramática, sem mexer nas gírias", async () => {
+test("corretor completo sem internet: palavras, espaços, pontuação e gramática, sem mexer nas gírias", async () => {
   const fixed = async (s) => (await ocr.fixText(s)).corrected;
   for (const [from, to] of [
-    ["She dont like it", "She doesn't like it"],
-    ["I recieve teh mesage", "I receive the message"],
+    ["she dont like it", "She doesn't like it."],
+    ["I recieve teh mesage", "I receive the message."],
     ["I didn't went there.", "I didn't go there."],
     ["I have 25 years old.", "I am 25 years old."],
     ["I am agree with you.", "I agree with you."],
     ["Your welcome!", "You're welcome!"],
     ["This is a apple.", "This is an apple."],
-    ["What do you want to to do?", "What do you want to do?"],
+    ["What do you want to to do", "What do you want to do?"],
     ["He can plays guitar.", "He can play guitar."],
-    ["Its a buisness trip", "It's a business trip"],
+    ["Its a buisness trip", "It's a business trip."],
+    ["hello ,my friend .how  are you", "Hello, my friend. How are you?"],
+    ["you know him don't you", "You know him, don't you?"],
   ]) assert.equal(await fixed(from), to, from);
   for (const s of ["I'm gonna kick your ass.", "You gotta be kidding me!", "Whatcha doin'?", "Y'all ain't seen nothin' yet.", "Took you long enough.", "What's he want?",
-    "How much does he want?", "I told you you should go.", "He got away with murder, and nobody called him out on it.", "The dog lost its bone."]) assert.equal(await fixed(s), s);
+    "How much does he want?", "I told you you should go.", "He got away with murder, and nobody called him out on it.", "The dog lost its bone.", "take off", "Wait... what?"]) assert.equal(await fixed(s), s);
   assert.deepEqual((await ocr.fixText("She go home.")).fixes, [{ original: "go", fixed: "goes", kind: "agreement" }]);
+});
+
+test("na revisão, um ponto, uma vírgula ou um espaço aparece junto da palavra", async () => {
+  const src = "no i  go home.she stays";
+  const r = await ocr.fixText(src);
+  assert.equal(r.corrected, "No, I go home. She stays.");
+  const all = wd.diff(src, r.corrected).map((c) => ({ ...wd.shown(c, src), kind: wd.kindOf(c, src, r.fixes) }));
+  assert.ok(all.every((c) => /\p{L}/u.test(c.from) && /\p{L}/u.test(c.to)), JSON.stringify(all));
+  assert.deepEqual(all.map((c) => c.kind), ["ortografia", "maiúscula", "pontuação"]);
+  assert.deepEqual(all.at(-1), { from: "stays", to: "stays.", kind: "pontuação" });
 });

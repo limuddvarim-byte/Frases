@@ -676,6 +676,56 @@
 
         <TextView
             style="@style/Rascunho.SettingsSection"
+            android:text="Correção antes de salvar" />
+
+        <LinearLayout
+            style="@style/Rascunho.SettingsCard">
+
+            <LinearLayout
+                android:id="@+id/rowFixer"
+                style="@style/Rascunho.SettingsRow">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Text.RowTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Corretor" />
+
+                    <TextView
+                        android:id="@+id/fixerSub"
+                        style="@style/Text.RowSub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Palavras, espaços, pontuação e gramática, no próprio celular e sem gastar nada" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/fixerValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="Sem internet"
+                    android:textColor="@color/muted"
+                    android:textSize="14sp" />
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginStart="4dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_chevron_right"
+                    app:tint="@color/faint" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            style="@style/Rascunho.SettingsSection"
             android:text="ChatGPT (API da OpenAI)" />
 
         <LinearLayout
@@ -721,74 +771,6 @@
                     android:importantForAccessibility="no"
                     android:src="@drawable/ic_chevron_right"
                     app:tint="@color/faint" />
-            </LinearLayout>
-
-            <View style="@style/Rascunho.SettingsDivider" />
-
-            <LinearLayout
-                android:id="@+id/rowAi"
-                style="@style/Rascunho.SettingsRow">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        style="@style/Text.RowTitle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Sugerir correções antes de salvar" />
-
-                    <TextView
-                        style="@style/Text.RowSub"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="Frases em inglês, com o ChatGPT ou sem internet" />
-                </LinearLayout>
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/switchAi"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:contentDescription="Sugerir correções antes de salvar" />
-            </LinearLayout>
-
-            <View style="@style/Rascunho.SettingsDivider" />
-
-            <LinearLayout
-                android:id="@+id/rowOffline"
-                style="@style/Rascunho.SettingsRow">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        style="@style/Text.RowTitle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Corretor sem internet" />
-
-                    <TextView
-                        style="@style/Text.RowSub"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="Palavras e gramática no próprio celular, sem chave e sem gastar nada" />
-                </LinearLayout>
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/switchOffline"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:contentDescription="Corretor sem internet" />
             </LinearLayout>
 
             <View style="@style/Rascunho.SettingsDivider" />

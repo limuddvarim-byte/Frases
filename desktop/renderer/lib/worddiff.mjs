@@ -123,7 +123,19 @@ export function apply(rich, changes) {
   return { rich: out, ranges };
 }
 
-const LABELS = { ocr: "leitura OCR", apostrophe: "apóstrofo", spacing: "espaço", duplicate: "repetida", spelling: "ortografia", grammar: "gramática", agreement: "concordância" };
+/**
+ * O que mostrar numa troca. Um ponto, uma vírgula ou um espaço sozinho não diz nada: vai junto a palavra do lado.
+ */
+export function shown(change, original) {
+  const from = original.slice(change.start, change.end), to = change.replacement;
+  if (/[\p{L}\p{N}]/u.test(from) && /[\p{L}\p{N}]/u.test(to)) return { from: from.trim(), to: to.trim() };
+  const left = original.slice(0, change.start).match(/\S*$/)[0], right = original.slice(change.end).match(/^\S*/)[0];
+  // O espaço a mais precisa aparecer
+  const see = (s) => s.trim().replace(/ {2,}/g, (x) => "\u00a0".repeat(x.length));
+  return { from: see(left + from + right), to: see(left + to + right) };
+}
+
+const LABELS = { ocr: "leitura OCR", apostrophe: "apóstrofo", spacing: "espaço", duplicate: "repetida", spelling: "ortografia", grammar: "gramática", agreement: "concordância", punctuation: "pontuação", capital: "maiúscula" };
 
 /** Nome do tipo de correção, usando o que a IA disse sobre cada troca. */
 export function kindOf(change, original, fixes) {
@@ -131,8 +143,9 @@ export function kindOf(change, original, fixes) {
   const rep = change.replacement.trim();
   for (const f of fixes || []) {
     const fo = String(f.original || "").trim(), ff = String(f.fixed || "").trim();
-    if ((fo && (fo === orig || orig.includes(fo) || fo.includes(orig))) || (ff && ff === rep)) return LABELS[String(f.kind || "").toLowerCase()] || "correção";
+    if ((fo && orig && (fo === orig || orig.includes(fo) || fo.includes(orig))) || (ff && ff === rep)) return LABELS[String(f.kind || "").toLowerCase()] || "correção";
   }
+  if (orig && orig !== rep && orig.toLowerCase() === rep.toLowerCase()) return LABELS.capital;
   if (/\d/.test(orig)) return LABELS.ocr;
   if (orig.replace(/ /g, "").toLowerCase() === rep.replace(/ /g, "").toLowerCase()) return LABELS.spacing;
   return LABELS.spelling;

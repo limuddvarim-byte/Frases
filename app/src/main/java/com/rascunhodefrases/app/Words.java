@@ -60,6 +60,22 @@ public final class Words {
     private static final Pattern START_CAP = Pattern.compile("[.!?:\"'“(\\[♪#/-]\\s*$");
     private static final Pattern START_FIX = Pattern.compile("(?:^|[.!?\"]\\s*)$");
     private static final Pattern START_LETS = Pattern.compile("(?:^|[.!?,;:\"-]\\s*)$");
+    // Pontuação: explicadas no words.mjs
+    private static final Pattern WEB = Pattern.compile("://|www\\.|\\S@\\S");
+    private static final Pattern OPENER = Pattern.compile("((?:^|[.!?]\\s+)[\"'“(-]*\\s*)(yes|yeah|yep|no|nope|well|oh|okay|ok|actually|anyway|by the way) (?=(?:i|i'm|i'll|i've|i'd|he|he's|he'll|she|she's|she'll|it|it's|it'll|we|we're|we'll|we've|they|they're|they'll|that|that's|there|there's|this|don't|let's|you|you're|you'll)(?![\\p{L}']))", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern TAG = Pattern.compile("(?<=\\p{L}\\s)([\\p{L}\\p{N}']+) ((?:don't|doesn't|didn't|isn't|aren't|wasn't|weren't|won't|wouldn't|couldn't|shouldn't|can't|haven't|hasn't|hadn't) (?:i|you|he|she|it|we|they)\\s*[.?!]?\\s*)$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern BUT = Pattern.compile("((?:[\\p{L}\\p{N}']+ ){2}[\\p{L}\\p{N}']+) (but (?:i|i'm|i'll|i've|i'd|he|he's|he'll|she|she's|she'll|it|it's|it'll|we|we're|we'll|we've|they|they're|they'll|that|that's|there|there's|this|don't|let's|you|you're)(?![\\p{L}']))", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern NAMES = Pattern.compile("(?<![\\p{L}'@#])(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|september|october|november|december|english|american|brazilian|portuguese|brazil|america|europe|england|christmas)(?![\\p{L}])");
+    private static final Pattern LEAD = Pattern.compile("^(?:(?:and|but|so|well|hey|oh|ok|okay|yes|yeah|no|wait|then)[, ]+)+", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern ASK = Pattern.compile("^(?:(?:what|where|when|why|who|how|which|whose)(?: (?:time|day|year|kind of \\p{L}+|else|much|many|many \\p{L}+|long|old|far|often|big|come))? (?:do|does|did|is|are|was|were|am|can|could|will|would|should|have|has|don't|doesn't|didn't|isn't|aren't|wasn't|weren't|can't|couldn't|won't|wouldn't|shouldn't|haven't|hasn't)(?![\\p{L}'])(?! (?:done|over|important))|(?:who|what|where|how|when)['’]s |(?:do|have|don't|haven't) (?:i|you|we|they)(?![\\p{L}'])(?! (?:dare|ever|worry))|(?!do |have |don't |haven't )(?:do|does|did|is|are|was|were|am|can|could|will|would|should|have|has|don't|doesn't|didn't|isn't|aren't|wasn't|weren't|can't|couldn't|won't|wouldn't|shouldn't|haven't|hasn't) (?:i|you|he|she|it|we|they|this|that|there|your|my|anybody|anyone|someone|somebody)(?![\\p{L}']))", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern ASK_TAG = Pattern.compile(", (?:don't|doesn't|didn't|isn't|aren't|wasn't|weren't|won't|wouldn't|couldn't|shouldn't|can't|haven't|hasn't|hadn't) (?:i|you|he|she|it|we|they)[.\\s]*$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern FIRST = Pattern.compile("^((?:- *|[\"'“(])*)(\\p{Ll})(\\p{Ll}*)(?![\\p{L}\\p{N}])");
+    private static final Pattern NEXT = Pattern.compile("([\\p{L}\\p{N}.]+)([.!?])(\\s+[\"“(-]?)(\\p{Ll})(\\p{Ll}*)(?![\\p{L}\\p{N}])");
+    private static final Pattern NO_END = Pattern.compile("([\\p{L}\\p{N}])(\\s*)$");
+    private static final Pattern DOT_END = Pattern.compile("([\\p{L}\\p{N}])\\.(\\s*)$");
+    private static final Set<String> NOT_TAG = set("why and or but if that what when how because so where who which then well yes no oh");
+    private static final Set<String> NOT_BUT = set("nothing anything everything all anyone everyone nobody none not no can't couldn't who");
+    private static final Set<String> SHORT = set("mr mrs ms dr st vs etc jr sr prof");
     private static final Pattern STRETCHED = Pattern.compile("(.)\\1\\1");
 
     /** O arquivo inteiro, e uma tabela com o lugar de cada palavra nele: gasta muito menos memória que um mapa. */
@@ -357,20 +373,74 @@ public final class Words {
             m.appendReplacement(sb, Matcher.quoteReplacement(now == null ? w : now[0]));
         }
         String s = m.appendTail(sb).toString();
-        // Espaços: antes da pontuação, depois da vírgula e repetidos
-        s = spaces(s, "(\\p{L}) +([,.!?;:])(?=\\s|$)", "$1$2", " $2", "$2", fixes);
-        s = spaces(s, "(\\p{Ll}),(\\p{L})", "$1, $2", ",", ", ", fixes);
-        s = spaces(s, "(\\S) {2,}(?=\\S)", "$1 ", "  ", " ", fixes);
-        return new TypoFixer.Result(s, fixes);
+        return new TypoFixer.Result(punctuate(s, fixes), fixes);
     }
 
-    private static String spaces(String s, String find, String put, String was, String now, List<TypoFixer.Fix> fixes) {
-        Matcher m = Pattern.compile(find).matcher(s);
+    /** As trocas de uma regra: o que entra no lugar do que ela achou. */
+    private interface Swap {
+        String of(Matcher m);
+    }
+
+    private static String go(String s, Pattern p, Swap to, String kind, String was, String now, List<TypoFixer.Fix> fixes) {
+        Matcher m = p.matcher(s);
+        StringBuffer sb = new StringBuffer();
         while (m.find()) {
-            String mark = m.groupCount() > 1 ? m.group(2) : "";
-            fixes.add(new TypoFixer.Fix(was.replace("$2", mark), now.replace("$2", mark), "spacing"));
+            String out = to.of(m);
+            if (!out.equals(m.group())) fixes.add(new TypoFixer.Fix(was, now, kind));
+            m.appendReplacement(sb, Matcher.quoteReplacement(out));
         }
-        return m.replaceAll(put);
+        return m.appendTail(sb).toString();
+    }
+
+    /** Uma regra que devolve só pedaços do que achou: "$1" e "$2". */
+    private static String go(String s, String p, String to, String kind, String now, List<TypoFixer.Fix> fixes) {
+        return go(s, Pattern.compile(p), m -> {
+            String out = to;
+            for (int n = 1; n <= m.groupCount(); n++) out = out.replace("$" + n, m.group(n) == null ? "" : m.group(n));
+            return out;
+        }, kind, "", now, fixes);
+    }
+
+    /** Espaços, pontuação e maiúsculas (a explicação de cada regra está no words.mjs). */
+    private static String punctuate(String text, List<TypoFixer.Fix> fixes) {
+        if (WEB.matcher(text).find()) return text;
+        String s = text;
+        s = go(s, "(\\S)[ \\u00a0]{2,}(?=\\S)", "$1 ", "spacing", "", fixes);
+        s = go(s, "([\\p{L}\\p{N}'\")]) +([,.!?;:]+)(?=\\s|$)", "$1$2", "spacing", "", fixes);
+        s = go(s, ",(?: *,)+", ",", "punctuation", ",", fixes);
+        s = go(s, "([\\p{L}\\p{N}'\")]) +([,;]|[!?]+|\\.(?!\\.))(?=\\p{L})", "$1$2 ", "spacing", "", fixes);
+        s = go(s, "\\( +(?=\\S)", "(", "spacing", "", fixes);
+        s = go(s, "([^\\s(]) +\\)", "$1)", "spacing", "", fixes);
+        s = go(s, "([\\p{L}\\p{N}])([,;])(?=\\p{L})", "$1$2 ", "spacing", "", fixes);
+        s = go(s, "(\\p{Ll}{2}|\\bI)(\\.+)(?=\\p{Lu}\\p{Ll}|I\\b)", "$1$2 ", "spacing", "", fixes);
+        s = go(s, "(\\p{Ll}{2}\\.)(?=\\p{Ll}{2})(?!(?:com|net|org|br|io|tv|co|gov|edu|app|js|exe|txt|pdf|jpg|png|mp3|mp4)(?!\\p{L}))", "$1 ", "spacing", "", fixes);
+        s = go(s, "(\\p{L})([!?]+)(?=\\p{L})", "$1$2 ", "spacing", "", fixes);
+        s = go(s, ",(?=[.!?])", "", "punctuation", "", fixes);
+        s = go(s, "(^|[^.!?])\\.\\.(?![.!?])", "$1...", "punctuation", "...", fixes);
+        s = go(s, "\\.{4,}", "...", "punctuation", "...", fixes);
+        s = go(s, "\\?\\.(?!\\.)", "?", "punctuation", "?", fixes);
+        s = go(s, OPENER, m -> m.group(1) + m.group(2) + ", ", "punctuation", "", ",", fixes);
+        s = go(s, TAG, m -> NOT_TAG.contains(lower(m.group(1))) ? m.group() : m.group(1) + ", " + m.group(2), "punctuation", "", ",", fixes);
+        s = go(s, BUT, m -> NOT_BUT.contains(lower(m.group(1).substring(m.group(1).lastIndexOf(' ') + 1))) ? m.group() : m.group(1) + ", " + m.group(2), "punctuation", "", ",", fixes);
+        s = go(s, NAMES, m -> capital(m.group()), "capital", "", "", fixes);
+        int count = 0;
+        Matcher words = TOKEN.matcher(s);
+        while (words.find()) count++;
+        String[] parts = s.trim().split("[.!?]\\s+|\\n", -1);
+        String last = LEAD.matcher(parts[parts.length - 1].replaceAll("^[-\"'“(\\s]+", "")).replaceFirst("");
+        boolean ask = ASK.matcher(last).find() || ASK_TAG.matcher(last).find();
+        boolean whole = count >= 3 || count == 2 && ask;
+        if (whole || s.trim().matches("(?s).*[.!?]")) {
+            s = go(s, FIRST, m -> m.group(1) + m.group(2).toUpperCase(Locale.ROOT) + m.group(3), "capital", "", "", fixes);
+        }
+        s = go(s, NEXT, m -> m.group(2).equals(".") && (m.group(1).contains(".") || SHORT.contains(lower(m.group(1)))) ? m.group()
+                : m.group(1) + m.group(2) + m.group(3) + m.group(4).toUpperCase(Locale.ROOT) + m.group(5), "capital", "", "", fixes);
+        if (whole) {
+            String end = ask ? "?" : ".";
+            if (NO_END.matcher(s).find()) s = go(s, NO_END, m -> m.group(1) + end + m.group(2), "punctuation", "", end, fixes);
+            else if (ask) s = go(s, DOT_END, m -> m.group(1) + "?" + m.group(2), "punctuation", ".", "?", fixes);
+        }
+        return s;
     }
 
     private String[] fixWord(String w, String src, int at) {
