@@ -227,10 +227,10 @@ test("exemplos: tradução linha a linha de um exemplo, com a expressão destaca
   const html = exampleGlossHtml("He [[backed away]] from the snake.", "back away", "b", c);
   assert.equal(
     html,
-    '<span class="g"><span class="ge">He</span><span class="gp">Ele</span></span>' +
-      '<span class="g gx"><span class="ge"><span class="ex-m b">backed away</span></span><span class="gp">se afastou</span></span>' +
-      '<span class="g"><span class="ge">from the snake.</span><span class="gp">da cobra.</span></span>',
-    "uma tradução só, embaixo dos blocos (sem repetir a frase inteira)",
+    '<span class="g" data-b="0"><span class="ge">He</span><span class="gp">Ele</span></span>' +
+      '<span class="g gx" data-b="1"><span class="ge"><span class="ex-m b">backed away</span></span><span class="gp">se afastou</span></span>' +
+      '<span class="g" data-b="2"><span class="ge">from the snake.</span><span class="gp">da cobra.</span></span>',
+    "uma tradução só, embaixo dos blocos (a frase natural é igual: não se repete)",
   );
   // Blocos que não batem com o exemplo: o exemplo inteiro em cima e a tradução embaixo
   const off = exampleGlossHtml("He [[backed away]].", "back away", "u", [{ e: "Something else", p: "Outra coisa", x: 0 }]);

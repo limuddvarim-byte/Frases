@@ -905,6 +905,19 @@ function renderList(animate) {
 }
 
 /**
+ * Mouse em cima de um bloco: ele e o pedaço dele na frase natural ficam destacados (e o contrário, com o
+ * mouse num pedaço da frase natural).
+ */
+function hoverBlocks(box) {
+  const mark = (b) => {
+    for (const el of box.querySelectorAll(".g.hl, .wp.hl")) el.classList.remove("hl");
+    if (b != null) for (const el of box.querySelectorAll(`.g[data-b="${b}"], .wp[data-b="${b}"]`)) el.classList.add("hl");
+  };
+  box.addEventListener("mouseover", (e) => mark(e.target.closest(".g[data-b], .wp[data-b]")?.dataset.b ?? null));
+  box.addEventListener("mouseleave", () => mark(null));
+}
+
+/**
  * O texto da frase (com a tradução embaixo de cada bloco e o "como entender" das partes difíceis, se
  * houver) e o meaning em itálico.
  */
@@ -943,6 +956,7 @@ function makeCard(p) {
   );
   card._p = p;
   fillCard(card, p);
+  hoverBlocks(text);
   card.addEventListener("click", (e) => {
     if (card._longPress) {
       card._longPress = false;
@@ -1071,9 +1085,9 @@ function plainOffset(node, offset) {
     return last ? Number(last.dataset.s) + last.textContent.length : null;
   }
   // No português (embaixo de uma parte, ou a tradução inteira): conta como o fim do inglês dessa parte
-  const pt = el.closest(".gp, .gl-full");
+  const pt = el.closest(".gp, .glit, .gl-full");
   if (pt) {
-    const en = pt.classList.contains("gp") ? pt.parentElement.querySelector(".ge") : pt.parentElement.querySelector(".gl-text");
+    const en = !pt.classList.contains("gl-full") ? pt.parentElement.querySelector(".ge") : pt.parentElement.querySelector(".gl-text");
     return en ? Number(en.dataset.s) + en.textContent.length : null;
   }
   const base = el.closest("[data-s]");
@@ -1206,6 +1220,7 @@ function exampleLine(text, term, i, mark) {
   const plain = plainExample(text);
   const line = h("span", { class: "ex-t", lang: "en" }, ...segs);
   const gloss = h("div", { class: "ex-gloss", lang: "en", hidden: true });
+  hoverBlocks(gloss);
   const notes = h("div", { class: "ex-notes", hidden: true });
   const trBtn = h("button", { class: "icon-btn ex-tr", type: "button", title: "Tradução linha a linha", "aria-label": "Tradução linha a linha", "aria-pressed": "false" }, ic("translate", 18));
   let got = null;

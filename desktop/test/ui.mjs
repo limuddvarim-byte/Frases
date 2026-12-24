@@ -493,9 +493,13 @@ try {
     const card = page.locator('.card:has-text("talking about")');
     // Blocos pela estrutura da frase, cada um com o seu sentido em português
     assert.deepEqual(await card.locator(".ge").allInnerTexts(), ["I don't know", "what", "you're talking about."]);
-    assert.deepEqual(await card.locator(".gp").allInnerTexts(), ["Eu não sei", "do que", "você está falando."]);
-    // A frase natural embaixo de todos os blocos
-    assert.equal(await card.locator(".gl-whole").innerText(), "Não sei do que você está falando.");
+    assert.deepEqual(await card.locator(".gp").allInnerTexts(), ["Não sei", "do que", "você está falando."]);
+    // O português dos blocos já é a frase natural, na mesma ordem: ela não se repete embaixo
+    assert.equal(await card.locator(".gl-whole").count(), 0);
+    // Mouse em cima de um bloco: ele fica destacado
+    await card.locator(".g").nth(1).hover();
+    assert.equal(await card.locator(".g.hl").count(), 1);
+    assert.equal(await card.locator(".g").nth(1).evaluate((e) => e.classList.contains("hl")), true);
     // Como entender as partes difíceis: cinza-claro e itálico, embaixo da tradução
     const notes = card.locator(".notes");
     assert.equal(await notes.isVisible(), true);
@@ -504,8 +508,8 @@ try {
     assert.match(await notes.locator(".nt-item").first().innerText(), /^don't: “do” \+ “not”; o “do” só ajuda a negar e não se traduz\.$/);
     assert.equal(await notes.evaluate((e) => getComputedStyle(e).fontStyle), "italic");
     assert.equal(await notes.evaluate((e) => getComputedStyle(e).color), "rgb(138, 144, 156)");
-    const [whole, nbox] = await Promise.all([card.locator(".gl-whole").boundingBox(), notes.boundingBox()]);
-    assert.ok(nbox.y >= whole.y + whole.height - 1, "como entender embaixo da frase natural");
+    const [whole, nbox] = await Promise.all([card.locator(".text").boundingBox(), notes.boundingBox()]);
+    assert.ok(nbox.y >= whole.y + whole.height - 1, "como entender embaixo da tradução");
     // Cores: sem expressão, tudo no azul do app
     const colorOf = (loc) => loc.evaluate((el) => getComputedStyle(el).color);
     assert.equal(await card.locator(".gx").count(), 0);

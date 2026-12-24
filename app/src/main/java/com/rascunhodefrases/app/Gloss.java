@@ -26,17 +26,22 @@ public final class Gloss {
     private Gloss() {
     }
 
-    /** Um pedaço da frase [start, end) com a tradução embaixo. */
+    /**
+     * Um pedaço da frase [start, end) com a tradução embaixo; l = ao pé da letra; i = qual bloco é,
+     * contando só os blocos.
+     */
     public static final class Part {
-        public final int start, end;
-        public final String p;
+        public final int start, end, i;
+        public final String p, l;
         public final boolean x;
 
-        Part(int start, int end, String p, boolean x) {
+        Part(int start, int end, String p, boolean x, String l, int i) {
             this.start = start;
             this.end = end;
             this.p = p;
             this.x = x;
+            this.l = l;
+            this.i = i;
         }
     }
 
@@ -110,10 +115,12 @@ public final class Gloss {
         List<int[]> at = new ArrayList<>();
         List<String> ps = new ArrayList<>();
         List<Boolean> xs = new ArrayList<>();
-        int cur = 0;
+        List<String> ls = new ArrayList<>();
+        int cur = 0, bi = -1;
         for (Gpt.Chunk c : chunks) {
             // A tradução da frase inteira não fica embaixo de nenhuma palavra
             if (c.whole) continue;
+            bi++;
             String e = new Folded(c.e.replace("**", "")).out;
             if (e.isEmpty()) {
                 // Parte sem inglês: a tradução vai junto da parte anterior
@@ -124,9 +131,10 @@ public final class Gloss {
             if (k < 0) return null;
             // Pulou palavras da frase: não serve
             if (hasWord(f.out.substring(cur, k))) return null;
-            at.add(new int[]{k});
+            at.add(new int[]{k, bi});
             ps.add(c.p);
             xs.add(c.x);
+            ls.add(c.l);
             cur = k + e.length();
         }
         if (at.isEmpty() || hasWord(f.out.substring(cur))) return null;
@@ -134,7 +142,7 @@ public final class Gloss {
         for (int i = 0; i < at.size(); i++) {
             int start = i == 0 ? 0 : f.at[at.get(i)[0]];
             int end = i + 1 < at.size() ? f.at[at.get(i + 1)[0]] : text.length();
-            out.add(new Part(start, end, ps.get(i), xs.get(i)));
+            out.add(new Part(start, end, ps.get(i), xs.get(i), ls.get(i), at.get(i)[1]));
         }
         return out;
     }
@@ -181,6 +189,146 @@ public final class Gloss {
     /** "(pergunta)", "(passado)": a palavra não tem tradução e o português diz o papel dela. */
     public static boolean isRole(String p) {
         return p != null && ROLE.matcher(p.trim()).matches();
+    }
+
+    /** "—": o português não diz este bloco (como o "does" que abre uma pergunta). Sem letra nenhuma, também. */
+    public static boolean isDash(String p) {
+        return Gpt.lettersOnly(p).isEmpty();
+    }
+
+    private static final java.util.regex.Pattern WORD = java.util.regex.Pattern.compile("[\\p{L}\\p{N}]+(?:['’][\\p{L}\\p{N}]+)*");
+    private static final java.util.regex.Pattern PIECE_SEP = java.util.regex.Pattern.compile("\\s*(?:…|\\.\\.\\.)\\s*");
+
+    /**
+     * As palavras de um texto: {a, b} de cada uma (onde fica no texto) e, em ws, a palavra em minúsculas.
+     * O hífen separa ("vê-las" = "vê" e "las": o "them" de "see them" é o "-las").
+     */
+    private static List<int[]> words(String s, List<String> ws) {
+        List<int[]> out = new ArrayList<>();
+        java.util.regex.Matcher m = WORD.matcher(s == null ? "" : s);
+        while (m.find()) {
+            out.add(new int[]{m.start(), m.end()});
+            ws.add(java.text.Normalizer.normalize(m.group(), java.text.Normalizer.Form.NFC).toLowerCase(Locale.ROOT).replace('’', '\''));
+        }
+        return out;
+    }
+
+    /** Os pedaços da frase natural que um bloco traz: "Acho … não" são dois. */
+    public static List<String> pieceTexts(String p) {
+        List<String> out = new ArrayList<>();
+        for (String x : PIECE_SEP.split(p == null ? "" : p, -1)) {
+            String t = x.trim();
+            if (!Gpt.lettersOnly(t).isEmpty()) out.add(t);
+        }
+        return out;
+    }
+
+    /** Onde o português de um bloco fica na frase natural: cada pedaço {a, b, posição}. */
+    public static final class BlockPlace {
+        public final boolean dash;
+        boolean found = true;
+        public final List<int[]> spans = new ArrayList<>();
+
+        BlockPlace(boolean dash) {
+            this.dash = dash;
+        }
+
+        public boolean found() {
+            return found;
+        }
+    }
+
+    /**
+     * Onde o português de cada bloco fica na frase natural t. all = todo bloco que tem português achou o
+     * seu pedaço; reordered = o português põe os pedaços em outra ordem que o inglês.
+     */
+    public static final class Placed {
+        public final String t;
+        public final boolean all, reordered;
+        public final List<BlockPlace> blocks;
+
+        Placed(String t, boolean all, boolean reordered, List<BlockPlace> blocks) {
+            this.t = t;
+            this.all = all;
+            this.reordered = reordered;
+            this.blocks = blocks;
+        }
+    }
+
+    /** As mesmas regras de placePieces do app de computador (gloss.mjs). Null sem frase natural. */
+    public static Placed placePieces(List<Gpt.Chunk> chunks) {
+        String t = wholeTranslation(chunks);
+        List<Gpt.Chunk> blocks = new ArrayList<>();
+        if (chunks != null) for (Gpt.Chunk c : chunks) if (!c.whole) blocks.add(c);
+        if (t.isEmpty() || blocks.isEmpty()) return null;
+        List<String> tw = new ArrayList<>();
+        List<int[]> T = words(t, tw);
+        boolean[] taken = new boolean[T.size()];
+        List<BlockPlace> res = new ArrayList<>();
+        // {bloco, pedaço}, com as palavras de cada pedaço
+        List<int[]> todo = new ArrayList<>();
+        List<List<String>> todoWords = new ArrayList<>();
+        for (int bi = 0; bi < blocks.size(); bi++) {
+            String p = blocks.get(bi).p;
+            BlockPlace r = new BlockPlace(isDash(p) || isRole(p));
+            res.add(r);
+            if (r.dash) continue;
+            List<String> ps = pieceTexts(p);
+            for (int pi = 0; pi < ps.size(); pi++) {
+                List<String> w = new ArrayList<>();
+                words(ps.get(pi), w);
+                todo.add(new int[]{bi, pi, todoWords.size()});
+                todoWords.add(w);
+            }
+        }
+        // Os pedaços maiores primeiro: um pedaço curto ("que") não fica com palavras de um maior. Entre dois
+        // lugares possíveis, o mais perto de onde o bloco está no inglês.
+        todo.sort((x, y) -> {
+            int d = todoWords.get(y[2]).size() - todoWords.get(x[2]).size();
+            if (d != 0) return d;
+            return x[0] != y[0] ? x[0] - y[0] : x[1] - y[1];
+        });
+        // {bloco, pedaço, primeira palavra, a, b}
+        List<int[]> spans = new ArrayList<>();
+        for (int[] q : todo) {
+            List<String> w = todoWords.get(q[2]);
+            double want = ((q[0] + 0.5) / blocks.size()) * T.size() - w.size() / 2.0;
+            int best = -1;
+            for (int k = 0; k + w.size() <= T.size(); k++) {
+                boolean ok = true;
+                for (int j = 0; ok && j < w.size(); j++) ok = !taken[k + j] && tw.get(k + j).equals(w.get(j));
+                if (ok && (best < 0 || Math.abs(k - want) < Math.abs(best - want))) best = k;
+            }
+            if (best < 0) {
+                res.get(q[0]).found = false;
+                continue;
+            }
+            for (int j = 0; j < w.size(); j++) taken[best + j] = true;
+            spans.add(new int[]{q[0], q[1], best, T.get(best)[0], T.get(best + w.size() - 1)[1]});
+        }
+        boolean all = true;
+        for (BlockPlace r : res) if (!r.dash && !r.found) all = false;
+        // Na ordem dos blocos (e dos pedaços de cada bloco), só dos blocos que acharam tudo
+        List<int[]> kept = new ArrayList<>();
+        for (int[] x : spans) if (res.get(x[0]).found) kept.add(x);
+        kept.sort((x, y) -> x[0] != y[0] ? x[0] - y[0] : x[1] - y[1]);
+        List<int[]> byPos = new ArrayList<>(kept);
+        byPos.sort((x, y) -> x[2] - y[2]);
+        java.util.Map<int[], Integer> rank = new java.util.IdentityHashMap<>();
+        for (int i = 0; i < byPos.size(); i++) rank.put(byPos.get(i), i + 1);
+        boolean reordered = false;
+        for (int i = 0; i < kept.size(); i++) {
+            int[] x = kept.get(i);
+            int r = rank.get(x);
+            if (i > 0 && r < rank.get(kept.get(i - 1))) reordered = true;
+            res.get(x[0]).spans.add(new int[]{x[3], x[4], r});
+        }
+        return new Placed(t, all, reordered, res);
+    }
+
+    /** A posição de um pedaço na frase em português: ① a ⑳, depois (21), (22)... */
+    public static String rankMark(int n) {
+        return n >= 1 && n <= 20 ? new String(Character.toChars(0x245f + n)) : "(" + n + ")";
     }
 
     /** A tradução inteira numa linha (quando as partes não se alinham com a frase). */
@@ -289,6 +437,37 @@ public final class Gloss {
         return sb;
     }
 
+    /** O azul do app bem clarinho: o fundo do bloco destacado e do pedaço dele na frase natural. */
+    static int markColor(Context c) {
+        return (Ui.color(c, R.color.translation) & 0x00FFFFFF) | 0x2E000000;
+    }
+
+    /** Os pedaços com a posição de cada um na frase em português: "Acho ① … não ③". */
+    static CharSequence withRanks(List<String> pieces, BlockPlace at) {
+        SpannableStringBuilder sb = new SpannableStringBuilder();
+        for (int k = 0; k < pieces.size(); k++) {
+            if (k > 0) sb.append(" … ");
+            sb.append(pieces.get(k));
+            int a = sb.length();
+            sb.append(rankMark(at.spans.get(k)[2]));
+            sb.setSpan(new android.text.style.RelativeSizeSpan(0.92f), a, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return sb;
+    }
+
+    /**
+     * A frase natural com o pedaço de um bloco destacado (block = -1: sem destaque). Só quando a frase é a
+     * mesma em que os pedaços foram localizados.
+     */
+    public static CharSequence wholeText(Context c, String whole, Placed placed, int block) {
+        if (placed == null || block < 0 || block >= placed.blocks.size() || !whole.equals(placed.t)) return whole;
+        SpannableStringBuilder sb = new SpannableStringBuilder(whole);
+        for (int[] x : placed.blocks.get(block).spans) {
+            sb.setSpan(new android.text.style.BackgroundColorSpan(markColor(c)), x[0], x[1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return sb;
+    }
+
     /** "Entender significado": um rótulo e o valor em negrito ("Tradução: ir embora"). */
     public static CharSequence labelled(String label, String value) {
         SpannableStringBuilder sb = new SpannableStringBuilder(label);
@@ -322,24 +501,35 @@ public final class Gloss {
             gapY = Ui.dp(c, 8);
         }
 
-        /** Mostra a frase (já com a formatação) dividida nas partes traduzidas. */
-        public void show(CharSequence rich, List<Part> parts) {
-            show(rich, parts, null, null);
+        /** Toque num bloco: qual bloco é (para destacar o pedaço dele na frase natural). */
+        public interface BlockTap {
+            void onBlock(int block);
         }
 
-        public void show(CharSequence rich, List<Part> parts, Selection sel, View.OnClickListener tap) {
-            show(rich, parts, sel, tap, false);
+        /** Os blocos mostrados e qual bloco cada um é (para o destaque). */
+        private final List<View> cols = new ArrayList<>();
+        private final List<Integer> colBlock = new ArrayList<>();
+
+        /** Mostra a frase (já com a formatação) dividida nas partes traduzidas. */
+        public void show(CharSequence rich, List<Part> parts) {
+            show(rich, parts, null, null, null, null, false, null);
         }
 
         /**
-         * Com sel (Selecionador de contexto), o inglês de cada parte pode ser selecionado; o toque
-         * simples vai para tap (copiar a frase). Com expr (Identificador de expressões), as expressões
-         * ficam sublinhadas em cima (inglês) e embaixo (português).
+         * Com placed (onde o português de cada bloco fica na frase natural), cada pedaço ganha a posição dele
+         * na frase em português quando a ordem muda. Com sel (Selecionador de contexto), o inglês de cada
+         * parte pode ser selecionado. O toque simples vai para onBlock (destacar o bloco) e depois para tap
+         * (copiar a frase); o toque longo, para longTap. Com expr (Identificador de expressões), as
+         * expressões ficam sublinhadas em cima (inglês) e embaixo (português).
          */
-        public void show(CharSequence rich, List<Part> parts, Selection sel, View.OnClickListener tap, boolean expr) {
+        public void show(CharSequence rich, List<Part> parts, Placed placed, Selection sel, View.OnClickListener tap,
+                         View.OnLongClickListener longTap, boolean expr, BlockTap onBlock) {
             removeAllViews();
+            cols.clear();
+            colBlock.clear();
             Context c = getContext();
-            int blue = Ui.color(c, R.color.translation), orange = Ui.color(c, R.color.orange), ink = Ui.color(c, R.color.ink);
+            int blue = Ui.color(c, R.color.translation), orange = Ui.color(c, R.color.orange), ink = Ui.color(c, R.color.ink), gray = Ui.color(c, R.color.note);
+            boolean numbers = placed != null && placed.all && placed.reordered;
             for (Part s : parts) {
                 int a = s.start, b = s.end;
                 while (a < b && AiPrompts.isSpace(rich.charAt(a))) a++;
@@ -353,30 +543,76 @@ public final class Gloss {
                 en.setTextColor(ink);
                 en.setTextSize(16);
                 en.setLineSpacing(0, 1.05f);
+                final int block = s.i;
+                View.OnClickListener blockTap = onBlock == null ? tap : v -> {
+                    onBlock.onBlock(block);
+                    if (tap != null) tap.onClick(v);
+                };
                 if (sel != null) {
                     selectable(en, a, b - a, sel);
-                    en.setOnClickListener(tap);
+                    en.setOnClickListener(blockTap);
                 }
                 TextView pt = new TextView(c);
-                pt.setText(s.p.trim().isEmpty() ? " " : s.p.trim());
+                String p = s.p.trim();
                 // Phrasal verbs, idioms e outras expressões em laranja; o resto no azul do app; o papel de
-                // uma palavra sem tradução, como "(pergunta)", em cinza e itálico
-                boolean role = !s.x && isRole(s.p);
-                pt.setTextColor(s.x ? orange : role ? Ui.color(c, R.color.note) : blue);
+                // uma palavra sem tradução, como "(pergunta)", em cinza e itálico; "—" (o português não diz
+                // este bloco) em cinza
+                boolean role = !s.x && isRole(p);
+                boolean dash = !role && isDash(p);
+                pt.setTextColor(role || dash ? gray : s.x ? orange : blue);
                 pt.setTextSize(13);
-                Typeface face = androidx.core.content.res.ResourcesCompat.getFont(c, s.x ? R.font.inter_bold : R.font.inter_medium);
+                Typeface face = androidx.core.content.res.ResourcesCompat.getFont(c, s.x && !dash ? R.font.inter_bold : R.font.inter_medium);
                 pt.setTypeface(face);
                 if (role) {
                     // Itálico pelo span (o Android inclina a letra, já que a fonte não tem a versão itálica)
-                    SpannableStringBuilder it = new SpannableStringBuilder(s.p.trim());
+                    SpannableStringBuilder it = new SpannableStringBuilder(p);
                     it.setSpan(new StyleSpan(Typeface.ITALIC), 0, it.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     pt.setText(it);
+                } else if (dash) {
+                    pt.setText("—");
+                } else {
+                    BlockPlace at = numbers && s.i >= 0 && s.i < placed.blocks.size() ? placed.blocks.get(s.i) : null;
+                    List<String> ps = pieceTexts(p);
+                    pt.setText(at != null && at.spans.size() == ps.size() ? withRanks(ps, at) : p.isEmpty() ? " " : p);
                 }
                 if (underline) pt.setText(underlined(pt.getText()));
                 pt.setPadding(0, Ui.dp(c, 1), 0, 0);
                 col.addView(en);
                 col.addView(pt);
+                // Nas expressões, a tradução ao pé da letra numa linha cinza pequena
+                String l = s.l == null ? "" : s.l.trim();
+                if (s.x && !l.isEmpty() && !Gpt.lettersOnly(l).equals(Gpt.lettersOnly(p))) {
+                    TextView lit = new TextView(c);
+                    SpannableStringBuilder lt = new SpannableStringBuilder("ao pé da letra: " + l);
+                    lt.setSpan(new StyleSpan(Typeface.ITALIC), 0, lt.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    lit.setText(lt);
+                    lit.setTextColor(gray);
+                    lit.setTextSize(11.5f);
+                    lit.setTag("literal");
+                    col.addView(lit);
+                }
+                if (onBlock != null) {
+                    col.setOnClickListener(blockTap);
+                    if (longTap != null) col.setOnLongClickListener(longTap);
+                }
                 addView(col);
+                cols.add(col);
+                colBlock.add(s.i);
+            }
+        }
+
+        /** Destaca o bloco (fundo azul-claro); -1 tira o destaque. */
+        public void highlight(int block) {
+            for (int i = 0; i < cols.size(); i++) {
+                View col = cols.get(i);
+                if (colBlock.get(i) == block && block >= 0) {
+                    android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+                    bg.setColor(markColor(getContext()));
+                    bg.setCornerRadius(Ui.dp(getContext(), 6));
+                    col.setBackground(bg);
+                } else {
+                    col.setBackground(null);
+                }
             }
         }
 

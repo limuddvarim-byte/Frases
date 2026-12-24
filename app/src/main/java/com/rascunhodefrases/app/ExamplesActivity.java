@@ -355,9 +355,23 @@ public class ExamplesActivity extends AppCompatActivity {
                 got[0] = g;
                 List<Gloss.Part> parts = Gloss.align(plain, g.c);
                 if (parts != null) {
-                    // Só a tradução embaixo dos blocos (sem repetir a frase inteira) e o "como entender"
-                    flow.show(styled, parts);
-                    whole.setText("");
+                    // A tradução embaixo dos blocos, a frase natural quando ela diz algo diferente (como nas
+                    // frases da lista) e o "como entender". Tocar num bloco destaca o pedaço dele na frase
+                    // natural (e copia o exemplo)
+                    String wl = Gloss.wholeLine(g.c);
+                    Gloss.Placed placed = Gloss.placePieces(g.c);
+                    Runnable[] unmark = {null};
+                    flow.show(styled, parts, placed, null, cv -> copy(plain), null, false, block -> {
+                        if (unmark[0] != null) flow.removeCallbacks(unmark[0]);
+                        flow.highlight(block);
+                        whole.setText(Gloss.wholeText(this, wl, placed, block));
+                        unmark[0] = () -> {
+                            flow.highlight(-1);
+                            whole.setText(wl);
+                        };
+                        flow.postDelayed(unmark[0], PhraseAdapter.MARK_MS);
+                    });
+                    whole.setText(wl);
                 } else {
                     whole.setText(Gloss.fullTranslation(g.c));
                 }

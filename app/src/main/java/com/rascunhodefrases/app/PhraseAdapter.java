@@ -168,6 +168,10 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
             h.card.setForeground(null);
             h.card.setTag(R.id.tag_speaking, null);
         }
+        if (h.unmark != null) {
+            h.card.removeCallbacks(h.unmark);
+            h.unmark = null;
+        }
         CharSequence rich = display(p);
         List<Gpt.Chunk> tr = showTr ? Gpt.chunksFrom(p.tr) : null;
         List<Gloss.Part> parts = tr == null ? null : Gloss.align(rich.toString(), tr);
@@ -184,13 +188,20 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
             }
         };
         View.OnClickListener tap = v -> cb.onCopy(p, h.card);
+        View.OnLongClickListener longTap = v -> {
+            cb.onMenu(p, h.card);
+            return true;
+        };
         Gloss.notSelectable(h.text);
         if (parts != null) {
             h.text.setVisibility(View.GONE);
             h.gloss.setVisibility(View.VISIBLE);
-            h.gloss.show(rich, parts, sel, tap, showExpr);
             // A frase natural embaixo de todos os blocos
             String whole = Gloss.wholeLine(tr);
+            // Onde o português de cada bloco fica na frase natural: a posição de cada pedaço quando a ordem
+            // muda, e o toque num bloco destaca o bloco e o pedaço dele na frase natural (e copia a frase)
+            Gloss.Placed placed = Gloss.placePieces(tr);
+            h.gloss.show(rich, parts, placed, sel, tap, longTap, showExpr, block -> mark(h, placed, whole, block));
             h.whole.setVisibility(whole.isEmpty() ? View.GONE : View.VISIBLE);
             h.whole.setText(whole);
         } else {
@@ -225,7 +236,24 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
         h.delete.setContentDescription("Apagar frase");
     }
 
+    /** Destaca o bloco tocado e o pedaço dele na frase natural por alguns segundos. */
+    private static void mark(VH h, Gloss.Placed placed, String whole, int block) {
+        if (h.unmark != null) h.card.removeCallbacks(h.unmark);
+        h.gloss.highlight(block);
+        if (!whole.isEmpty()) h.whole.setText(Gloss.wholeText(h.whole.getContext(), whole, placed, block));
+        h.unmark = () -> {
+            h.gloss.highlight(-1);
+            if (!whole.isEmpty()) h.whole.setText(whole);
+            h.unmark = null;
+        };
+        h.card.postDelayed(h.unmark, MARK_MS);
+    }
+
+    /** Quanto tempo o bloco tocado fica destacado. */
+    static final long MARK_MS = 3000;
+
     static final class VH extends RecyclerView.ViewHolder {
+        Runnable unmark;
         final View card;
         final TextView text, whole, notes, meaning;
         final Gloss.FlowView gloss;

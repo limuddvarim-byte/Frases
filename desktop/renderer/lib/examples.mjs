@@ -2,7 +2,7 @@
 // de cada exemplo com a palavra/expressão marcada. O ChatGPT devolve a expressão entre [[ e ]].
 // As mesmas regras do app Android (Examples.java).
 import { escapeHtml } from "./richtext.mjs";
-import { alignChunks, fullTranslation, isRole } from "./gloss.mjs";
+import { alignChunks, fullTranslation, placePieces, blockPtHtml, wholeHtml } from "./gloss.mjs";
 
 /** [chave, nome, cor] — a primeira é a padrão (o azul do app). */
 export const EX_COLORS = [
@@ -150,8 +150,8 @@ export function exampleForTranslation(text, term = "") {
 
 /**
  * HTML do exemplo traduzido: cada bloco com o inglês (com a expressão destacada) em cima e o português
- * embaixo (sem repetir a frase inteira: só uma tradução). Se os blocos não baterem com o exemplo, a tradução vai
- * inteira embaixo.
+ * embaixo, e a frase natural quando ela diz algo diferente do que está embaixo dos blocos (como nas
+ * frases da lista). Se os blocos não baterem com o exemplo, a tradução vai inteira embaixo.
  */
 export function exampleGlossHtml(text, term, mark, chunks) {
   const segs = markSegments(text, term);
@@ -174,15 +174,14 @@ export function exampleGlossHtml(text, term, mark, chunks) {
     const all = fullTranslation(chunks);
     return `<span class="ge ex-whole-en">${en(0, plain.length)}</span>${all ? `<span class="gl-full">${escapeHtml(all)}</span>` : ""}`;
   }
+  const placed = placePieces(chunks);
   let html = "";
   for (const s of parts) {
     let a = s.start, b = s.end;
     while (a < b && /\s/.test(plain[a])) a++;
     while (b > a && /\s/.test(plain[b - 1])) b--;
     if (a === b) continue;
-    const pt = escapeHtml(s.p.trim());
-    const gp = !s.x && isRole(s.p) ? "gp gn" : "gp";
-    html += `<span class="g${s.x ? " gx" : ""}"><span class="ge">${en(a, b)}</span><span class="${gp}">${pt || "&nbsp;"}</span></span>`;
+    html += `<span class="g${s.x ? " gx" : ""}" data-b="${s.i}"><span class="ge">${en(a, b)}</span>${blockPtHtml(s, placed)}</span>`;
   }
-  return html;
+  return html + wholeHtml(chunks, placed);
 }

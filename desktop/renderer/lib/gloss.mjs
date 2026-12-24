@@ -32,17 +32,20 @@ function fold(s) {
 }
 
 /**
- * Onde cada parte traduzida fica no texto da frase: [{start, end, p, x}], cobrindo a frase inteira
- * na ordem. Null se o inglês das partes não bater com a frase (aí a tradução vai inteira embaixo).
+ * Onde cada parte traduzida fica no texto da frase: [{start, end, p, x, l, i}], cobrindo a frase
+ * inteira na ordem (l = ao pé da letra; i = qual bloco é, contando só os blocos). Null se o inglês das
+ * partes não bater com a frase (aí a tradução vai inteira embaixo).
  */
 export function alignChunks(text, chunks) {
   if (!text || !Array.isArray(chunks) || !chunks.length) return null;
   const F = fold(text);
   const marks = [];
   let cur = 0;
+  let bi = -1;
   for (const c of chunks) {
     // A tradução da frase inteira não fica embaixo de nenhuma palavra
     if (c.t !== undefined) continue;
+    bi++;
     const e = fold(String(c.e || "").replace(/\*\*/g, "")).out;
     if (!e) {
       // Parte sem inglês: a tradução vai junto da parte anterior
@@ -53,7 +56,7 @@ export function alignChunks(text, chunks) {
     if (k < 0) return null;
     // Pulou palavras da frase: não serve
     if (/[\p{L}\p{N}]/u.test(F.out.slice(cur, k))) return null;
-    marks.push({ k, p: String(c.p || ""), x: c.x ? 1 : 0 });
+    marks.push({ k, p: String(c.p || ""), x: c.x ? 1 : 0, l: String(c.l || ""), i: bi });
     cur = k + e.length;
   }
   if (!marks.length || /[\p{L}\p{N}]/u.test(F.out.slice(cur))) return null;
@@ -62,6 +65,8 @@ export function alignChunks(text, chunks) {
     end: i + 1 < marks.length ? F.at[marks[i + 1].k] : text.length,
     p: m.p,
     x: m.x,
+    l: m.l,
+    i: m.i,
   }));
 }
 
@@ -98,6 +103,130 @@ export function notesHtml(nt) {
 /** "(pergunta)", "(passado)": a palavra não tem tradução e o português diz o papel dela. */
 export const isRole = (p) => /^\([^()]+\)[\s.,!?;:…"'”’]*$/u.test(String(p || "").trim());
 
+/** "—": o português não diz este bloco (como o "does" que abre uma pergunta). Sem letra nenhuma, também. */
+export const isDash = (p) => !/[\p{L}\p{N}]/u.test(String(p ?? ""));
+
+/**
+ * As palavras de um texto: [{w, a, b}], com w em minúsculas e [a, b) onde ela fica no texto. O hífen
+ * separa ("vê-las" = "vê" e "las": o "them" de "see them" é o "-las").
+ */
+function words(s) {
+  const out = [];
+  for (const m of String(s ?? "").matchAll(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu)) {
+    out.push({ w: m[0].normalize("NFC").toLowerCase().replace(/’/g, "'"), a: m.index, b: m.index + m[0].length });
+  }
+  return out;
+}
+
+/** Os pedaços da frase natural que um bloco traz: "Acho … não" são dois. */
+export function pieceTexts(p) {
+  return String(p ?? "")
+    .split(/\s*(?:…|\.\.\.)\s*/u)
+    .map((x) => x.trim())
+    .filter((x) => /[\p{L}\p{N}]/u.test(x));
+}
+
+/**
+ * Onde o português de cada bloco fica na frase natural. Devolve {t, blocks, all, reordered}: em
+ * blocks, para cada bloco (na ordem), {dash, found, spans: [{a, b, rank}]}, com [a, b) o pedaço em t e
+ * rank a posição dele na frase em português (1, 2, 3...). all = todo bloco que tem português achou o
+ * seu pedaço; reordered = o português põe os pedaços em outra ordem que o inglês. Null sem frase natural.
+ */
+export function placePieces(chunks) {
+  const t = wholeTranslation(chunks);
+  const blocks = (chunks || []).filter((c) => c && c.t === undefined);
+  if (!t || !blocks.length) return null;
+  const T = words(t);
+  const taken = new Array(T.length).fill(false);
+  const res = blocks.map((c) => ({ dash: isDash(c.p) || isRole(c.p), found: true, spans: [] }));
+  const todo = [];
+  blocks.forEach((c, bi) => {
+    if (res[bi].dash) return;
+    const ps = pieceTexts(c.p);
+    ps.forEach((x, pi) => todo.push({ bi, pi, w: words(x).map((y) => y.w) }));
+  });
+  // Os pedaços maiores primeiro: um pedaço curto ("que") não fica com palavras de um maior. Entre dois
+  // lugares possíveis, o mais perto de onde o bloco está no inglês.
+  todo.sort((x, y) => y.w.length - x.w.length || x.bi - y.bi || x.pi - y.pi);
+  for (const q of todo) {
+    const want = ((q.bi + 0.5) / blocks.length) * T.length - q.w.length / 2;
+    let best = -1;
+    for (let k = 0; k + q.w.length <= T.length; k++) {
+      let ok = true;
+      for (let j = 0; ok && j < q.w.length; j++) ok = !taken[k + j] && T[k + j].w === q.w[j];
+      if (ok && (best < 0 || Math.abs(k - want) < Math.abs(best - want))) best = k;
+    }
+    if (best < 0) {
+      res[q.bi].found = false;
+      continue;
+    }
+    for (let j = 0; j < q.w.length; j++) taken[best + j] = true;
+    res[q.bi].spans.push({ pi: q.pi, k: best, a: T[best].a, b: T[best + q.w.length - 1].b });
+  }
+  const all = res.every((r) => r.dash || r.found);
+  const spans = [];
+  for (const r of res) {
+    if (!r.found) r.spans = [];
+    r.spans.sort((x, y) => x.pi - y.pi);
+    spans.push(...r.spans);
+  }
+  [...spans].sort((x, y) => x.k - y.k).forEach((s, i) => (s.rank = i + 1));
+  const reordered = spans.some((s, i) => i > 0 && s.rank < spans[i - 1].rank);
+  return {
+    t,
+    all,
+    reordered,
+    blocks: res.map((r) => ({ dash: r.dash, found: r.found, spans: r.spans.map((s) => ({ a: s.a, b: s.b, rank: s.rank })) })),
+  };
+}
+
+/** A posição de um pedaço na frase em português: ① a ⑳, depois (21), (22)... */
+export const rankMark = (n) => (n >= 1 && n <= 20 ? String.fromCodePoint(0x245f + n) : `(${n})`);
+
+/**
+ * O português embaixo de um bloco: "—" em cinza quando o português não diz o bloco; com a posição de
+ * cada pedaço na frase em português (①, ②...) quando o português muda a ordem; e, nas expressões, a
+ * tradução ao pé da letra numa linha cinza pequena.
+ */
+export function blockPtHtml(s, placed) {
+  const p = String(s.p || "").trim();
+  let pt;
+  if (!s.x && isRole(p)) pt = `<span class="gp gn">${escapeHtml(p)}</span>`;
+  else if (isDash(p)) pt = `<span class="gp gn gd">—</span>`;
+  else {
+    const at = placed && placed.all && placed.reordered ? placed.blocks[s.i] : null;
+    const ps = pieceTexts(p);
+    const body = at && at.spans.length === ps.length
+      ? ps.map((x, k) => `${escapeHtml(x)}<span class="gord">${rankMark(at.spans[k].rank)}</span>`).join(" … ")
+      : escapeHtml(p) || "&nbsp;";
+    pt = `<span class="gp">${body}</span>`;
+  }
+  const l = String(s.l || "").trim();
+  const lit = s.x && l && lettersOnly(l) !== lettersOnly(p) ? `<span class="glit">ao pé da letra: ${escapeHtml(l)}</span>` : "";
+  return pt + lit;
+}
+
+/**
+ * A frase natural embaixo de todos os blocos, com cada pedaço marcado com o bloco de onde vem (para
+ * destacar os dois juntos). "" quando ela é igual ao que já está embaixo dos blocos.
+ */
+export function wholeHtml(chunks, placed) {
+  const whole = wholeLine(chunks);
+  if (!whole) return "";
+  if (!placed || placed.t !== whole) return `<span class="gl-whole">${escapeHtml(whole)}</span>`;
+  const marks = [];
+  placed.blocks.forEach((b, i) => b.spans.forEach((x) => marks.push({ a: x.a, b: x.b, i })));
+  marks.sort((x, y) => x.a - y.a);
+  let html = "";
+  let cur = 0;
+  for (const m of marks) {
+    if (m.a < cur) continue;
+    html += escapeHtml(whole.slice(cur, m.a)) + `<span class="wp" data-b="${m.i}">${escapeHtml(whole.slice(m.a, m.b))}</span>`;
+    cur = m.b;
+  }
+  return `<span class="gl-whole">${html}${escapeHtml(whole.slice(cur))}</span>`;
+}
+
 /** HTML da frase com a tradução embaixo de cada parte. */
 export function glossHtml(content, chunks) {
   const rt = RichText.decode(content);
@@ -106,6 +235,7 @@ export function glossHtml(content, chunks) {
     const all = fullTranslation(chunks);
     return `<span class="gl-text" data-s="0">${rt.toHTML()}</span>${all ? `<span class="gl-full">${escapeHtml(all)}</span>` : ""}`;
   }
+  const placed = placePieces(chunks);
   let html = "";
   for (const s of parts) {
     // Sem os espaços das pontas: o espaço entre as partes vem do próprio layout
@@ -114,15 +244,11 @@ export function glossHtml(content, chunks) {
     while (b > a && /\s/.test(rt.text[b - 1])) b--;
     if (a === b) continue;
     const en = rt.slice(a, b).toHTML();
-    const pt = escapeHtml(s.p.trim());
-    // O papel da palavra (sem tradução) fica em cinza e itálico
-    const gp = !s.x && isRole(s.p) ? "gp gn" : "gp";
-    // data-s: onde o inglês desta parte começa na frase (para o Selecionador de contexto)
-    html += `<span class="g${s.x ? " gx" : ""}"><span class="ge" data-s="${a}">${en}</span><span class="${gp}">${pt || "&nbsp;"}</span></span>`;
+    // data-s: onde o inglês desta parte começa na frase (para o Selecionador de contexto); data-b: qual
+    // bloco é (para destacar o pedaço dele na frase natural)
+    html += `<span class="g${s.x ? " gx" : ""}" data-b="${s.i}"><span class="ge" data-s="${a}">${en}</span>${blockPtHtml(s, placed)}</span>`;
   }
-  const whole = wholeLine(chunks);
-  if (whole) html += `<span class="gl-whole">${escapeHtml(whole)}</span>`;
-  return html;
+  return html + wholeHtml(chunks, placed);
 }
 
 /** HTML do meaning: a expressão e a explicação em inglês, em itálico. */

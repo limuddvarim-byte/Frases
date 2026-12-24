@@ -13,7 +13,7 @@ const w = (e, p, x = 0) => ({ e, p, x });
 const GLOSS = {
   "i don't know what you're talking about.": {
     t: "Não sei do que você está falando.",
-    c: [w("I don't know", "Eu não sei"), w("what", "do que"), w("you're talking about.", "você está falando.")],
+    c: [w("I don't know", "Não sei"), w("what", "do que"), w("you're talking about.", "você está falando.")],
     n: [
       { w: "don't", d: "“do” + “not”; o “do” só ajuda a negar e não se traduz." },
       { w: "talking about", d: "“talk about” é falar sobre algo; o “about” vira o “do” de “do que”." },
@@ -21,7 +21,7 @@ const GLOSS = {
   },
   "i gotta **take off** now, see ya!": {
     t: "Tenho que ir embora agora, até mais!",
-    c: [w("I gotta", "Eu tenho que"), w("take off", "ir embora", 1), w("now,", "agora,"), w("see ya!", "até mais!", 1)],
+    c: [w("I gotta", "Tenho que"), w("take off", "ir embora", 1), w("now,", "agora,"), w("see ya!", "até mais!", 1)],
     n: [
       { w: "gotta", d: "jeito falado de “got to”: ter que." },
       { w: "take off", d: "“take” (pegar) + “off” (para fora); juntas, falando de uma pessoa, querem dizer ir embora." },

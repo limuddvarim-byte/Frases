@@ -11,7 +11,7 @@ import * as ai from "../main/ai.js";
 import { Store } from "../main/store.js";
 import { Secure } from "../main/secure.js";
 import { RichText } from "../renderer/lib/richtext.mjs";
-import { alignChunks, glossHtml, meaningHtml, notesHtml, fullTranslation, wholeTranslation, wholeLine, isRole, usageSummary, fmtCount, fmtUsd } from "../renderer/lib/gloss.mjs";
+import { alignChunks, glossHtml, meaningHtml, notesHtml, fullTranslation, wholeTranslation, wholeLine, isRole, isDash, placePieces, pieceTexts, rankMark, usageSummary, fmtCount, fmtUsd } from "../renderer/lib/gloss.mjs";
 import { FAKE_KEY, fakeOpenAiFetch, calls } from "./fake-openai.mjs";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "rf-gpt-"));
@@ -89,7 +89,7 @@ test("tradução: várias frases num pedido, cada parte com o inglês e o portug
   assert.equal(got.length, 2);
   // Os blocos pela estrutura, a frase natural no fim e o "como entender"
   assert.deepEqual(got[0].c, [
-    { e: "I gotta", p: "Eu tenho que", x: 0 },
+    { e: "I gotta", p: "Tenho que", x: 0 },
     { e: "take off", p: "ir embora", x: 1 },
     { e: "now,", p: "agora,", x: 0 },
     { e: "see ya!", p: "até mais!", x: 1 },
@@ -133,6 +133,8 @@ test("blocos pela estrutura: ficam como vieram, com a frase natural no fim", () 
   assert.deepEqual(ai.chunksForLine("Go", "Vá", [{ e: "Go", p: "Vá", x: 0 }, { t: "Outra" }]), [{ e: "Go", p: "Vá", x: 0 }, { t: "Vá" }]);
   // A limpeza mantém só a primeira frase natural; lixo sai
   assert.deepEqual(ai.cleanChunks([{ e: "Go", p: "Vá", x: 0 }, { t: "  Vá  embora " }, { t: "outra" }, { t: 5 }]), [{ e: "Go", p: "Vá", x: 0 }, { t: "Vá embora" }]);
+  // O ao pé da letra de uma expressão fica guardado; vazio, não aparece
+  assert.deepEqual(ai.cleanChunks([{ e: "Get a grip!", x: 1, l: " pegue  um aperto ", p: "Se controla!" }, { e: "Go", x: 0, l: "", p: "Vá" }]), [{ e: "Get a grip!", p: "Se controla!", x: 1, l: "pegue um aperto" }, { e: "Go", p: "Vá", x: 0 }]);
   assert.equal(ai.cleanChunks([{ t: "só a frase" }]), null);
   assert.equal(ai.cleanChunks("x"), null);
   assert.equal(ai.cleanMeaning([{ w: "", d: "x" }]), null);
@@ -142,18 +144,23 @@ test("blocos pela estrutura: ficam como vieram, com a frase natural no fim", () 
   assert.match(ai.TRANSLATE_PROMPT, /what the speaker really means here: the intention, not the words/);
   assert.match(ai.TRANSLATE_PROMPT, /the structures the learner needs to understand this line, compared with Portuguese/);
   assert.match(ai.TRANSLATE_PROMPT, /in the form "em inglês \.\.\.; em português \.\.\."/);
-  assert.match(ai.TRANSLATE_PROMPT, /together they are a complete translation of the line, in the English order/);
   assert.match(ai.TRANSLATE_PROMPT, /A sentence of more than three words is never one block/);
-  assert.match(ai.TRANSLATE_PROMPT, /never change a meaning to make them sound better/);
-  assert.deepEqual(ai.TRANSLATE_SCHEMA.properties.l.items.required, ["i", "s", "n", "c", "t"]);
-  // O ChatGPT escreve os campos nessa ordem: primeiro o que a pessoa quis dizer ("s", não é guardado), depois
-  // as estruturas, os blocos e por fim a frase inteira: tudo segue o sentido de verdade
-  assert.deepEqual(Object.keys(ai.TRANSLATE_SCHEMA.properties.l.items.properties), ["i", "s", "n", "c", "t"]);
+  // O português de cada bloco é copiado da frase natural: juntos, eles formam a frase natural
+  assert.match(ai.TRANSLATE_PROMPT, /In "p" copy from "t" the words that say what this block says, exactly as they are written in "t"/);
+  assert.match(ai.TRANSLATE_PROMPT, /joined by " … " \("I don't think" = "Acho … não" in "Acho que ele não vem\."\)/);
+  assert.match(ai.TRANSLATE_PROMPT, /gets "p" "—" \("Does" = "—"\)/);
+  assert.match(ai.TRANSLATE_PROMPT, /then "l" is its word-by-word translation/);
+  assert.deepEqual(ai.TRANSLATE_SCHEMA.properties.l.items.required, ["i", "s", "n", "t", "c"]);
+  // O ChatGPT escreve os campos nessa ordem: o que a pessoa quis dizer ("s", não é guardado), as
+  // estruturas, a frase natural e por fim os blocos, que copiam dela o seu pedaço
+  assert.deepEqual(Object.keys(ai.TRANSLATE_SCHEMA.properties.l.items.properties), ["i", "s", "n", "t", "c"]);
+  // Em cada bloco, a expressão (x) e o ao pé da letra (l) antes do português
+  assert.deepEqual(Object.keys(ai.TRANSLATE_SCHEMA.properties.l.items.properties.c.items.properties), ["e", "x", "l", "p"]);
   // Os exemplos das frases que o usuário mostrou
-  assert.match(ai.TRANSLATE_PROMPT, /"It could" = "Isso pode"; "add up to" = "somar" \(x 1\)/);
-  assert.match(ai.TRANSLATE_PROMPT, /"We're gonna" = "Vamos"; "get you cleaned up\." = "te limpar\." \(x 1\)/);
+  assert.match(ai.TRANSLATE_PROMPT, /"It could" = "Isso pode"; "add up to" = "somar" \(x 1, l "adicionar para cima até"\)/);
+  assert.match(ai.TRANSLATE_PROMPT, /"We're gonna" = "Vamos"; "get you cleaned up\." = "te limpar\." \(x 1/);
   assert.match(ai.TRANSLATE_PROMPT, /"all the fuckin' padlocks\?" = "tantos malditos cadeados\?"/);
-  assert.match(ai.TRANSLATE_PROMPT, /"beat the pants off me" = "me dado uma surra" \(x 1\)/);
+  assert.match(ai.TRANSLATE_PROMPT, /"beat the pants off me" = "me dado uma surra" \(x 1, l "bater as calças de mim"\)/);
   assert.deepEqual(ai.TRANSLATE_SCHEMA.properties.l.items.properties.n.items.required, ["w", "d"]);
 });
 
@@ -210,7 +217,7 @@ test("tradução alinhada embaixo de cada parte, com a formatação do inglês",
   assert.deepEqual(parts.map((p) => [p.start, p.end]), [[0, 8], [8, 17], [17, 22], [22, 29]]);
   const html = glossHtml(c, chunks);
   assert.equal((html.match(/class="g /g) || []).length + (html.match(/class="g"/g) || []).length, 4);
-  assert.match(html, /<span class="g gx"><span class="ge" data-s="8"><span style="font-weight:700">take off<\/span><\/span><span class="gp">ir embora<\/span><\/span>/);
+  assert.match(html, /<span class="g gx" data-b="1"><span class="ge" data-s="8"><span style="font-weight:700">take off<\/span><\/span><span class="gp">ir embora<\/span><\/span>/);
   // Aspas trocadas pelo ChatGPT ainda batem
   assert.ok(alignChunks("Don’t do that", [{ e: "Don't", p: "Não", x: 0 }, { e: "do that", p: "faça isso", x: 0 }]));
   // Faltou um pedaço: a tradução vai inteira embaixo da frase (a natural, se houver)
@@ -219,7 +226,7 @@ test("tradução alinhada embaixo de cada parte, com a formatação do inglês",
   assert.match(glossHtml(content("Don't do that"), [{ e: "Don't", p: "Não", x: 0 }, { t: "Não faça isso" }]), /gl-full">Não faça isso</);
   assert.equal(fullTranslation(chunks), "Eu tenho que ir embora agora, até mais!");
   // A frase natural embaixo de todos os blocos, só quando diz algo diferente dos blocos juntos
-  assert.match(glossHtml(c, [...chunks, { t: "Tenho que ir embora agora, até mais!" }]), /<span class="gl-whole">Tenho que ir embora agora, até mais!<\/span>$/);
+  assert.match(glossHtml(c, [...chunks, { t: "Tenho que ir embora agora, até mais!" }]), /<span class="gl-whole">Tenho que <span class="wp" data-b="1">ir embora<\/span> <span class="wp" data-b="2">agora<\/span>, <span class="wp" data-b="3">até mais<\/span>!<\/span>$/);
   assert.doesNotMatch(glossHtml(c, [...chunks, { t: "Eu tenho que ir embora agora, até mais!" }]), /gl-whole/, "a mesma tradução não aparece duas vezes");
   // Um bloco só com a mesma tradução também não se repete
   assert.doesNotMatch(glossHtml(content("Hi"), [{ e: "Hi", p: "Oi", x: 0 }, { t: "Oi." }]), /gl-whole/);
@@ -234,17 +241,63 @@ test("traduções antigas palavra por palavra: a frase natural embaixo; o papel 
   assert.deepEqual(parts.map((p) => p.p), ["Ela", "tem", "um", "vermelho", "carro."]);
   assert.equal(wholeLine(car), "Ela tem um carro vermelho.");
   const html = glossHtml(content("She has a red car."), car);
-  assert.match(html, /<span class="ge" data-s="10"><span>red<\/span><\/span><span class="gp">vermelho<\/span>/);
-  assert.match(html, /<span class="gl-whole">Ela tem um carro vermelho\.<\/span>$/);
+  // O português muda a ordem: cada pedaço com a posição dele na frase natural
+  assert.match(html, /<span class="ge" data-s="10"><span>red<\/span><\/span><span class="gp">vermelho<span class="gord">⑤<\/span><\/span>/);
+  assert.match(html, /<span class="gp">carro\.<span class="gord">④<\/span><\/span>/);
+  assert.match(html, /<span class="gl-whole"><span class="wp" data-b="0">Ela<\/span> .*<span class="wp" data-b="4">carro<\/span> <span class="wp" data-b="3">vermelho<\/span>\.<\/span>$/);
   // Sem tradução no português: o papel entre parênteses, em cinza e itálico
   const q = [{ e: "Does", p: "(pergunta)", x: 0 }, { e: "she", p: "ela", x: 0 }, { e: "know", p: "conhece", x: 0 }, { e: "you?", p: "você?", x: 0 }, { t: "Ela conhece você?" }];
   const qh = glossHtml(content("Does she know you?"), q);
   assert.match(qh, /<span class="gp gn">\(pergunta\)<\/span>/);
-  assert.match(qh, /gl-whole">Ela conhece você\?</);
+  assert.match(qh, /gl-whole"><span class="wp" data-b="1">Ela<\/span> <span class="wp" data-b="2">conhece<\/span> <span class="wp" data-b="3">você<\/span>\?</);
   assert.ok(isRole("(passado)") && isRole(" (pergunta)? "));
   assert.ok(!isRole("(eu) vou") && !isRole("vou") && !isRole("()"));
   assert.equal(wholeTranslation(q), "Ela conhece você?");
   assert.equal(wholeTranslation(car.slice(0, 5)), "");
+});
+
+test("cada bloco com o seu pedaço da frase natural: a posição quando a ordem muda, o traço e o ao pé da letra", () => {
+  // "I don't think" vira dois pedaços ("Acho" e "não"); o "não" fica depois do "ele"
+  const think = [w2("I don't think", "Acho … não"), w2("he's coming.", "ele … vem."), { t: "Acho que ele não vem." }];
+  const pl = placePieces(think);
+  assert.equal(pl.all, true);
+  assert.equal(pl.reordered, true);
+  assert.deepEqual(pl.blocks.map((b) => b.spans.map((x) => [pl.t.slice(x.a, x.b), x.rank])), [[["Acho", 1], ["não", 3]], [["ele", 2], ["vem", 4]]]);
+  const th = glossHtml(content("I don't think he's coming."), think);
+  assert.match(th, /<span class="gp">Acho<span class="gord">①<\/span> … não<span class="gord">③<\/span><\/span>/);
+  assert.match(th, /<span class="gl-whole"><span class="wp" data-b="0">Acho<\/span> que <span class="wp" data-b="1">ele<\/span> <span class="wp" data-b="0">não<\/span> <span class="wp" data-b="1">vem<\/span>\.<\/span>$/);
+  // A preposição que vai para a frente: "about" é o "do" do começo
+  const about = [w2("I don't know", "Não sei"), w2("what", "que"), w2("you're talking", "você está falando."), w2("about.", "do"), { t: "Não sei do que você está falando." }];
+  assert.deepEqual(placePieces(about).blocks.map((b) => b.spans[0].rank), [1, 3, 4, 2]);
+  // Mesma ordem do inglês: sem números, e a frase natural não se repete
+  const same = [w2("Does", "—"), w2("she know", "Ela sabe"), w2("your name?", "o seu nome?"), { t: "Ela sabe o seu nome?" }];
+  const sp = placePieces(same);
+  assert.equal(sp.reordered, false);
+  assert.equal(sp.blocks[0].dash, true);
+  const sh = glossHtml(content("Does she know your name?"), same);
+  assert.match(sh, /<span class="ge" data-s="0"><span>Does<\/span><\/span><span class="gp gn gd">—<\/span>/);
+  assert.doesNotMatch(sh, /gord|gl-whole/);
+  // O hífen separa: o "them" de "see them" é o "-las" de "vê-las"
+  assert.equal(placePieces([w2("I can see", "eu possa vê"), w2("them!", "-las!"), { t: "Mãos onde eu possa vê-las!" }]).all, true);
+  // Um pedaço que não está na frase natural: sem números (não dá para dizer onde ele fica)
+  const off = [w2("It could", "Pode ser"), w2("add up to", "somar", 1), { t: "Isso pode somar." }];
+  assert.equal(placePieces(off).all, false);
+  assert.doesNotMatch(glossHtml(content("It could add up to"), off), /gord/);
+  // A palavra repetida vai para o lugar mais perto do bloco no inglês
+  assert.deepEqual(placePieces([w2("a", "que"), w2("b", "que"), { t: "Acho que sim, mas que coisa." }]).blocks.map((b) => b.spans[0].rank), [1, 2]);
+  // Sem frase natural (traduções antigas): nada a localizar
+  assert.equal(placePieces([w2("Hi", "Oi")]), null);
+  assert.equal(rankMark(1), "①");
+  assert.equal(rankMark(20), "⑳");
+  assert.equal(rankMark(21), "(21)");
+  assert.deepEqual(pieceTexts("Acho … não"), ["Acho", "não"]);
+  assert.deepEqual(pieceTexts("Espera..."), ["Espera"]);
+  assert.ok(isDash("—") && isDash(" - ") && isDash(".") && isDash("") && !isDash("não"));
+  // Ao pé da letra: só nas expressões, e só quando diz algo diferente do português
+  const lit = [{ e: "Get a grip!", p: "Se controla!", x: 1, l: "pegue um aperto" }, { t: "Se controla!" }];
+  assert.match(glossHtml(content("Get a grip!"), lit), /<span class="gp">Se controla!<\/span><span class="glit">ao pé da letra: pegue um aperto<\/span>/);
+  assert.doesNotMatch(glossHtml(content("Get a grip!"), [{ ...lit[0], l: "Se controla" }, lit[1]]), /glit/);
+  assert.doesNotMatch(glossHtml(content("Get a grip!"), [{ ...lit[0], x: 0 }, lit[1]]), /glit/);
 });
 
 test("como entender em HTML: a parte em negrito e a explicação, sem HTML solto", () => {
@@ -345,7 +398,7 @@ test("chave da OpenAI separada; a chave antiga da Anthropic sai ao salvar", () =
 });
 
 /** Resumo das instruções (o mesmo no teste do Android). */
-const GPT_PROMPTS_HASH = "43de90fec4227909";
+const GPT_PROMPTS_HASH = "84e6c68b02ce10a3";
 
 // ---------- Identificador de expressões e Selecionador de contexto ----------
 
@@ -461,7 +514,7 @@ test("store: explicações antigas do Identificador continuam sincronizadas; os 
 });
 
 test("tradução em HTML: as expressões marcadas para o Identificador sublinhar pelo CSS", () => {
-  assert.match(glossHtml(content("I gotta take off now"), [{ e: "I gotta", p: "Eu tenho que", x: 0 }, { e: "take off now", p: "ir embora agora", x: 1 }]), /<span class="g gx"><span class="ge" data-s="8">/);
+  assert.match(glossHtml(content("I gotta take off now"), [{ e: "I gotta", p: "Eu tenho que", x: 0 }, { e: "take off now", p: "ir embora agora", x: 1 }]), /<span class="g gx" data-b="1"><span class="ge" data-s="8">/);
   // Cada parte em inglês diz onde começa na frase (para a seleção)
   const html = glossHtml(content("I gotta take off now"), [{ e: "I gotta", p: "Eu tenho que", x: 0 }, { e: "take off now", p: "ir embora agora", x: 1 }]);
   assert.match(html, /<span class="ge" data-s="0"><span>I gotta<\/span><\/span>/);
@@ -600,7 +653,7 @@ function scripted(answers) {
 }
 
 const DIE = "They're about to die. They should be scared.";
-const dieBlocks = [w2("They're about to", "Eles estão prestes a"), w2("die.", "morrer."), w2("They should be", "Eles deveriam estar"), w2("scared.", "com medo.")];
+const dieBlocks = [w2("They're about to", "Eles estão prestes a"), w2("die.", "morrer."), w2("They should be", "Deveriam estar"), w2("scared.", "com medo.")];
 function w2(e, p, x = 0) {
   return { e, p, x };
 }
@@ -626,6 +679,8 @@ test("conferência da tradução: blocos que cobrem a frase toda, frase natural 
   // Um bloco perdeu o "não": diria o contrário da frase
   const off = [w2("Back off!", "Cai fora!"), w2("This is", "Isso é"), w2("none of your business.", "da sua conta.", 1)];
   assert.deepEqual(ai.checkTranslation("Back off! This is none of your business.", c(off, "Cai fora! Isso não é da sua conta.")), { grade: 1, why: "negation" });
+  // O português de um bloco que não está na frase natural: pede de novo
+  assert.deepEqual(ai.checkTranslation(DIE, c([...dieBlocks.slice(0, 2), w2("They should be", "Eles deveriam estar"), dieBlocks[3]], "Eles estão prestes a morrer. Deveriam estar com medo.")), { grade: 1, why: "piece" });
   // O "não" só na frase natural de uma expressão que não tem "not" no inglês: está certa
   assert.equal(ai.checkTranslation("Nice try.", c([w2("Nice try.", "Boa tentativa.", 1)], "Boa tentativa, mas não.")).grade, 2);
   assert.equal(ai.checkTranslation("I can't wait.", c([w2("I can't wait.", "Mal posso esperar.", 1)], "Mal posso esperar.")).grade, 2);
@@ -669,6 +724,20 @@ test("tradução que continua cortada: fica sem tradução (meia tradução ensi
   assert.deepEqual(got2[0].c, dieBlocks);
   // No primeiro pedido, o erro vale
   await assert.rejects(ai.translateLines(FAKE_KEY, [DIE], { fetchImpl: scripted([new Error("offline")]).fetchImpl }), /Sem conexão/);
+});
+
+test("pedaço que não está na frase natural: pede de novo; se continuar, fica como veio", async () => {
+  const t = "Eles estão prestes a morrer. Deveriam estar com medo.";
+  const bad = { l: [{ i: 1, t, c: [...dieBlocks.slice(0, 2), w2("They should be", "Eles deveriam estar"), dieBlocks[3]], n: [] }] };
+  const good = { l: [{ i: 1, t, c: dieBlocks, n: [] }] };
+  const s = scripted([bad, good]);
+  const got = await ai.translateLines(FAKE_KEY, [DIE], { fetchImpl: s.fetchImpl });
+  assert.match(s.asked[1], /Line 1 again: your last answer for line 1 was wrong because a "p" was not copied from "t"/);
+  assert.deepEqual(got[0].c, [...dieBlocks, { t }]);
+  const s2 = scripted([bad, bad, bad]);
+  const got2 = await ai.translateLines(FAKE_KEY, [DIE], { fetchImpl: s2.fetchImpl });
+  assert.equal(s2.asked.length, 3);
+  assert.deepEqual(got2[0].c, [...bad.l[0].c, { t }]);
 });
 
 test("bloco que perdeu o 'não': pede de novo; se continuar, ficam os blocos e a frase natural", async () => {

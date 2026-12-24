@@ -114,7 +114,10 @@ final class FakeOpenAi implements OpenAi.Http {
         return a;
     }
 
-    /** A tradução de uma linha: os blocos pela estrutura, a frase natural e o "como entender": {t, c, n}. */
+    /**
+     * A tradução de uma linha: os blocos pela estrutura (o português de cada um é um pedaço da frase
+     * natural), a frase natural e o "como entender": {t, c, n}.
+     */
     private static JSONObject line(String t, JSONArray n, JSONObject... c) throws JSONException {
         JSONArray a = new JSONArray();
         for (JSONObject k : c) a.put(k);
@@ -137,13 +140,13 @@ final class FakeOpenAi implements OpenAi.Http {
             return line("Não sei do que você está falando.",
                     notes("don't", "“do” + “not”; o “do” só ajuda a negar e não se traduz.",
                             "talking about", "“talk about” é falar sobre algo; o “about” vira o “do” de “do que”."),
-                    chunk("I don't know", "Eu não sei", 0), chunk("what", "do que", 0), chunk("you're talking about.", "você está falando.", 0));
+                    chunk("I don't know", "Não sei", 0), chunk("what", "do que", 0), chunk("you're talking about.", "você está falando.", 0));
         }
         if (low.equals("i gotta **take off** now, see ya!")) {
             return line("Tenho que ir embora agora, até mais!",
                     notes("gotta", "jeito falado de “got to”: ter que.",
                             "take off", "“take” (pegar) + “off” (para fora); juntas, falando de uma pessoa, querem dizer ir embora."),
-                    chunk("I gotta", "Eu tenho que", 0), chunk("take off", "ir embora", 1), chunk("now,", "agora,", 0), chunk("see ya!", "até mais!", 1));
+                    chunk("I gotta", "Tenho que", 0), chunk("take off", "ir embora", 1), chunk("now,", "agora,", 0), chunk("see ya!", "até mais!", 1));
         }
         if (low.equals("it's not **rocket science**, you know.")) {
             return line("Não é nenhum bicho de sete cabeças, sabe?",

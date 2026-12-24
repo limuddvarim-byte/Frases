@@ -1617,7 +1617,7 @@ public class ScreensTest {
                         if (w.equals("ir embora")) {
                             assertEquals("expressão em laranja", orange, pt.getCurrentTextColor());
                             seen++;
-                        } else if (w.equals("Eu tenho que") || w.equals("agora,")) {
+                        } else if (w.equals("Tenho que") || w.equals("agora,")) {
                             assertEquals("o resto no azul do app", blue, pt.getCurrentTextColor());
                             seen++;
                         }
@@ -1722,10 +1722,28 @@ public class ScreensTest {
                 TextView red = (TextView) ((android.view.ViewGroup) flow.getChildAt(3)).getChildAt(0);
                 TextView vermelho = (TextView) ((android.view.ViewGroup) flow.getChildAt(3)).getChildAt(1);
                 assertEquals("red", red.getText().toString());
-                assertEquals("vermelho", vermelho.getText().toString());
+                // O português muda a ordem: cada pedaço com a posição dele na frase natural
+                assertEquals("vermelho⑤", vermelho.getText().toString());
+                assertEquals("carro.④", ((TextView) ((android.view.ViewGroup) flow.getChildAt(4)).getChildAt(1)).getText().toString());
                 TextView whole = carCard.findViewById(R.id.wholeText);
                 assertEquals(View.VISIBLE, whole.getVisibility());
                 assertEquals("Ela tem um carro vermelho.", whole.getText().toString());
+                // Tocar num bloco: ele e o pedaço dele na frase natural ficam destacados, e a frase é copiada
+                android.content.ClipboardManager cm = a.getSystemService(android.content.ClipboardManager.class);
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("x", "nada"));
+                flow.getChildAt(3).performClick();
+                assertEquals("She has a red car.", cm.getPrimaryClip().getItemAt(0).getText().toString());
+                assertNotNull(flow.getChildAt(3).getBackground());
+                assertNull(flow.getChildAt(4).getBackground());
+                android.text.style.BackgroundColorSpan[] hl = ((Spanned) whole.getText()).getSpans(0, whole.length(), android.text.style.BackgroundColorSpan.class);
+                assertEquals(1, hl.length);
+                assertEquals("vermelho", whole.getText().subSequence(((Spanned) whole.getText()).getSpanStart(hl[0]), ((Spanned) whole.getText()).getSpanEnd(hl[0])).toString());
+                // Alguns segundos depois, o destaque some
+                org.robolectric.shadows.ShadowLooper.idleMainLooper(PhraseAdapter.MARK_MS + 100, java.util.concurrent.TimeUnit.MILLISECONDS);
+                assertNull(flow.getChildAt(3).getBackground());
+                assertFalse(whole.getText() instanceof Spanned && ((Spanned) whole.getText()).getSpans(0, whole.length(), android.text.style.BackgroundColorSpan.class).length > 0);
+                // Segurar um bloco abre o menu da frase, como segurar o cartão
+                assertTrue(flow.getChildAt(1).performLongClick());
                 assertEquals(Ui.color(a, R.color.translation), whole.getCurrentTextColor());
                 // Embaixo das palavras e em cima do meaning
                 android.view.ViewGroup box = (android.view.ViewGroup) whole.getParent();
@@ -1880,7 +1898,8 @@ public class ScreensTest {
                         if (underlined(en)) underlined.add(en.getText() + " = " + pt.getText());
                     }
                     assertEquals(Arrays.asList("take off = ir embora", "see ya! = até mais!"), underlined);
-                    assertEquals("Tenho que ir embora agora, até mais!", ((TextView) card.findViewById(R.id.wholeText)).getText().toString());
+                    // Os blocos já formam a frase natural, na mesma ordem: ela não se repete embaixo
+                    assertEquals(View.GONE, card.findViewById(R.id.wholeText).getVisibility());
                     // Sem o Selecionador, o texto não é selecionável
                     TextView en = (TextView) ((android.view.ViewGroup) flow.getChildAt(0)).getChildAt(0);
                     assertFalse(en.isTextSelectable());
