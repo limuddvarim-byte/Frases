@@ -20,6 +20,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 
+import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -40,6 +41,15 @@ import java.util.List;
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class ScreenshotTest {
+    /** RF_THEME=amoled: as mesmas fotos no tema Preto AMOLED (na pasta screenshots-amoled). */
+    private static final String THEME = System.getenv("RF_THEME") == null ? "light" : System.getenv("RF_THEME");
+    private static final String DIR = "light".equals(THEME) ? "build/screenshots" : "build/screenshots-" + THEME;
+
+    @Before
+    public void theme() {
+        Prefs.get(ApplicationProvider.getApplicationContext()).setTheme(THEME);
+    }
+
 
     private static void idle() {
         Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2));
@@ -49,9 +59,9 @@ public class ScreenshotTest {
         View root = v.getRootView();
         Bitmap b = Bitmap.createBitmap(root.getWidth(), root.getHeight(), Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
-        c.drawColor(Color.WHITE);
+        c.drawColor("light".equals(THEME) ? Color.WHITE : Color.BLACK);
         root.draw(c);
-        File dir = new File("build/screenshots");
+        File dir = new File(DIR);
         //noinspection ResultOfMethodCallIgnored
         dir.mkdirs();
         try (FileOutputStream os = new FileOutputStream(new File(dir, name + ".png"))) {
@@ -63,7 +73,7 @@ public class ScreenshotTest {
         View root = v.getRootView();
         Bitmap b = Bitmap.createBitmap(root.getWidth(), root.getHeight(), Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
-        c.drawColor(Color.WHITE);
+        c.drawColor("light".equals(THEME) ? Color.WHITE : Color.BLACK);
         root.draw(c);
         android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         p.setColor(0xFF1F2329);
@@ -72,7 +82,7 @@ public class ScreenshotTest {
         p.setTextSize(42);
         p.setTextAlign(android.graphics.Paint.Align.CENTER);
         c.drawText("(teclado)", root.getWidth() / 2f, root.getHeight() - ime / 2f, p);
-        File dir = new File("build/screenshots");
+        File dir = new File(DIR);
         //noinspection ResultOfMethodCallIgnored
         dir.mkdirs();
         try (FileOutputStream os = new FileOutputStream(new File(dir, name + ".png"))) {
@@ -721,7 +731,7 @@ public class ScreenshotTest {
                     Canvas sc2 = new Canvas(small);
                     sc2.drawColor(Color.LTGRAY);
                     keyDecor.draw(sc2);
-                    try (FileOutputStream os = new FileOutputStream(new File("build/screenshots", "6f2_chave_com_teclado.png"))) {
+                    try (FileOutputStream os = new FileOutputStream(new File(DIR, "6f2_chave_com_teclado.png"))) {
                         small.compress(Bitmap.CompressFormat.PNG, 100, os);
                     }
                     ShadowDialog.getLatestDialog().dismiss();

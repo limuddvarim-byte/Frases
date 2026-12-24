@@ -9,7 +9,19 @@
     <color name="surface">#F7F8FA</color>
     <color name="chip">#F2F3F6</color>
     <color name="outline">#C9CDD6</color>
+    <!-- Branco nos dois temas (telas da imagem, que são sempre escuras) -->
     <color name="white">#FFFFFF</color>
+    <!-- Fundo das telas; o que flutua por cima (menus, diálogos) e o contorno disso; opção escolhida num grupo -->
+    <color name="bg">#FFFFFF</color>
+    <color name="raised">#FFFFFF</color>
+    <color name="raised_line">#00FFFFFF</color>
+    <color name="seg">#FFFFFF</color>
+    <!-- Texto em cima de azul, verde, laranja e ink -->
+    <color name="on_accent">#FFFFFF</color>
+    <color name="ripple">#1416181D</color>
+    <color name="handle">#D5D8DF</color>
+    <color name="menu_scrim">#4D16181D</color>
+    <color name="warn">#B45309</color>
     <color name="blue">#2557D6</color>
     <color name="blue_dark">#1A43AD</color>
     <color name="blue_tint">#E8EEFC</color>

@@ -616,6 +616,16 @@ public final class Prefs {
     }
 
     // Aparência
+    /** Tema: "light", "amoled" (preto puro) ou "auto" (segue o sistema). */
+    public String theme() {
+        return s.getString("theme", Night.LIGHT);
+    }
+
+    public void setTheme(String v) {
+        s.edit().putString("theme", v).apply();
+        Night.apply(v);
+    }
+
     public boolean animations() {
         return s.getBoolean("animations", true);
     }

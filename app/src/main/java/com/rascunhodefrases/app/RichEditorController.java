@@ -259,6 +259,15 @@ public final class RichEditorController {
         updateToolbar();
     }
 
+    /** Depois que o sistema refaz a tela: as cores voltam como spans comuns, que não seguem o tema. */
+    public void themeColors() {
+        Editable e = et.getText();
+        if (e == null || !Night.on) return;
+        restoring = true;
+        Fmt.read(e).write(e);
+        restoring = false;
+    }
+
     public void append(CharSequence cs) {
         SpannableStringBuilder sb = content();
         int end = sb.length();
@@ -641,7 +650,7 @@ public final class RichEditorController {
         for (int i = 0; i < TEXT_COLORS.length; i++) {
             int c = TEXT_COLORS[i];
             View v = swatch(c == 0 ? new SwatchDrawable(SwatchDrawable.KIND_COLOR, Ui.color(activity, R.color.ink), density)
-                    : new SwatchDrawable(SwatchDrawable.KIND_COLOR, c, density), TEXT_COLOR_NAMES[i]);
+                    : new SwatchDrawable(SwatchDrawable.KIND_COLOR, Night.fg(c), density), TEXT_COLOR_NAMES[i]);
             v.setOnClickListener(x -> setColor(c, x));
             colorRow.addView(v);
             colorViews.add(v);
@@ -652,7 +661,7 @@ public final class RichEditorController {
 
         for (int i = 0; i < HIGHLIGHTS.length; i++) {
             int c = HIGHLIGHTS[i];
-            View v = swatch(new SwatchDrawable(c == 0 ? SwatchDrawable.KIND_NONE : SwatchDrawable.KIND_COLOR, c, density), HIGHLIGHT_NAMES[i]);
+            View v = swatch(new SwatchDrawable(c == 0 ? SwatchDrawable.KIND_NONE : SwatchDrawable.KIND_COLOR, Night.bg(c), density), HIGHLIGHT_NAMES[i]);
             v.setOnClickListener(x -> setHighlight(c, x));
             highlightRow.addView(v);
             highlightViews.add(v);
@@ -690,7 +699,7 @@ public final class RichEditorController {
             int m = Ui.dp(activity, 5);
             lp.setMargins(m, m, m, m);
             v.setLayoutParams(lp);
-            SwatchDrawable d = new SwatchDrawable(SwatchDrawable.KIND_COLOR, c, density);
+            SwatchDrawable d = new SwatchDrawable(SwatchDrawable.KIND_COLOR, Night.fg(c), density);
             d.setSelectedState(c == lastCustomColor);
             v.setBackground(d);
             v.setContentDescription(String.format("Cor #%06X", c & 0xFFFFFF));
@@ -762,7 +771,7 @@ public final class RichEditorController {
             if ((s.getSpanFlags(span) & Spanned.SPAN_COMPOSING) != 0) return false;
             Class<?> c = span.getClass();
             return c == StyleSpan.class || c == UnderlineSpan.class || c == StrikethroughSpan.class
-                    || c == ForegroundColorSpan.class || c == BackgroundColorSpan.class || c == RelativeSizeSpan.class;
+                    || c == ForegroundColorSpan.class || c == BackgroundColorSpan.class || c == Night.Ink.class || c == Night.Mark.class || c == RelativeSizeSpan.class;
         }
 
         static Fmt read(Spanned s) {
@@ -806,14 +815,14 @@ public final class RichEditorController {
             while (i < len) {
                 int j = i;
                 while (j < len && fg[j] == fg[i]) j++;
-                if (fg[i] != 0) s.setSpan(new ForegroundColorSpan(fg[i]), i, j, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                if (fg[i] != 0) s.setSpan(new Night.Ink(fg[i]), i, j, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 i = j;
             }
             i = 0;
             while (i < len) {
                 int j = i;
                 while (j < len && bg[j] == bg[i]) j++;
-                if (bg[i] != 0) s.setSpan(new BackgroundColorSpan(bg[i]), i, j, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                if (bg[i] != 0) s.setSpan(new Night.Mark(bg[i]), i, j, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 i = j;
             }
             i = 0;

@@ -26,6 +26,8 @@ const DEFAULT_SETTINGS = {
   offlineFix: false,
   mergeLines: true,
   animations: true,
+  // "light", "amoled" (preto puro) ou "auto" (segue o sistema)
+  theme: "light",
   alwaysOnTop: false,
   startAtLogin: false,
   // Áudio das frases (ElevenLabs): ligado/desligado e a voz escolhida

@@ -1,8 +1,9 @@
 // Tela do Rascunho de Frases no computador: contadores, editor, lista, revisão com IA,
 // leitor de texto de imagens, configurações (com a sincronização) e bloqueio por PIN.
 import {
+  themed,
   RichText, TEXT_COLORS, TEXT_COLOR_NAMES, HIGHLIGHTS, HIGHLIGHT_NAMES, CUSTOM, SIZES, SIZE_NAMES,
-  css, toHex, fromHex, escapeHtml, styleCss,
+  toHex, fromHex, escapeHtml, styleCss,
 } from "./lib/richtext.mjs";
 import * as wd from "./lib/worddiff.mjs";
 import { counters, allTime, activeList, dayGroups, todayLabel, weekdayOf, LEARNED, DELETED } from "./lib/stats.mjs";
@@ -691,9 +692,9 @@ function updateToolbar(st) {
   ui.fU.classList.toggle("on", !!st.u);
   ui.fX.classList.toggle("on", !!st.x);
   ui.fSize.classList.toggle("on", st.sz !== undefined && Math.abs(st.sz - 1) > 0.001);
-  ui.colorLine.style.background = st.fg === undefined ? "linear-gradient(90deg,#2557d6,#c2410c,#0f766e)" : st.fg ? css(st.fg) : "";
+  ui.colorLine.style.background = st.fg === undefined ? "linear-gradient(90deg,#2557d6,#c2410c,#0f766e)" : st.fg ? themed(st.fg) : "";
   ui.hlLine.classList.toggle("none", !st.bg && st.bg !== undefined);
-  ui.hlLine.style.background = st.bg === undefined ? "linear-gradient(90deg,#ffe58f,#bbf7d0,#bfdbfe)" : st.bg ? css(st.bg) : "";
+  ui.hlLine.style.background = st.bg === undefined ? "linear-gradient(90deg,#ffe58f,#bbf7d0,#bfdbfe)" : st.bg ? themed(st.bg, true) : "";
   for (const [b, on] of [[ui.fB, st.b], [ui.fI, st.i], [ui.fU, st.u], [ui.fX, st.x]]) b.setAttribute("aria-pressed", String(!!on));
   updateEditorMeta();
 }
@@ -716,7 +717,7 @@ function colorPop(anchor, attr) {
         type: "button",
         title: name,
         "aria-label": name,
-        style: v ? `background:${css(v)}` : attr === "fg" ? "background:#16181d" : "",
+        style: v ? `background:${themed(v, attr === "bg")}` : attr === "fg" ? "background:var(--ink)" : "",
         onclick: () => pick(v),
       },
     );
@@ -1349,7 +1350,7 @@ function examplesDialog() {
   const showResults = (t, hasDef, senses) => {
     const mark = exMark(S.settings.examplesMark);
     const list = h("div", { class: "ex-list" });
-    list.style.setProperty("--ex-color", exColor(S.settings.examplesColor)[2]);
+    list.style.setProperty("--ex-color", themed(fromHex(exColor(S.settings.examplesColor)[2])));
     for (const s of senses) {
       // Sem definição: os exemplos separados por significado
       if (!hasDef && s.d) list.append(h("p", { class: "ex-sense", lang: "en", text: s.d }));
@@ -2029,7 +2030,7 @@ function enterCard(el) {
     ],
     { duration: 420, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
   );
-  el.animate([{ backgroundColor: "#e8eefc" }, { backgroundColor: "#ffffff" }], { duration: 1200, easing: "ease-out" });
+  el.animate([{ backgroundColor: "var(--blue-tint)" }, { backgroundColor: "var(--bg)" }], { duration: 1200, easing: "ease-out" });
 }
 
 function exitCard(el, reason) {
@@ -2041,11 +2042,11 @@ function exitCard(el, reason) {
   }
   const ht = el.offsetHeight;
   el.style.pointerEvents = "none";
-  const tint = reason === "learned" ? "#e6f4f1" : reason === "deleted" ? "#fff1e8" : "#ffffff";
-  const border = reason === "learned" ? "#0f766e" : reason === "deleted" ? "#c2410c" : "#e3e5ea";
+  const tint = reason === "learned" ? "var(--teal-tint)" : reason === "deleted" ? "var(--orange-tint)" : "var(--bg)";
+  const border = reason === "learned" ? "var(--teal)" : reason === "deleted" ? "var(--orange)" : "var(--line)";
   const a = el.animate(
     [
-      { opacity: 1, transform: "none", height: `${ht}px`, minHeight: `${ht}px`, marginBottom: "0px", backgroundColor: "#ffffff", borderColor: "#e3e5ea" },
+      { opacity: 1, transform: "none", height: `${ht}px`, minHeight: `${ht}px`, marginBottom: "0px", backgroundColor: "var(--bg)", borderColor: "var(--line)" },
       { opacity: 1, transform: "scale(1.01)", height: `${ht}px`, minHeight: `${ht}px`, marginBottom: "0px", backgroundColor: tint, borderColor: border, offset: 0.3 },
       { opacity: 0, transform: `translateX(${reason === "learned" ? 40 : -40}px) scale(0.96)`, height: "0px", minHeight: "0px", paddingTop: "0px", paddingBottom: "0px", marginBottom: "-10px", backgroundColor: tint, borderColor: border, borderWidth: "0px" },
     ],
@@ -2408,6 +2409,13 @@ function openReview(content) {
 // =====================================================================
 
 let settingsUI = null;
+
+/** Os temas: o valor guardado, o nome e a explicação. */
+const THEMES = [
+  ["light", "Claro", "Fundo branco"],
+  ["amoled", "Preto AMOLED", "Fundo preto de verdade: poupa bateria em tela AMOLED"],
+  ["auto", "Automático", "Segue o sistema: claro de dia, Preto AMOLED no modo escuro"],
+];
 
 function openSettings(focusKey = null, openKey = false) {
   if (settingsUI) {
@@ -2915,7 +2923,7 @@ function openSettings(focusKey = null, openKey = false) {
           type: "button",
           role: "radio",
           class: `ex-swatch${color[0] === k ? " sel" : ""}`,
-          style: `--sw:${hex}`,
+          style: `--sw:${themed(fromHex(hex))}`,
           title: name,
           "aria-label": name,
           "aria-checked": String(color[0] === k),
@@ -2928,7 +2936,7 @@ function openSettings(focusKey = null, openKey = false) {
         {
           type: "button",
           class: `ex-swatch ex-more${custom ? " sel custom" : ""}${exPalette.hidden ? "" : " open"}`,
-          style: custom ? `--sw:${color[2]}` : "",
+          style: custom ? `--sw:${themed(fromHex(color[2]))}` : "",
           title: "Paleta de cores",
           "aria-label": "Paleta de cores",
           "aria-expanded": String(!exPalette.hidden),
@@ -2950,7 +2958,7 @@ function openSettings(focusKey = null, openKey = false) {
             type: "button",
             role: "radio",
             class: `ex-tile${color[2] === hex ? " sel" : ""}`,
-            style: `--sw:${hex}`,
+            style: `--sw:${themed(fromHex(hex))}`,
             title: hex.toUpperCase(),
             "aria-label": hex.toUpperCase(),
             "aria-checked": String(color[2] === hex),
@@ -2965,9 +2973,9 @@ function openSettings(focusKey = null, openKey = false) {
         "Outra cor",
         h("input", { type: "color", value: color[2], "aria-label": "Outra cor", onchange: (e) => hexColor(e.target.value) && pick(e.target.value) }),
       ),
-      h("span", { class: "ex-light", hidden: !exTooLight(color[2]), text: "Cor clara: pode ficar difícil de ler no fundo branco." }),
+      h("span", { class: "ex-light", hidden: !exTooLight(color[2]), text: "Cor clara: pode ficar difícil de ler no tema claro." }),
     );
-    exPreview.style.setProperty("--ex-color", color[2]);
+    exPreview.style.setProperty("--ex-color", themed(fromHex(color[2])));
     exPreview.replaceChildren(h("span", { class: "ex-n", text: "1 - " }), h("span", { class: "ex-t" }, "I always ", h("span", { class: `ex-m ${mark}`, text: "pick" }), " the window seat."));
   };
   renderExLook();
@@ -3276,12 +3284,21 @@ function openSettings(focusKey = null, openKey = false) {
   );
 
   // Aparência
+  const theme = () => (THEMES.some(([v]) => v === S.settings.theme) ? S.settings.theme : "light");
+  const themeSel = h("select", { class: "input fixer", "aria-label": "Tema" }, ...THEMES.map(([v, name]) => h("option", { value: v, text: name })));
+  themeSel.value = theme();
+  const themeRow = row("palette", "", "Tema", THEMES.find(([v]) => v === theme())[2], themeSel);
+  themeSel.addEventListener("change", async () => {
+    await setSettings({ theme: themeSel.value });
+    themeRow.sub.textContent = THEMES.find(([v]) => v === theme())[2];
+  });
   section(
     "look",
     "Aparência",
     h(
       "div",
       { class: "s-card" },
+      themeRow,
       row("bolt", "", "Animações", reduceMotion.matches ? "O sistema pede menos movimento: animações reduzidas" : "Transições de botões, listas e menus", toggle(S.settings.animations !== false, (v) => setSettings({ animations: v }), "Animações")),
     ),
   );

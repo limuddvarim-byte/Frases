@@ -70,6 +70,36 @@ public class ScreensTest {
         Shadows.shadowOf(Looper.getMainLooper()).idle();
     }
 
+    /** Tema Preto AMOLED: escolhido nas configurações, a tela é refeita com o fundo #000000, sem pedir o PIN. */
+    @Test
+    public void amoledThemeIsTrueBlack() {
+        Prefs prefs = Prefs.get(ctx);
+        try (ActivityScenario<SettingsActivity> sc = ActivityScenario.launch(SettingsActivity.class)) {
+            sc.onActivity(a -> {
+                idle();
+                assertFalse(Night.on);
+                assertEquals("Claro", ((TextView) a.findViewById(R.id.themeValue)).getText().toString());
+                a.findViewById(R.id.rowTheme).performClick();
+                idle();
+                androidx.appcompat.app.AlertDialog d = (androidx.appcompat.app.AlertDialog) ShadowDialog.getLatestDialog();
+                d.getListView().performItemClick(d.getListView().getChildAt(1), 1, 1);
+                idle();
+            });
+            assertEquals("amoled", prefs.theme());
+            sc.recreate();
+            sc.onActivity(a -> {
+                idle();
+                assertTrue(Night.on);
+                assertEquals("Preto AMOLED", ((TextView) a.findViewById(R.id.themeValue)).getText().toString());
+                assertEquals(0xFF000000, Ui.color(a, R.color.bg));
+                assertEquals(0xFF000000, ((android.graphics.drawable.ColorDrawable) a.findViewById(R.id.root).getBackground()).getColor());
+            });
+        } finally {
+            prefs.setTheme("light");
+            Night.on = false;
+        }
+    }
+
     @Test
     public void mainScreenFormatsSavesCopiesAndDeletes() {
         try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {

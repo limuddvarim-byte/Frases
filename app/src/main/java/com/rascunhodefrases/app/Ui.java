@@ -63,7 +63,7 @@ public final class Ui {
         TextView tv = new TextView(a);
         tv.setTag("rf_pill");
         tv.setText(text);
-        tv.setTextColor(0xFFFFFFFF);
+        tv.setTextColor(color(a, R.color.on_accent));
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         Typeface tf = ResourcesCompat.getFont(a, R.font.inter_semibold);
         if (tf != null) tv.setTypeface(tf);
@@ -77,7 +77,7 @@ public final class Ui {
             android.graphics.drawable.Drawable d = ContextCompat.getDrawable(a, iconRes);
             if (d != null) {
                 d = d.mutate();
-                d.setTint(0xFFFFFFFF);
+                d.setTint(color(a, R.color.on_accent));
                 int s = dp(a, 18);
                 d.setBounds(0, 0, s, s);
                 tv.setCompoundDrawablesRelative(d, null, null, null);

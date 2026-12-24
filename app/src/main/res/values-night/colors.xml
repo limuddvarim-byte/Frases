@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tema Preto AMOLED: o fundo é #000000 de verdade (os pixels da tela AMOLED ficam apagados) -->
+<resources>
+    <color name="ink">#F2F4F8</color>
+    <color name="ink2">#C9CEDA</color>
+    <color name="muted">#9AA1B0</color>
+    <color name="faint">#757C8A</color>
+    <color name="line">#23262E</color>
+    <color name="line2">#191C22</color>
+    <color name="surface">#0B0C0F</color>
+    <color name="chip">#17191F</color>
+    <color name="outline">#3B404C</color>
+    <color name="bg">#000000</color>
+    <color name="raised">#121419</color>
+    <color name="raised_line">#2C313C</color>
+    <color name="seg">#2C313C</color>
+    <color name="on_accent">#06080D</color>
+    <color name="ripple">#24FFFFFF</color>
+    <color name="handle">#3B404C</color>
+    <color name="menu_scrim">#A6000000</color>
+    <color name="warn">#F0A94B</color>
+    <color name="blue">#7FA4FF</color>
+    <color name="blue_dark">#A9C1FF</color>
+    <color name="blue_tint">#101B38</color>
+    <color name="blue_sel">#1D3268</color>
+    <color name="blue_border">#2C4488</color>
+    <color name="blue_bg">#070C18</color>
+    <color name="teal">#4FC7B5</color>
+    <color name="teal_tint">#08241F</color>
+    <color name="teal_border">#1B5248</color>
+    <color name="teal_bg">#05130F</color>
+    <color name="orange">#FF9460</color>
+    <color name="orange_dark">#FFB48E</color>
+    <color name="orange_tint">#2C150A</color>
+    <color name="orange_border">#6A3419</color>
+    <color name="orange_bg">#170B05</color>
+    <color name="orange_mark">#4A2412</color>
+    <color name="meaning">#A1A8B5</color>
+    <color name="note">#8F96A3</color>
+    <color name="purple">#B794FF</color>
+    <color name="pink">#F77FB3</color>
+    <color name="brown">#C79A6B</color>
+    <color name="mark_yellow">#5A4A10</color>
+    <color name="scrim">#A6000000</color>
+</resources>

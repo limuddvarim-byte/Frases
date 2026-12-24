@@ -21,6 +21,7 @@ public class App extends Application implements Application.ActivityLifecycleCal
     @Override
     public void onCreate() {
         super.onCreate();
+        Night.apply(Prefs.get(this).theme());
         registerActivityLifecycleCallbacks(this);
     }
 
@@ -48,6 +49,7 @@ public class App extends Application implements Application.ActivityLifecycleCal
 
     @Override
     public void onActivityResumed(Activity activity) {
+        Night.update(activity);
         if (activity instanceof LockActivity) return;
         Prefs p = Prefs.get(this);
         if (p.lockEnabled() && !unlocked) {
@@ -62,11 +64,13 @@ public class App extends Application implements Application.ActivityLifecycleCal
     @Override
     public void onActivityStopped(Activity activity) {
         started = Math.max(0, started - 1);
-        if (started == 0) backgroundAt = SystemClock.elapsedRealtime();
+        // Refazer a tela (troca de tema) não é sair do app: não pede o PIN
+        if (started == 0 && !activity.isChangingConfigurations()) backgroundAt = SystemClock.elapsedRealtime();
     }
 
     @Override
     public void onActivityCreated(Activity activity, Bundle savedInstanceState) {
+        Night.update(activity);
     }
 
     @Override
