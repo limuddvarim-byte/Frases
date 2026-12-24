@@ -169,7 +169,7 @@ public final class Gloss {
     public static CharSequence notesText(List<Gpt.Note> nt) {
         SpannableStringBuilder sb = new SpannableStringBuilder();
         if (nt == null || nt.isEmpty()) return sb;
-        sb.append("COMO ENTENDER");
+        sb.append(nt.get(0).en ? "HOW TO UNDERSTAND" : "COMO ENTENDER");
         sb.setSpan(new StyleSpan(Typeface.BOLD), 0, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         sb.setSpan(new android.text.style.RelativeSizeSpan(0.82f), 0, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         int body = sb.length() + 1;
@@ -365,6 +365,8 @@ public final class Gloss {
     public interface Selection {
         void understand(int start, int end);
 
+        void grammar(int start, int end);
+
         void menu();
     }
 
@@ -378,6 +380,8 @@ public final class Gloss {
             @Override
             public boolean onCreateActionMode(android.view.ActionMode mode, android.view.Menu m) {
                 m.add(android.view.Menu.NONE, R.id.action_understand, 0, "Entender significado")
+                        .setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS);
+                m.add(android.view.Menu.NONE, R.id.action_grammar, 1, "Explicação com gramática")
                         .setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS);
                 m.add(android.view.Menu.NONE, R.id.action_phrase_menu, 300, "Opções da frase");
                 return true;
@@ -395,6 +399,11 @@ public final class Gloss {
                 if (item.getItemId() == R.id.action_understand) {
                     mode.finish();
                     sel.understand(base + Math.min(s, limit), base + Math.min(e, limit));
+                    return true;
+                }
+                if (item.getItemId() == R.id.action_grammar) {
+                    mode.finish();
+                    sel.grammar(base + Math.min(s, limit), base + Math.min(e, limit));
                     return true;
                 }
                 if (item.getItemId() == R.id.action_phrase_menu) {

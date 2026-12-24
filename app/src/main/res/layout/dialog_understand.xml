@@ -18,6 +18,7 @@
             android:layout_width="18dp"
             android:layout_height="18dp"
             android:importantForAccessibility="no"
+            android:id="@+id/understandIcon"
             android:src="@drawable/ic_book"
             app:tint="@color/muted" />
 
@@ -26,6 +27,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:fontFamily="@font/inter_bold"
+            android:id="@+id/understandTitle"
             android:text="Entender significado"
             android:textColor="@color/ink2"
             android:textSize="15sp" />
@@ -76,6 +78,30 @@
                  pedaço dela), a tradução (só em português), a explicação e o exemplo -->
             <TextView
                 android:id="@+id/understandFull"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp"
+                android:lineSpacingMultiplier="1.15"
+                android:textColor="@color/note"
+                android:textIsSelectable="true"
+                android:textSize="15sp"
+                android:textStyle="italic"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/understandGrammar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp"
+                android:lineSpacingMultiplier="1.15"
+                android:textColor="@color/note"
+                android:textIsSelectable="true"
+                android:textSize="15sp"
+                android:textStyle="italic"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/understandPattern"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="10dp"

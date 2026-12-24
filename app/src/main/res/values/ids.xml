@@ -4,5 +4,6 @@
     <item name="tag_speaking" type="id" />
     <!-- Selecionador de contexto: itens do menu da seleção -->
     <item name="action_understand" type="id" />
+    <item name="action_grammar" type="id" />
     <item name="action_phrase_menu" type="id" />
 </resources>

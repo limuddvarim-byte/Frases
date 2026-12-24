@@ -25,8 +25,8 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
 
         void onDelete(Phrase p, View card);
 
-        /** Selecionador de contexto: "Entender significado" da parte start..end do texto da frase. */
-        void onUnderstand(Phrase p, int start, int end, View card);
+        /** Selecionador de contexto: "Entender significado" (ou a gramática) da parte start..end do texto da frase. */
+        void onUnderstand(Phrase p, int start, int end, boolean grammar, View card);
     }
 
     private final List<Phrase> items = new ArrayList<>();
@@ -179,7 +179,12 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
         Gloss.Selection sel = !selectable ? null : new Gloss.Selection() {
             @Override
             public void understand(int start, int end) {
-                cb.onUnderstand(p, start, end, h.card);
+                cb.onUnderstand(p, start, end, false, h.card);
+            }
+
+            @Override
+            public void grammar(int start, int end) {
+                cb.onUnderstand(p, start, end, true, h.card);
             }
 
             @Override
@@ -216,7 +221,8 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
             }
         }
         // Como entender as partes difíceis: embaixo da tradução, em cinza e itálico
-        List<Gpt.Note> nt = tr != null ? Gpt.notesFrom(p.nt) : null;
+        // A definição em inglês aparece sozinha, sem a tradução
+        List<Gpt.Note> nt = tr != null || p.defined() ? Gpt.notesFrom(p.nt) : null;
         boolean hasNotes = nt != null && !nt.isEmpty();
         h.notes.setVisibility(hasNotes ? View.VISIBLE : View.GONE);
         h.notes.setText(hasNotes ? Gloss.notesText(nt) : "");

@@ -40,7 +40,7 @@ public final class GptJobs {
     /** A tradução andando é a automática (de frases novas); lastAuto: a que acabou de terminar. */
     private volatile boolean auto, lastAuto;
     /** A última tradução foi o pedido de outra tradução (Refazer numa frase já traduzida). */
-    private volatile boolean lastAlt;
+    private volatile boolean lastAlt, lastDef;
     /** Espera antes de cada nova tentativa da automática; depois da última, repete ela. */
     static final long[] AUTO_WAITS = {5_000, 30_000, 120_000, 600_000};
     /** Respostas erradas que a mesma frase aguenta (falta de internet não conta). */
@@ -107,7 +107,7 @@ public final class GptJobs {
     private void kickAuto() {
         if (running || autoQueue.isEmpty()) return;
         main.removeCallbacks(autoAgain);
-        if (!Prefs.get(app).translateAuto()) autoQueue.clear();
+        if (!Prefs.get(app).explainNew()) autoQueue.clear();
         List<Phrase> list = pruneAuto();
         if (!list.isEmpty()) translate(list, false, true);
     }
@@ -118,7 +118,7 @@ public final class GptJobs {
         PhraseDb db = PhraseDb.get(app);
         for (long id : new ArrayList<>(autoQueue.keySet())) {
             Phrase p = db.find(id);
-            if (p != null && p.status == Phrase.ACTIVE && p.tr == null) list.add(p);
+            if (p != null && p.status == Phrase.ACTIVE && !p.explained()) list.add(p);
             else autoQueue.remove(id);
         }
         Prefs.get(app).setAutoQueue(autoQueue);
@@ -196,11 +196,29 @@ public final class GptJobs {
         return translate(one, true, false, true);
     }
 
+    /** Uma frase só, do jeito que a pessoa pediu: a definição em inglês (def) ou a tradução. */
+    public boolean explainOne(Phrase phrase, boolean def) {
+        return translate(java.util.Collections.singletonList(phrase), true, false, false, def);
+    }
+
+    /** A última rodada foi de definições em inglês. */
+    public boolean lastDef() {
+        return lastDef;
+    }
+
     private boolean translate(List<Phrase> phrases, boolean force, boolean isAuto) {
         return translate(phrases, force, isAuto, false);
     }
 
     private boolean translate(List<Phrase> phrases, boolean force, boolean isAuto, boolean alt) {
+        return translate(phrases, force, isAuto, alt, alt ? Boolean.FALSE : null);
+    }
+
+    /**
+     * kind: true = definição em inglês, false = tradução; null = cada frase refaz o que já tem, e as que não têm
+     * nada seguem a configuração.
+     */
+    private boolean translate(List<Phrase> phrases, boolean force, boolean isAuto, boolean alt, Boolean kind) {
         if (running) return false;
         auto = isAuto;
         List<Phrase> todo = new ArrayList<>();
@@ -208,7 +226,7 @@ public final class GptJobs {
         for (Phrase shown : phrases) {
             // Do banco, não da tela: a lista na tela pode estar desatualizada
             Phrase p = store.find(shown.id);
-            if (p == null || p.status != Phrase.ACTIVE || (!force && p.tr != null)) continue;
+            if (p == null || p.status != Phrase.ACTIVE || (!force && p.explained())) continue;
             if (AiPrompts.oneLine(p.plain != null ? p.plain : SpanCodec.plain(p.content)).isEmpty()) continue;
             todo.add(p);
         }
@@ -217,6 +235,7 @@ public final class GptJobs {
         done = 0;
         total = todo.size();
         String key = Prefs.get(app).gptKey();
+        boolean defineOn = Prefs.get(app).defineOn();
         io.execute(() -> {
             int made = 0, failed = 0;
             String error = null;
@@ -230,7 +249,7 @@ public final class GptJobs {
                 List<Phrase> group = new ArrayList<>();
                 for (Phrase p : todo.subList(k, k + span)) {
                     Phrase now = db.find(p.id);
-                    if (now != null && now.status == Phrase.ACTIVE && (force || now.tr == null)) group.add(now);
+                    if (now != null && now.status == Phrase.ACTIVE && (force || !now.explained())) group.add(now);
                 }
                 if (group.isEmpty()) {
                     k += span;
@@ -239,6 +258,9 @@ public final class GptJobs {
                 }
                 List<String> lines = new ArrayList<>();
                 List<Gpt.Previous> prev = alt ? new ArrayList<>() : null;
+                List<Boolean> defs = new ArrayList<>();
+                boolean defining = prefs.defineOn();
+                for (Phrase p : group) defs.add(kind != null ? kind : p.tr == null && (p.defined() || defining));
                 for (Phrase p : group) {
                     lines.add(Gpt.lineFor(p.content));
                     // Outra tradução: vai junto a que a pessoa já tem, para o ChatGPT não repetir
@@ -247,7 +269,7 @@ public final class GptJobs {
                 double[] cost = {0};
                 List<Gpt.Translated> got;
                 try {
-                    got = Gpt.translateLines(key, lines, prev, prefs.level(), usage(cost));
+                    got = explain(key, lines, prev, defs, prefs.level(), usage(cost));
                 } catch (OpenAi.AiException e) {
                     // As respostas vieram cortadas: estas ficam sem tradução, e as próximas continuam
                     if (!e.retry) {
@@ -266,7 +288,7 @@ public final class GptJobs {
                 for (int i = 0; i < group.size(); i++) {
                     if (got.get(i) != null) {
                         // Os blocos com a frase natural e o "como entender" das partes difíceis
-                        db.setExtra(group.get(i).id, "tr", Gpt.chunksJson(got.get(i).c).toString(), now);
+                        db.setExtra(group.get(i).id, "tr", got.get(i).c == null ? null : Gpt.chunksJson(got.get(i).c).toString(), now);
                         db.setExtra(group.get(i).id, "nt", Gpt.notesJson(got.get(i).n).toString(), now);
                         ok++;
                     } else failed++;
@@ -289,6 +311,7 @@ public final class GptJobs {
                 running = false;
                 lastAuto = isAuto;
                 lastAlt = alt;
+                lastDef = kind != null ? kind : defineOn;
                 int missed = isAuto ? settleAuto(todo, stopped, passes, kp) : f;
                 if (listener != null) listener.onTranslateFinished(m, missed, todo.size(), stopped, err, kp);
                 // Frases novas que chegaram enquanto a tradução pelo botão andava
@@ -298,6 +321,16 @@ public final class GptJobs {
         return true;
     }
 
+    /** Cada linha do seu jeito: a definição em inglês ou a tradução. Se um dos dois pedidos falhar, vale o que o outro trouxe. */
+    private static List<Gpt.Translated> explain(String key, List<String> lines, List<Gpt.Previous> prev, List<Boolean> defs, String level,
+                                                OpenAi.UsageListener usage) throws OpenAi.AiException {
+        return Gpt.eachLine(lines, i -> {
+            List<String> one = java.util.Collections.singletonList(lines.get(i));
+            return (defs.get(i) ? Gpt.defineLines(key, one, level, usage)
+                    : Gpt.translateLines(key, one, prev == null ? null : java.util.Collections.singletonList(prev.get(i)), level, usage)).get(0);
+        });
+    }
+
     /** Resposta do "Entender significado" (na linha principal). */
     public interface UnderstandCallback {
         void onUnderstood(Gpt.Understood got, String error, boolean keyProblem);
@@ -305,9 +338,9 @@ public final class GptJobs {
 
     /**
      * Selecionador de contexto: explica a parte selecionada (start..end no texto da frase), no idioma
-     * escolhido nas configurações. Não guarda nada: a explicação aparece num pop-up.
+     * escolhido nas configurações; com grammar, explica a gramática dela. Não guarda nada: a explicação aparece num pop-up.
      */
-    public void understand(Phrase p, int start, int end, UnderstandCallback cb) {
+    public void understand(Phrase p, int start, int end, boolean grammar, UnderstandCallback cb) {
         Prefs prefs = Prefs.get(app);
         String key = prefs.gptKey();
         String lang = prefs.ctxLang();
@@ -317,7 +350,7 @@ public final class GptJobs {
             String error = null;
             boolean keyProblem = false;
             try {
-                got = Gpt.understand(key, text, start, end, lang, prefs.level(), usage(null));
+                got = Gpt.understand(key, text, start, end, lang, prefs.level(), grammar, usage(null));
             } catch (OpenAi.AiException e) {
                 error = e.getMessage();
                 keyProblem = e.keyProblem;

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { DEFAULT_SYNC_URL } from "./sync.js";
-import { cleanChunks, cleanLevel, cleanMeaning, cleanNotes, explainLang } from "./ai.js";
+import { isDefinition, cleanChunks, cleanLevel, cleanMeaning, cleanNotes, explainLang } from "./ai.js";
 import { clampCount, exColorValue, exMark } from "../renderer/lib/examples.mjs";
 import { cleanRepeats } from "../renderer/lib/training.mjs";
 
@@ -43,6 +43,8 @@ const DEFAULT_SETTINGS = {
   translateEnabled: false,
   // Tradução linha a linha automática: toda frase nova já é traduzida ao salvar
   translateAuto: false,
+  // Definição em inglês: as frases novas vêm com as definições em inglês, no lugar da tradução em português
+  defineEnabled: false,
   // As frases novas que ainda esperam a tradução automática (só o autoqueue.js mexe)
   translateQueue: [],
   // Identificador de expressões (sublinha as expressões na frase e na tradução linha a linha) e
@@ -87,6 +89,9 @@ export function emptyUsage(since = 0) {
 
 // Só mudam pelos próprios métodos (não por setSettings)
 const OWN = new Set(["translateQueue", "ttsVoiceId", "ttsVoiceName", "ttsAudioDir", "gptUsage", "gptBalance", "gptBalanceUsed", "gptBalanceAt"]);
+
+/** A frase já tem a tradução linha a linha ou a definição em inglês. */
+export const explained = (p) => !!p.tr || isDefinition(p.nt);
 
 /** Tradução e meaning de uma frase, como vêm da sincronização (só o que for válido). */
 function extrasOf(d) {
@@ -324,7 +329,14 @@ export class Store {
       } else if (k === "translateAuto") {
         s.translateAuto = !!v;
         // Precisa da tradução linha a linha ligada
-        if (s.translateAuto) s.translateEnabled = true;
+        if (s.translateAuto) {
+          s.translateEnabled = true;
+          s.defineEnabled = false;
+        }
+      } else if (k === "defineEnabled") {
+        s.defineEnabled = !!v;
+        // As frases novas vêm em inglês: a tradução automática para o português para
+        if (s.defineEnabled) s.translateAuto = false;
       }
       else s[k] = v;
     }

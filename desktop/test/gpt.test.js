@@ -8,7 +8,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import * as openai from "../main/openai.js";
 import * as ai from "../main/ai.js";
-import { Store } from "../main/store.js";
+import { explained, Store } from "../main/store.js";
 import { Secure } from "../main/secure.js";
 import { RichText } from "../renderer/lib/richtext.mjs";
 import { alignChunks, glossHtml, meaningHtml, notesHtml, fullTranslation, wholeTranslation, wholeLine, isRole, isDash, placePieces, pieceTexts, usageSummary, fmtCount, fmtUsd } from "../renderer/lib/gloss.mjs";
@@ -824,4 +824,52 @@ test("bloco que perdeu o 'não': pede de novo; se continuar, ficam os blocos e a
   const s3 = scripted([bad, good]);
   await ai.translateLines(FAKE_KEY, [line], { level: "B2", fetchImpl: s3.fetchImpl }, [prev]);
   assert.match(s3.asked[1], /Line 1 again: the learner asked for another translation[\s\S]*\nLine 1 again: your last answer/);
+});
+
+// ---------- Definição em inglês e Explicação com gramática ----------
+
+/** Resumo das instruções das duas (o mesmo no teste do Android). */
+const LEARN_PROMPTS_HASH = "614b376cbe6dfb0b";
+
+test("Definição em inglês: instruções iguais às do Android; a frase mais fácil e cada palavra, com a marca de inglês", async () => {
+  const all = [ai.DEFINE_PROMPT, ai.DEFINE_CHECK_PROMPT, ai.grammarPrompt("pt"), ai.grammarPrompt("en"), ai.grammarCheckPrompt("pt"), ai.grammarCheckPrompt("en")];
+  assert.equal(crypto.createHash("sha256").update(all.join("\n---\n")).digest("hex").slice(0, 16), LEARN_PROMPTS_HASH);
+  const { asked, fetchImpl } = scripted([
+    { s: "", m: "She said no to the job.", n: [{ w: "turned ... down", d: "Said no." }, { w: "banana", d: "Not in the line." }] },
+    { ok: true, why: "", fix: [] },
+    { s: "", m: "She said no to the job.", n: [{ w: "She", d: "A woman." }, { w: "turned ... down", d: "Went down." }, { w: "the job.", d: "The work." }] },
+    { ok: true, why: "", fix: [{ k: 2, d: "Said no to something." }] },
+  ]);
+  const [n] = await ai.defineLines(FAKE_KEY, ["She **turned down** the job."], { fetchImpl, level: "A1" });
+  // Juntas na frase: sem reticências; a que não é da frase sai; a errada vem corrigida
+  assert.deepEqual(n, [
+    { w: "In other words", d: "She said no to the job.", en: 1 },
+    { w: "She", d: "A woman.", en: 1 },
+    { w: "turned down", d: "Said no to something.", en: 1 },
+    { w: "the job", d: "The work.", en: 1 },
+  ]);
+  assert.match(asked[2], /no item in "n": she, the, job/);
+  assert.equal(ai.isDefinition(ai.cleanNotes(n)), true, "a marca continua depois da sincronização");
+  assert.equal(ai.isDefinition([{ w: "a", d: "b" }]), false);
+});
+
+test("Explicação com gramática: a estrutura, o nome, como se forma e a explicação", async () => {
+  const ok = { m: "", f: "turned ... down", g: "phrasal verb separável", u: "verb + object + particle", d: "Porque…", ex: "Turn it down." };
+  const { asked, fetchImpl } = scripted([{ ...ok, g: "errado" }, { ...ok, ok: false }]);
+  const got = await ai.understand(FAKE_KEY, "She turned the job down.", 4, 10, "pt", { fetchImpl, grammar: true });
+  assert.deepEqual(got, { s: "turned", f: "turned ... down", tr: "", g: ok.g, u: ok.u, d: ok.d, ex: ok.ex });
+  assert.equal(asked.length, 2);
+});
+
+test("Definição em inglês e tradução automática: ligar uma desliga a outra", () => {
+  const st = new Store(tmp());
+  st.setSettings({ translateAuto: true });
+  st.setSettings({ defineEnabled: true });
+  assert.deepEqual([st.settings.defineEnabled, st.settings.translateAuto, st.settings.translateEnabled], [true, false, true]);
+  st.setSettings({ translateAuto: true });
+  assert.deepEqual([st.settings.defineEnabled, st.settings.translateAuto], [false, true]);
+  const p = st.add("x", "x");
+  assert.equal(explained(p), false);
+  st.setExtras(p.id, { tr: null, nt: [{ w: "x", d: "y", en: 1 }] });
+  assert.equal(explained(st.find(p.id)), true);
 });
