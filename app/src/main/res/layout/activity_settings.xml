@@ -26,6 +26,7 @@
             app:tint="@color/ink" />
 
         <TextView
+            android:id="@+id/settingsTitle"
             style="@style/Text.Title.Small"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -732,7 +733,7 @@
             style="@style/Rascunho.SettingsCard">
 
             <LinearLayout
-                android:id="@+id/rowLevel"
+                android:id="@+id/rowLearn"
                 style="@style/Rascunho.SettingsRow">
 
                 <LinearLayout
@@ -745,24 +746,15 @@
                         style="@style/Text.RowTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Nível de inglês" />
+                        android:text="Auxílio de aprendizado" />
 
                     <TextView
-                        android:id="@+id/levelSub"
+                        android:id="@+id/learnSub"
                         style="@style/Text.RowSub"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Não sei nada: português bem simples, com cada palavra explicada." />
+                        android:text="Nível A1" />
                 </LinearLayout>
-
-                <TextView
-                    android:id="@+id/levelValue"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:text="A1"
-                    android:textColor="@color/muted"
-                    android:textSize="14sp" />
 
                 <ImageView
                     android:layout_width="20dp"
@@ -772,289 +764,6 @@
                     android:src="@drawable/ic_chevron_right"
                     app:tint="@color/faint" />
             </LinearLayout>
-
-            <View style="@style/Rascunho.SettingsDivider" />
-
-            <LinearLayout
-                android:id="@+id/rowTranslate"
-                style="@style/Rascunho.SettingsRow">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        style="@style/Text.RowTitle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Tradução linha a linha" />
-
-                    <TextView
-                        style="@style/Text.RowSub"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="Botão ao lado da contagem: o português fica embaixo de cada parte da frase" />
-                </LinearLayout>
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/switchTranslate"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:contentDescription="Tradução linha a linha" />
-            </LinearLayout>
-
-            <View style="@style/Rascunho.SettingsDivider" />
-
-            <LinearLayout
-                android:id="@+id/rowTranslateAuto"
-                style="@style/Rascunho.SettingsRow">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        style="@style/Text.RowTitle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Tradução linha a linha automática" />
-
-                    <TextView
-                        style="@style/Text.RowSub"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="Toda frase nova já é traduzida ao salvar (gasta tokens a cada frase)" />
-                </LinearLayout>
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/switchTranslateAuto"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:contentDescription="Tradução linha a linha automática" />
-            </LinearLayout>
-
-            <View style="@style/Rascunho.SettingsDivider" />
-
-            <LinearLayout
-                android:id="@+id/rowExpr"
-                style="@style/Rascunho.SettingsRow">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        style="@style/Text.RowTitle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Identificador de expressões" />
-
-                    <TextView
-                        style="@style/Text.RowSub"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="Sublinha as expressões e phrasal verbs na frase e na tradução linha a linha" />
-                </LinearLayout>
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/switchExpr"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:contentDescription="Identificador de expressões" />
-            </LinearLayout>
-
-            <View style="@style/Rascunho.SettingsDivider" />
-
-            <LinearLayout
-                android:id="@+id/rowCtx"
-                style="@style/Rascunho.SettingsRow">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        style="@style/Text.RowTitle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Selecionador de contexto" />
-
-                    <TextView
-                        style="@style/Text.RowSub"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="Segure uma palavra, letra ou parte da frase e toque em “Entender significado”: a tradução e a explicação" />
-                </LinearLayout>
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/switchCtx"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:contentDescription="Selecionador de contexto" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/rowCtxLang"
-                style="@style/Rascunho.SettingsRow"
-                android:minHeight="44dp"
-                android:paddingTop="4dp"
-                android:contentDescription="Explicações do Selecionador em">
-
-                <TextView
-                    style="@style/Text.RowSub"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Explicações do Selecionador em" />
-
-                <TextView
-                    android:id="@+id/ctxLangValue"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:text="Português (Brasil)"
-                    android:textColor="@color/muted"
-                    android:textSize="14sp" />
-
-                <ImageView
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
-                    android:layout_marginStart="4dp"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/ic_chevron_right"
-                    app:tint="@color/faint" />
-            </LinearLayout>
-
-            <View style="@style/Rascunho.SettingsDivider" />
-
-            <LinearLayout
-                android:id="@+id/rowExamples"
-                style="@style/Rascunho.SettingsRow">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        style="@style/Text.RowTitle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Gerador de exemplos de uso" />
-
-                    <TextView
-                        style="@style/Text.RowSub"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="Botão ao lado de “Frases”: exemplos de uma palavra, expressão ou phrasal verb, do fácil ao difícil" />
-                </LinearLayout>
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/switchExamples"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:contentDescription="Gerador de exemplos de uso" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/rowExMark"
-                style="@style/Rascunho.SettingsRow"
-                android:minHeight="44dp"
-                android:paddingTop="4dp"
-                android:contentDescription="Destaque da expressão nos exemplos">
-
-                <TextView
-                    style="@style/Text.RowSub"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Destaque da expressão nos exemplos" />
-
-                <TextView
-                    android:id="@+id/exMarkValue"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:text="Sublinhado"
-                    android:textColor="@color/muted"
-                    android:textSize="14sp" />
-
-                <ImageView
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
-                    android:layout_marginStart="4dp"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/ic_chevron_right"
-                    app:tint="@color/faint" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/rowExColor"
-                style="@style/Rascunho.SettingsRow"
-                android:minHeight="44dp"
-                android:paddingTop="4dp"
-                android:contentDescription="Cor dos exemplos">
-
-                <TextView
-                    style="@style/Text.RowSub"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Cor dos exemplos" />
-
-                <View
-                    android:id="@+id/exColorDot"
-                    android:layout_width="14dp"
-                    android:layout_height="14dp"
-                    android:layout_marginStart="8dp"
-                    android:background="@drawable/bg_circle_chip" />
-
-                <TextView
-                    android:id="@+id/exColorValue"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:text="Azul"
-                    android:textColor="@color/muted"
-                    android:textSize="14sp" />
-
-                <ImageView
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
-                    android:layout_marginStart="4dp"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/ic_chevron_right"
-                    app:tint="@color/faint" />
-            </LinearLayout>
-
-            <TextView
-                android:id="@+id/exPreview"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:fontFamily="@font/inter"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
-                android:paddingBottom="12dp"
-                android:textSize="15sp" />
 
             <View style="@style/Rascunho.SettingsDivider" />
 
@@ -1086,18 +795,6 @@
                     android:src="@drawable/ic_chevron_right"
                     app:tint="@color/faint" />
             </LinearLayout>
-
-            <TextView
-                android:id="@+id/gptNote"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:lineSpacingMultiplier="1.15"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
-                android:paddingBottom="14dp"
-                android:text="Sempre o modelo gpt-6-luna, que lê a frase inteira, interpreta e confere a própria resposta antes de mostrar. O nível de inglês muda o jeito de traduzir e explicar (vale para as próximas; use Refazer nas frases já traduzidas). Meaning: segure uma frase com uma palavra em negrito ou sublinhado e escolha Meaning: a explicação em inglês fica embaixo da frase, em itálico. O Identificador de expressões só sublinha as expressões que a tradução linha a linha já marcou (não gasta tokens). O Identificador e o Selecionador não funcionam juntos: ligar um desliga o outro. No Selecionador em Inglês vem só a explicação, em inglês, sem tradução. O Gerador de exemplos de uso pede e recebe tudo em inglês; se a definição escrita estiver errada para a palavra, os exemplos não são gerados, para você não aprender errado."
-                android:textColor="@color/muted"
-                android:textSize="12sp" />
 
         </LinearLayout>
 
@@ -1681,6 +1378,404 @@
                 app:iconGravity="textStart"
                 app:iconTint="@color/blue" />
 
+        </LinearLayout>
+
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
+
+    <!-- Auxílio de aprendizado: uma página dentro das configurações -->
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/learnScroll"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="20dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="20dp"
+            android:paddingBottom="24dp">
+
+        <LinearLayout
+            style="@style/Rascunho.SettingsCard">
+
+            <LinearLayout
+                android:id="@+id/rowLevel"
+                style="@style/Rascunho.SettingsRow">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Text.RowTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Nível de inglês" />
+
+                    <TextView
+                        android:id="@+id/levelSub"
+                        style="@style/Text.RowSub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Não sei nada: português bem simples, com cada palavra explicada." />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/levelValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="A1"
+                    android:textColor="@color/muted"
+                    android:textSize="14sp" />
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginStart="4dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_chevron_right"
+                    app:tint="@color/faint" />
+            </LinearLayout>
+
+            <View style="@style/Rascunho.SettingsDivider" />
+
+            <LinearLayout
+                android:id="@+id/rowTranslate"
+                style="@style/Rascunho.SettingsRow">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Text.RowTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Tradução linha a linha" />
+
+                    <TextView
+                        style="@style/Text.RowSub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Botão ao lado da contagem: o português fica embaixo de cada parte da frase" />
+                </LinearLayout>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchTranslate"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:contentDescription="Tradução linha a linha" />
+            </LinearLayout>
+
+            <View style="@style/Rascunho.SettingsDivider" />
+
+            <LinearLayout
+                android:id="@+id/rowTranslateAuto"
+                style="@style/Rascunho.SettingsRow">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Text.RowTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Tradução linha a linha automática" />
+
+                    <TextView
+                        style="@style/Text.RowSub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Toda frase nova já é traduzida ao salvar (gasta tokens a cada frase)" />
+                </LinearLayout>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchTranslateAuto"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:contentDescription="Tradução linha a linha automática" />
+            </LinearLayout>
+
+            <View style="@style/Rascunho.SettingsDivider" />
+
+            <LinearLayout
+                android:id="@+id/rowDefine"
+                style="@style/Rascunho.SettingsRow">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Text.RowTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Definição em inglês" />
+
+                    <TextView
+                        style="@style/Text.RowSub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Toda frase nova vem com o “How to understand”: a frase num inglês mais fácil e cada palavra definida em inglês, sem português (gasta tokens a cada frase)" />
+                </LinearLayout>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchDefine"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:contentDescription="Definição em inglês" />
+            </LinearLayout>
+
+            <View style="@style/Rascunho.SettingsDivider" />
+
+            <LinearLayout
+                android:id="@+id/rowExpr"
+                style="@style/Rascunho.SettingsRow">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Text.RowTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Identificador de expressões" />
+
+                    <TextView
+                        style="@style/Text.RowSub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Sublinha as expressões e phrasal verbs na frase e na tradução linha a linha" />
+                </LinearLayout>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchExpr"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:contentDescription="Identificador de expressões" />
+            </LinearLayout>
+
+            <View style="@style/Rascunho.SettingsDivider" />
+
+            <LinearLayout
+                android:id="@+id/rowCtx"
+                style="@style/Rascunho.SettingsRow">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Text.RowTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Selecionador de contexto" />
+
+                    <TextView
+                        style="@style/Text.RowSub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Segure uma palavra, letra ou parte da frase e toque em “Entender significado” (a tradução e a explicação) ou em “Explicação com gramática” (sempre em inglês)" />
+                </LinearLayout>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchCtx"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:contentDescription="Selecionador de contexto" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/rowCtxLang"
+                style="@style/Rascunho.SettingsRow"
+                android:minHeight="44dp"
+                android:paddingTop="4dp"
+                android:contentDescription="Explicações do Selecionador em">
+
+                <TextView
+                    style="@style/Text.RowSub"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Explicações do Selecionador em" />
+
+                <TextView
+                    android:id="@+id/ctxLangValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="Português (Brasil)"
+                    android:textColor="@color/muted"
+                    android:textSize="14sp" />
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginStart="4dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_chevron_right"
+                    app:tint="@color/faint" />
+            </LinearLayout>
+
+            <View style="@style/Rascunho.SettingsDivider" />
+
+            <LinearLayout
+                android:id="@+id/rowExamples"
+                style="@style/Rascunho.SettingsRow">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Text.RowTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Gerador de exemplos de uso" />
+
+                    <TextView
+                        style="@style/Text.RowSub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Botão ao lado de “Frases”: exemplos de uma palavra, expressão ou phrasal verb, do fácil ao difícil" />
+                </LinearLayout>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchExamples"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:contentDescription="Gerador de exemplos de uso" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/rowExMark"
+                style="@style/Rascunho.SettingsRow"
+                android:minHeight="44dp"
+                android:paddingTop="4dp"
+                android:contentDescription="Destaque da expressão nos exemplos">
+
+                <TextView
+                    style="@style/Text.RowSub"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Destaque da expressão nos exemplos" />
+
+                <TextView
+                    android:id="@+id/exMarkValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="Sublinhado"
+                    android:textColor="@color/muted"
+                    android:textSize="14sp" />
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginStart="4dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_chevron_right"
+                    app:tint="@color/faint" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/rowExColor"
+                style="@style/Rascunho.SettingsRow"
+                android:minHeight="44dp"
+                android:paddingTop="4dp"
+                android:contentDescription="Cor dos exemplos">
+
+                <TextView
+                    style="@style/Text.RowSub"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Cor dos exemplos" />
+
+                <View
+                    android:id="@+id/exColorDot"
+                    android:layout_width="14dp"
+                    android:layout_height="14dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_circle_chip" />
+
+                <TextView
+                    android:id="@+id/exColorValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="Azul"
+                    android:textColor="@color/muted"
+                    android:textSize="14sp" />
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_marginStart="4dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_chevron_right"
+                    app:tint="@color/faint" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/exPreview"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/inter"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="12dp"
+                android:textSize="15sp" />
+
+            <View style="@style/Rascunho.SettingsDivider" />
+
+            <TextView
+                android:id="@+id/gptNote"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:lineSpacingMultiplier="1.15"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="14dp"
+                android:text="Sempre o modelo gpt-6-luna, que lê a frase inteira, interpreta e confere a própria resposta antes de mostrar. O nível de inglês muda o jeito de traduzir e explicar (vale para as próximas; use Refazer nas frases já traduzidas). Com a Definição em inglês, as frases novas não são traduzidas: ligar uma desliga a tradução automática. As frases já traduzidas continuam com a tradução; para trocar uma, segure a frase. Meaning: segure uma frase com uma palavra em negrito ou sublinhado e escolha Meaning: a explicação em inglês fica embaixo da frase, em itálico. O Identificador de expressões só sublinha as expressões que a tradução linha a linha já marcou (não gasta tokens). O Identificador e o Selecionador não funcionam juntos: ligar um desliga o outro. A Explicação com gramática vem sempre em inglês. No Selecionador em Inglês vem só a explicação, em inglês, sem tradução. O Gerador de exemplos de uso pede e recebe tudo em inglês; se a definição escrita estiver errada para a palavra, os exemplos não são gerados, para você não aprender errado."
+                android:textColor="@color/muted"
+                android:textSize="12sp" />
         </LinearLayout>
 
         </LinearLayout>

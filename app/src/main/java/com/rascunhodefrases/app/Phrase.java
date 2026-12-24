@@ -22,4 +22,14 @@ public final class Phrase {
     public String mn;
     /** "Como entender" as partes difíceis, que vem com a tradução linha a linha (JSON, ver Gpt.Note), ou null. */
     public String nt;
+
+    /** A frase tem a definição em inglês (e não a tradução). */
+    public boolean defined() {
+        return tr == null && Gpt.isDefinition(nt);
+    }
+
+    /** A frase já tem a tradução linha a linha ou a definição em inglês. */
+    public boolean explained() {
+        return tr != null || defined();
+    }
 }

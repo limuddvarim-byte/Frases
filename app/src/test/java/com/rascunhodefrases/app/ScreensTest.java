@@ -1957,6 +1957,19 @@ public class ScreensTest {
                     FakeMode mode = new FakeMode();
                     assertTrue(cb.onCreateActionMode(mode, menu));
                     assertEquals("Entender significado", menu.findItem(R.id.action_understand).getTitle().toString());
+                    assertEquals("Explicação com gramática", menu.findItem(R.id.action_grammar).getTitle().toString());
+                    // A gramática de "take off": o nome da estrutura e como ela se forma
+                    android.text.Selection.setSelection((android.text.Spannable) takeOff.getText(), 0, 8);
+                    assertTrue(cb.onActionItemClicked(mode, menu.findItem(R.id.action_grammar)));
+                    idle();
+                    android.app.Dialog gd = ShadowDialog.getLatestDialog();
+                    assertEquals("Explicação com gramática", ((TextView) gd.findViewById(R.id.understandTitle)).getText().toString());
+                    TextView gg = gd.findViewById(R.id.understandGrammar);
+                    AiAudioTest.waitFor(() -> { idle(); return gg.getVisibility() == View.VISIBLE; });
+                    assertEquals("Grammar: phrasal verb", gg.getText().toString());
+                    assertEquals("How it is built: verb + particle", ((TextView) gd.findViewById(R.id.understandPattern)).getText().toString());
+                    gd.dismiss();
+                    mode.finished = false;
                     // Seleciona "take" (só um pedaço de "take off") e pede a explicação, em inglês
                     android.text.Selection.setSelection((android.text.Spannable) takeOff.getText(), 0, 4);
                     assertTrue(cb.onActionItemClicked(mode, menu.findItem(R.id.action_understand)));
@@ -1986,7 +1999,7 @@ public class ScreensTest {
 
                     // Em português: a frase inteira de "take off"
                     prefs.setCtxLang("pt");
-                    a.onUnderstand(PhraseDb.get(a).find(id), 8, 16, card);
+                    a.onUnderstand(PhraseDb.get(a).find(id), 8, 16, false, card);
                     idle();
                     android.app.Dialog d2 = ShadowDialog.getLatestDialog();
                     TextView t2 = d2.findViewById(R.id.understandText);
@@ -2003,7 +2016,7 @@ public class ScreensTest {
 
                     // Só espaço não vai para a API
                     int calls = fake.count("/v1/responses");
-                    a.onUnderstand(PhraseDb.get(a).find(id), 7, 8, card);
+                    a.onUnderstand(PhraseDb.get(a).find(id), 7, 8, false, card);
                     idle();
                     assertEquals(calls, fake.count("/v1/responses"));
                 });
@@ -2275,6 +2288,66 @@ public class ScreensTest {
     }
 
     /** Tradução linha a linha automática: cada frase nova já vai para o ChatGPT ao salvar. */
+    /** Definição em inglês: a frase nova vem com o "How to understand", sem português; a tradução antiga fica. */
+    @Test
+    public void newPhrasesGetEnglishDefinitions() throws Exception {
+        AiAudioTest.useTestKey();
+        FakeOpenAi fake = new FakeOpenAi();
+        OpenAi.Http real = OpenAi.http;
+        OpenAi.http = fake;
+        Prefs prefs = Prefs.get(ctx);
+        boolean ai = prefs.aiEnabled();
+        try {
+            prefs.setAiEnabled(false);
+            prefs.setGptKey(FakeOpenAi.KEY);
+            prefs.setLevel("A1");
+            prefs.setTranslateAuto(true);
+            try (ActivityScenario<SettingsActivity> sc = ActivityScenario.launch(SettingsActivity.class)) {
+                sc.onActivity(a -> {
+                    idle();
+                    // As opções ficam na página "Auxílio de aprendizado"; o voltar sai dela primeiro
+                    View learn = a.findViewById(R.id.learnScroll);
+                    assertEquals(View.GONE, learn.getVisibility());
+                    a.findViewById(R.id.rowLearn).performClick();
+                    assertEquals(View.VISIBLE, learn.getVisibility());
+                    assertEquals("Auxílio de aprendizado", ((TextView) a.findViewById(R.id.settingsTitle)).getText().toString());
+                    a.findViewById(R.id.rowDefine).performClick();
+                    idle();
+                    assertTrue(prefs.defineOn());
+                    assertFalse(prefs.translateAuto());
+                    assertTrue(prefs.translateOn());
+                    a.findViewById(R.id.btnBack).performClick();
+                    assertEquals(View.GONE, learn.getVisibility());
+                    assertFalse(a.isFinishing());
+                    assertTrue(((TextView) a.findViewById(R.id.learnSub)).getText().toString().contains("definição em inglês"));
+                });
+            }
+            try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+                sc.onActivity(a -> {
+                    idle();
+                    PhraseDb db = PhraseDb.get(a);
+                    a.findViewById(R.id.editorHeader).performClick();
+                    idle();
+                    ((RichEditText) a.findViewById(R.id.editText)).setText("Hold on tight.");
+                    a.findViewById(R.id.btnSave).performClick();
+                    AiAudioTest.waitFor(() -> { idle(); return !GptJobs.get(a).translating() && !db.active().isEmpty() && "Hold on tight.".equals(db.active().get(0).plain) && db.active().get(0).defined(); });
+                    idle();
+                    Phrase p = db.active().get(0);
+                    assertNull(p.tr);
+                    View card = cardAt(a.findViewById(R.id.list), 1);
+                    String notes = ((TextView) card.findViewById(R.id.notesText)).getText().toString();
+                    assertTrue(notes, notes.startsWith("HOW TO UNDERSTAND\nIn other words: Easier: Hold on tight."));
+                    assertTrue(notes, notes.contains("tight: Definition of tight."));
+                });
+            }
+        } finally {
+            prefs.setDefineEnabled(false);
+            prefs.setAiEnabled(ai);
+            prefs.setGptKey("");
+            OpenAi.http = real;
+        }
+    }
+
     @Test
     public void autoTranslateTranslatesEachNewPhrase() {
         AiAudioTest.useTestKey();

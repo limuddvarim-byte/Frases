@@ -912,7 +912,9 @@ function hoverBlocks(box) {
  */
 function fillCard(card, p) {
   const tr = trOn() && p.tr ? p.tr : null;
-  const nt = tr && Array.isArray(p.nt) && p.nt.length ? p.nt : null;
+  // Definição em inglês: aparece mesmo sem a tradução
+  const def = !tr && isDef(p);
+  const nt = def || (tr && Array.isArray(p.nt) && p.nt.length) ? p.nt : null;
   const text = card.querySelector(".text");
   // Identificador de expressões: as expressões ficam sublinhadas, no inglês e na tradução embaixo
   text.classList.toggle("expr", !!tr && exprOn());
@@ -924,7 +926,8 @@ function fillCard(card, p) {
   text.innerHTML = tr ? glossHtml(p.content, tr) : richHtml(p.content);
   const notes = card.querySelector(".notes");
   notes.hidden = !nt;
-  notes.innerHTML = nt ? `<div class="nt-title">Como entender</div>${notesHtml(nt)}` : "";
+  notes.lang = def ? "en" : "pt-BR";
+  notes.innerHTML = nt ? `<div class="nt-title">${def ? "How to understand" : "Como entender"}</div>${notesHtml(nt)}` : "";
   const mn = card.querySelector(".meaning");
   mn.hidden = !p.mn;
   mn.innerHTML = p.mn ? meaningHtml(p.mn) : "";
@@ -1019,9 +1022,12 @@ function phraseMenu(p, card, x, y) {
   const marked = highlightParts(rt).length > 0;
   openMenu(x, y, [
     sel && sel.card === card ? { label: "Entender significado", icon: "book", action: () => understandSel(sel) } : null,
+    sel && sel.card === card ? { label: "Explicação com gramática", icon: "layers", action: () => understandSel(sel, true) } : null,
     { label: "Copiar", icon: "copy", action: () => copyPhrase(p, card) },
     ttsOn() ? { label: "Escutar áudio", icon: "speaker", action: () => playPhrase(p, card) } : null,
-    trOn() ? { label: p.tr ? "Refazer a tradução linha a linha" : "Tradução linha a linha", icon: "translate", action: () => translateOne(p, card) } : null,
+    defOn() || isDef(p) ? { label: isDef(p) ? "Refazer a definição em inglês" : p.tr ? "Trocar pela definição em inglês" : "Definição em inglês", icon: "book", action: () => translateOne(p, card, "def") } : null,
+    isDef(p) ? { label: "Tirar a definição em inglês", icon: "close", action: () => clearExtra(p, "tr") } : null,
+    trOn() ? { label: p.tr ? "Refazer a tradução linha a linha" : "Tradução linha a linha", icon: "translate", action: () => translateOne(p, card, "tr") } : null,
     trOn() && p.tr ? { label: "Tirar a tradução linha a linha", icon: "close", action: () => clearExtra(p, "tr") } : null,
     marked ? { label: p.mn ? "Meaning de novo" : "Meaning (em inglês)", icon: "book", action: () => askMeaning(p, card) } : null,
     p.mn ? { label: "Tirar o meaning", icon: "close", action: () => clearExtra(p, "mn") } : null,
@@ -1127,13 +1133,16 @@ function hideCtxBtn() {
 /** O botão "Entender significado" logo acima do que foi selecionado. */
 function showCtxBtn(sel) {
   hideCtxBtn();
-  ctxBtn = h("button", { class: "ctx-btn", type: "button", title: "Explicar o que foi selecionado" }, ic("book", 16), "Entender significado");
+  const go = (iconName, label, title, grammar) =>
+    h("button", { class: "ctx-btn", type: "button", title, onclick: () => {
+      hideCtxBtn();
+      understandSel(sel, grammar);
+    } }, ic(iconName, 16), label);
+  ctxBtn = h("div", { class: "ctx-btns" },
+    go("book", "Entender significado", "Explicar o que foi selecionado", false),
+    go("layers", "Explicação com gramática", "Explicar a gramática do que foi selecionado", true));
   // Sem tirar a seleção ao clicar
   ctxBtn.addEventListener("mousedown", (e) => e.preventDefault());
-  ctxBtn.addEventListener("click", () => {
-    hideCtxBtn();
-    understandSel(sel);
-  });
   document.body.append(ctxBtn);
   const w = ctxBtn.offsetWidth, ht = ctxBtn.offsetHeight;
   const x = Math.min(Math.max(8, sel.rect.left + sel.rect.width / 2 - w / 2), innerWidth - w - 8);
@@ -1152,7 +1161,7 @@ function watchSelection() {
       else hideCtxBtn();
     }, 0);
   document.addEventListener("mouseup", (e) => {
-    if (!e.target.closest?.(".ctx-btn")) check();
+    if (!e.target.closest?.(".ctx-btns")) check();
   });
   document.addEventListener("keyup", (e) => {
     if (e.shiftKey || e.key === "Shift") check();
@@ -1164,28 +1173,32 @@ function watchSelection() {
   addEventListener("resize", hideCtxBtn);
 }
 
-/** Pop-up quadrado com a explicação da parte selecionada (cinza-claro e itálico). */
-async function understandSel(sel) {
+/** Pop-up quadrado com a explicação da parte selecionada (cinza-claro e itálico), ou com a gramática dela. */
+async function understandSel(sel, grammar = false) {
   hideCtxBtn();
-  const lang = S.settings.ctxLang === "en" ? "en" : "pt-BR";
-  const d = dialog({ label: "Entender significado", cls: "ctx-dialog" });
+  const lang = grammar || S.settings.ctxLang === "en" ? "en" : "pt-BR";
+  const title = grammar ? "Explicação com gramática" : "Entender significado";
+  const d = dialog({ label: title, cls: "ctx-dialog" });
   const body = h("div", { class: "ctx-body", lang }, h("div", { class: "ctx-wait" }, h("span", { class: "spinner" }), "Explicando…"));
   const closeBtn = h("button", { class: "btn secondary", type: "button", text: "Fechar", onclick: () => d.close() });
   d.box.append(
-    h("div", { class: "ctx-head" }, ic("book", 18), h("h3", { text: "Entender significado" })),
+    h("div", { class: "ctx-head" }, ic(grammar ? "layers" : "book", 18), h("h3", { text: title })),
     h("div", { class: "ctx-sel", lang: "en", text: `“${sel.text}”` }),
     body,
     h("div", { class: "actions-row" }, closeBtn),
   );
   closeBtn.focus();
-  const r = await rf.gptUnderstand(sel.p.id, sel.start, sel.end);
+  const r = await rf.gptUnderstand(sel.p.id, sel.start, sel.end, grammar);
   if (d.layer.closed) return;
   if (r?.ok) {
-    const en = lang === "en";
+    // A gramática vem sempre em inglês, seja qual for o idioma do Selecionador
+    const en = grammar || lang === "en";
     // Só um pedaço de uma estrutura maior: a estrutura inteira vem primeiro
     body.replaceChildren(
       ...[
         r.f ? h("p", { class: "ctx-f" }, en ? "Complete structure: " : "Estrutura completa: ", h("b", { lang: "en", text: `“${r.f}”` })) : null,
+        r.g ? h("p", { class: "ctx-g" }, "Grammar: ", h("b", { text: r.g })) : null,
+        r.u ? h("p", { class: "ctx-u" }, "How it is built: ", h("b", { lang: "en", text: r.u })) : null,
         // Em português, a tradução; em inglês, só a explicação
         r.tr && !en ? h("p", { class: "ctx-tr" }, "Tradução: ", h("b", { text: r.tr })) : null,
         h("p", { class: "ctx-d", text: r.d }),
@@ -1409,6 +1422,11 @@ async function askAi(target, prompt) {
 
 const trOn = () => !!(S.settings.translateEnabled && S.hasApiKey);
 const trAuto = () => !!(S.settings.translateAuto && trOn());
+/** Definição em inglês: as frases novas vêm com o "How to understand", no lugar da tradução em português. */
+const defOn = () => !!(S.settings.defineEnabled && S.hasApiKey);
+/** A frase tem a definição em inglês (e não a tradução). */
+const isDef = (p) => !p.tr && !!p.nt?.[0]?.en;
+const explained = (p) => !!p.tr || isDef(p);
 /** Identificador de expressões: sublinha as expressões da tradução linha a linha (inglês e português). */
 const exprOn = () => trOn() && !!S.settings.exprEnabled;
 /** Selecionador de contexto: selecionar parte da frase e "Entender significado". */
@@ -1418,22 +1436,23 @@ let trProgress = null;
 function renderTranslate() {
   if (!ui.trBtn) return;
   ui.exBtn.hidden = !exOn();
-  const on = trOn();
+  const on = trOn() || defOn();
+  const what = defOn() ? "Definição em inglês" : "Tradução linha a linha";
   ui.trBtn.hidden = !on;
   ui.trProg.hidden = !on || !trProgress;
   if (!on) return;
   const busy = !!trProgress;
   const list = activeList(S.phrases);
-  const missing = list.filter((p) => !p.tr).length;
+  const missing = list.filter((p) => !explained(p)).length;
   ui.trBtn.replaceChildren(ic(busy ? "stop" : "translate", busy ? 16 : 20));
   ui.trBtn.classList.toggle("busy", busy);
   ui.trBtn.classList.toggle("done", !busy && list.length > 0 && missing === 0);
   ui.trProg.textContent = busy && trProgress.total ? `${trProgress.done}/${trProgress.total}` : busy ? "…" : "";
   const title = busy
-    ? `Tradução linha a linha: ${trProgress.done} de ${trProgress.total} (clique para parar)`
+    ? `${what}: ${trProgress.done} de ${trProgress.total} (clique para parar)`
     : missing
-      ? `Tradução linha a linha ${missing === 1 ? "da frase que ainda não tem" : `das ${missing} frases que ainda não têm`} (ChatGPT)`
-      : "Todas as frases já têm tradução linha a linha (clique para refazer todas)";
+      ? `${what} ${missing === 1 ? "da frase que ainda não tem" : `das ${missing} frases que ainda não têm`} (ChatGPT)`
+      : `Todas as frases já têm ${defOn() ? "tradução ou definição" : "tradução linha a linha"} (clique para refazer todas)`;
   ui.trBtn.title = title;
   ui.trBtn.setAttribute("aria-label", title);
 }
@@ -1444,10 +1463,11 @@ function gptError(r, what) {
   if (r.keyProblem) openSettings("ai");
 }
 
-async function runTranslate(ids, force = false, alt = false) {
+/** kind: "tr" (tradução) ou "def" (definição em inglês); sem ele, cada frase refaz o que já tem. */
+async function runTranslate(ids, force = false, alt = false, kind = "") {
   trProgress = { done: 0, total: 0 };
   renderTranslate();
-  const r = await rf.gptTranslate(ids, force, alt);
+  const r = await rf.gptTranslate(ids, force, alt, kind);
   if (r?.busy) return null;
   trProgress = null;
   renderTranslate();
@@ -1461,39 +1481,46 @@ async function onTranslateAll() {
   }
   const list = activeList(S.phrases);
   if (!list.length) return pill("Nenhuma frase na lista", "translate");
-  let ids = list.filter((p) => !p.tr).map((p) => p.id);
+  let ids = list.filter((p) => !explained(p)).map((p) => p.id);
   let force = false;
   if (!ids.length) {
     // Todas já têm tradução: pergunta antes de gastar tokens de novo
     const again = await ask({
-      title: "Refazer a tradução linha a linha de todas?",
-      text: `${list.length === 1 ? "A frase já tem tradução linha a linha" : `As ${list.length} frases já têm tradução linha a linha`}. Refazer troca as traduções (gasta tokens). Para uma frase só: botão direito nela → Refazer a tradução linha a linha.`,
+      title: defOn() ? "Refazer as explicações de todas?" : "Refazer a tradução linha a linha de todas?",
+      text: defOn()
+        ? "Todas as frases já têm a tradução ou a definição em inglês. Cada uma refaz a que tem (gasta tokens). Para uma frase só: botão direito nela."
+        : `${list.length === 1 ? "A frase já tem tradução linha a linha" : `As ${list.length} frases já têm tradução linha a linha`}. Refazer troca as traduções (gasta tokens). Para uma frase só: botão direito nela → Refazer a tradução linha a linha.`,
       buttons: [
         { label: "Cancelar", value: false, cls: "ghost" },
         { label: "Refazer", value: true, cls: "primary" },
       ],
     });
     if (!again || trProgress) return;
-    ids = list.map((p) => p.id);
+    // As traduções escondidas (com a tradução desligada) ficam como estão
+    ids = list.filter((p) => isDef(p) || trOn()).map((p) => p.id);
     force = true;
   }
+  const def = defOn();
   const r = await runTranslate(ids, force);
   if (!r) return;
-  if (r.error) gptError(r, "traduzir");
+  if (r.error) gptError(r, def ? "explicar" : "traduzir");
+  else if (def) pill(`${r.made} ${r.made === 1 ? "frase explicada" : "frases explicadas"}${r.failed && !r.cancelled ? ` · ${r.failed} sem resposta, clique no botão de novo` : ""}`, "book");
   else if (r.cancelled) pill(`Parado: ${r.made} ${r.made === 1 ? "frase traduzida" : "frases traduzidas"}`, "translate");
   else if (r.failed) pill(`${r.made} ${r.made === 1 ? "frase traduzida" : "frases traduzidas"} · ${r.failed} sem resposta, clique no botão de novo`, "translate");
   else pill(r.made === 1 ? "Frase traduzida" : `${r.made} frases traduzidas`, "translate");
 }
 
-async function translateOne(p, card) {
+async function translateOne(p, card, kind) {
   if (trProgress) return pill("Espere terminar a tradução linha a linha que está andando", "translate");
   // Já traduzida: "Refazer" pede outra tradução possível (o sentido anterior não bateu com o contexto)
-  const again = !!p.tr;
+  const def = kind === "def";
+  const again = !!p.tr && !def;
   card?.classList.add("loading-audio");
-  const r = await runTranslate([p.id], true, again);
+  const r = await runTranslate([p.id], true, again, kind);
   card?.classList.remove("loading-audio");
   if (!r) return;
-  if (r.error) gptError(r, "traduzir");
+  if (r.error) gptError(r, def ? "definir em inglês" : "traduzir");
+  else if (def) pill(r.made ? "Definição em inglês embaixo da frase" : "O ChatGPT não mandou a definição. Tente de novo.", "book");
   else if (!r.made) pill("O ChatGPT não mandou a tradução linha a linha. Tente de novo.", "translate");
   else pill(again ? "Outra tradução linha a linha: o ChatGPT tentou outro sentido" : "Frase traduzida", "translate");
 }
@@ -1509,8 +1536,9 @@ async function askMeaning(p, card) {
 }
 
 async function clearExtra(p, which) {
+  const def = isDef(p);
   await rf.gptClear(p.id, which);
-  pill(which === "tr" ? "Tradução linha a linha tirada" : "Meaning tirado", "check");
+  pill(which === "tr" ? def ? "Definição em inglês tirada" : "Tradução linha a linha tirada" : "Meaning tirado", "check");
 }
 
 // ---------- Áudio das frases (ElevenLabs) ----------
@@ -2391,15 +2419,28 @@ function openSettings(focusKey = null, openKey = false) {
   closePop();
   const scrim = h("div", { class: "drawer-scrim" });
   const body = h("div", { class: "drawer-body" });
+  // "Auxílio de aprendizado": uma página dentro das configurações, com o próprio "Voltar"
+  const learnBody = h("div", { class: "drawer-body learn", hidden: true });
+  const heading = h("h2", { text: "Configurações" });
+  const back = () => (learnBody.hidden ? close() : showLearn(false));
+  function showLearn(on) {
+    learnBody.hidden = !on;
+    body.hidden = on;
+    heading.textContent = on ? "Auxílio de aprendizado" : "Configurações";
+    drawer.setAttribute("aria-label", heading.textContent);
+    if (on) learnBody.scrollTop = 0;
+    else renderGptRows();
+  }
   const drawer = h(
     "aside",
     { class: "drawer", role: "dialog", "aria-modal": "true", "aria-label": "Configurações" },
-    h("div", { class: "drawer-head" }, iconBtn("back", "Voltar", () => close()), h("h2", { text: "Configurações" })),
+    h("div", { class: "drawer-head" }, iconBtn("back", "Voltar", () => back()), heading),
     body,
+    learnBody,
   );
   layersEl.append(scrim, drawer);
   scrim.addEventListener("mousedown", () => close());
-  const layer = pushLayer({ kind: "settings", close: () => close() });
+  const layer = pushLayer({ kind: "settings", close: () => back() });
   const sections = {};
   let n = 0;
   const section = (key, title, ...content) => {
@@ -2738,10 +2779,24 @@ function openSettings(focusKey = null, openKey = false) {
   const autoSw = toggle(trAuto(), async (v) => {
     autoSw.input.checked = false;
     if (v && !S.hasApiKey && !(await apiKeyDialog())) return renderGptRows();
+    const hadDef = defOn();
     await setSettings({ translateAuto: v });
     renderGptRows();
-    pill(trAuto() ? "Tradução automática ligada: toda frase nova já vem com a tradução linha a linha" : "Tradução automática desligada", "translate");
+    pill(trAuto() && hadDef ? "Tradução automática ligada · a definição em inglês foi desligada" : trAuto() ? "Tradução automática ligada: toda frase nova já vem com a tradução linha a linha" : "Tradução automática desligada", "translate");
   }, "Tradução linha a linha automática");
+  const defSw = toggle(defOn(), async (v) => {
+    defSw.input.checked = false;
+    if (v && !S.hasApiKey && !(await apiKeyDialog())) return renderGptRows();
+    const hadAuto = trAuto();
+    await setSettings({ defineEnabled: v });
+    renderGptRows();
+    pill(
+      !v ? "Definição em inglês desligada"
+        : hadAuto ? "Definição em inglês ligada · a tradução automática foi desligada"
+          : "Definição em inglês ligada: as frases novas vêm explicadas em inglês",
+      "book",
+    );
+  }, "Definição em inglês");
   // Identificador de expressões e Selecionador de contexto: só um dos dois ligado
   const exprSw = toggle(exprOn(), async (v) => {
     exprSw.input.checked = false;
@@ -2918,12 +2973,18 @@ function openSettings(focusKey = null, openKey = false) {
   renderExLook();
   const exMarkField = h("div", { class: "field" }, h("label", { text: "Destaque da expressão nos exemplos" }), exMarkSeg);
   const exColorField = h("div", { class: "field" }, h("label", { text: "Cor dos exemplos" }), exColorRow, exPalette, exPreview);
+  const learnRow = row("book", "", "Auxílio de aprendizado", "", ic("chevron_right", 20), { onclick: () => showLearn(true) });
   const renderGptRows = () => {
     keyRow.sub.textContent = S.hasApiKey ? "Configurada" : "Não configurada";
     fixSel.value = fixer();
     fixRow.sub.textContent = FIXERS.find(([v]) => v === fixSel.value)[2];
     trSw.input.checked = trOn();
     autoSw.input.checked = trAuto();
+    defSw.input.checked = defOn();
+    learnRow.sub.textContent = [
+      `Nível ${LEVELS.some(([v]) => v === S.settings.level) ? S.settings.level : "A1"}`,
+      defOn() && "definição em inglês", trOn() && (trAuto() ? "tradução automática" : "tradução"), exprOn() && "identificador", ctxOn() && "selecionador", exOn() && "exemplos",
+    ].filter(Boolean).join(" · ");
     exprSw.input.checked = exprOn();
     ctxSw.input.checked = ctxOn();
     ctxLang.classList.toggle("disabled", !ctxOn());
@@ -2936,23 +2997,26 @@ function openSettings(focusKey = null, openKey = false) {
   section(
     "ai",
     "ChatGPT (API da OpenAI)",
+    h("div", { class: "s-card" }, learnRow, keyRow),
+  );
+  learnBody.append(
     h(
       "div",
       { class: "s-card" },
       levelField,
       row("translate", "", "Tradução linha a linha", "Botão ao lado da contagem: o português fica embaixo de cada parte da frase", trSw),
       row("refresh", "", "Tradução linha a linha automática", "Toda frase nova já é traduzida ao salvar (gasta tokens a cada frase)", autoSw),
+      row("info", "", "Definição em inglês", "Toda frase nova vem com o “How to understand”: a frase num inglês mais fácil e cada palavra definida em inglês, sem português (gasta tokens a cada frase)", defSw),
       row("book", "", "Identificador de expressões", "Sublinha as expressões e phrasal verbs na frase e na tradução linha a linha", exprSw),
-      row("highlighter", "", "Selecionador de contexto", "Selecione uma palavra, letra ou parte da frase e clique em “Entender significado”: a tradução e a explicação", ctxSw),
+      row("highlighter", "", "Selecionador de contexto", "Selecione uma palavra, letra ou parte da frase e clique em “Entender significado” (a tradução e a explicação) ou em “Explicação com gramática” (sempre em inglês)", ctxSw),
       ctxLang,
       row("examples", "", "Gerador de exemplos de uso", "Botão ao lado da contagem: exemplos de uma palavra, expressão ou phrasal verb, do fácil ao difícil", exSw),
       exMarkField,
       exColorField,
-      keyRow,
     ),
     h("p", {
       class: "s-note",
-      text: `Sempre o modelo ${S.gpt.model}, que lê a frase inteira, interpreta e confere a própria resposta antes de mostrar. O nível de inglês muda o jeito de traduzir e explicar (vale para as próximas; use Refazer nas frases já traduzidas). Meaning: clique com o botão direito numa frase com uma palavra em negrito ou sublinhado e escolha “Meaning”: a explicação em inglês fica embaixo da frase, em itálico. Com a tradução automática, cada frase nova vai para o ChatGPT logo depois de salvar; as frases que já estavam na lista continuam pelo botão de tradução. O Identificador de expressões só sublinha as expressões que a tradução linha a linha já marcou (não gasta tokens). O Identificador e o Selecionador de contexto não funcionam juntos: ligar um desliga o outro. No Selecionador em Inglês vem só a explicação, em inglês, sem tradução. O Gerador de exemplos de uso pede e recebe tudo em inglês; se a definição escrita estiver errada para a palavra, os exemplos não são gerados, para você não aprender errado.`,
+      text: `Sempre o modelo ${S.gpt.model}, que lê a frase inteira, interpreta e confere a própria resposta antes de mostrar. O nível de inglês muda o jeito de traduzir e explicar (vale para as próximas; use Refazer nas frases já traduzidas). Com a Definição em inglês, as frases novas não são traduzidas: ligar uma desliga a tradução automática. As frases já traduzidas continuam com a tradução; para trocar uma, clique com o botão direito nela. Meaning: clique com o botão direito numa frase com uma palavra em negrito ou sublinhado e escolha “Meaning”: a explicação em inglês fica embaixo da frase, em itálico. Com a tradução automática, cada frase nova vai para o ChatGPT logo depois de salvar; as frases que já estavam na lista continuam pelo botão de tradução. O Identificador de expressões só sublinha as expressões que a tradução linha a linha já marcou (não gasta tokens). O Identificador e o Selecionador de contexto não funcionam juntos: ligar um desliga o outro. A Explicação com gramática vem sempre em inglês. No Selecionador em Inglês vem só a explicação, em inglês, sem tradução. O Gerador de exemplos de uso pede e recebe tudo em inglês; se a definição escrita estiver errada para a palavra, os exemplos não são gerados, para você não aprender errado.`,
     }),
   );
 
@@ -3269,6 +3333,7 @@ function openSettings(focusKey = null, openKey = false) {
   function scrollTo(key) {
     const el = key && sections[key];
     if (!el) return;
+    if (!learnBody.hidden) showLearn(false);
     el.scrollIntoView({ behavior: anim() ? "smooth" : "auto", block: "start" });
     const card = el.querySelector(".s-card");
     if (card && anim()) card.animate([{ boxShadow: "0 0 0 0 rgba(37,87,214,0)" }, { boxShadow: "0 0 0 4px rgba(37,87,214,0.25)" }, { boxShadow: "0 0 0 0 rgba(37,87,214,0)" }], { duration: 1400, delay: 250 });
@@ -4289,9 +4354,9 @@ async function boot() {
     if (d.busy) return;
     // Vai tentar de novo sozinho: um aviso só, na primeira vez
     if (d.waiting && !d.keyProblem) {
-      if (d.first && d.error) pill("A frase nova ainda não foi traduzida · o app tenta de novo sozinho", "translate");
-    } else if (d.error && (!d.waiting || d.first)) gptError(d, "traduzir a frase nova");
-    else if (d.failed) pill("A tradução linha a linha da frase nova não veio · clique com o botão direito nela → Tradução linha a linha", "translate");
+      if (d.first && d.error) pill(defOn() ? "A frase nova ainda não tem a definição · o app tenta de novo sozinho" : "A frase nova ainda não foi traduzida · o app tenta de novo sozinho", "translate");
+    } else if (d.error && (!d.waiting || d.first)) gptError(d, defOn() ? "definir a frase nova" : "traduzir a frase nova");
+    else if (d.failed) pill(defOn() ? "A definição da frase nova não veio · clique com o botão direito nela → Definição em inglês" : "A tradução linha a linha da frase nova não veio · clique com o botão direito nela → Tradução linha a linha", "translate");
   });
   rf.on("tts", (d) => {
     if (!ttsProgress) return;

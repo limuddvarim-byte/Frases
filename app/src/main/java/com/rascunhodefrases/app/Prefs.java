@@ -255,7 +255,7 @@ public final class Prefs {
     public boolean setGptKey(String key) {
         if (key == null || key.trim().isEmpty()) {
             secure.edit().remove("openai_key").remove("api_key").apply();
-            s.edit().putBoolean("translate_enabled", false).apply();
+            s.edit().putBoolean("translate_enabled", false).putBoolean("define_enabled", false).apply();
             return true;
         }
         String enc = SecretStore.encrypt(key.trim());
@@ -286,8 +286,26 @@ public final class Prefs {
     public void setTranslateAuto(boolean v) {
         boolean on = v && hasGptKey();
         android.content.SharedPreferences.Editor e = s.edit().putBoolean("translate_auto", on);
-        if (on) e.putBoolean("translate_enabled", true);
+        if (on) e.putBoolean("translate_enabled", true).putBoolean("define_enabled", false);
         e.apply();
+    }
+
+    /** Definição em inglês: as frases novas vêm com o "How to understand", no lugar da tradução em português. */
+    public boolean defineOn() {
+        return s.getBoolean("define_enabled", false) && hasGptKey();
+    }
+
+    /** Ligar a definição desliga a tradução automática para o português. */
+    public void setDefineEnabled(boolean v) {
+        boolean on = v && hasGptKey();
+        android.content.SharedPreferences.Editor e = s.edit().putBoolean("define_enabled", on);
+        if (on) e.putBoolean("translate_auto", false);
+        e.apply();
+    }
+
+    /** As frases novas vão sozinhas para o ChatGPT: com a tradução ou com a definição em inglês. */
+    public boolean explainNew() {
+        return translateAuto() || defineOn();
     }
 
     /** As frases novas que ainda esperam a tradução automática: número da frase → respostas erradas. */

@@ -108,6 +108,16 @@ public class ScreenshotTest {
 
     private static void scrollTo(android.app.Activity a, int rowId) {
         View card = (View) a.findViewById(rowId).getParent();
+        // As opções do "Auxílio de aprendizado" ficam na página delas
+        View learn = a.findViewById(R.id.learnScroll);
+        for (android.view.ViewParent p = card.getParent(); p != null; p = p.getParent()) {
+            if (p != learn) continue;
+            a.findViewById(R.id.rowLearn).performClick();
+            idle();
+            ((androidx.core.widget.NestedScrollView) learn).scrollTo(0, Math.max(0, a.findViewById(rowId).getTop() - 140));
+            idle();
+            return;
+        }
         ((androidx.core.widget.NestedScrollView) a.findViewById(R.id.scroll)).scrollTo(0, card.getTop() - 140);
         idle();
     }
@@ -282,7 +292,7 @@ public class ScreenshotTest {
                         idle();
                         RecyclerView list = a.findViewById(R.id.list);
                         RecyclerView.ViewHolder vh = list.findViewHolderForAdapterPosition(1);
-                        a.onUnderstand(db.find(take), 8, 16, vh.itemView.findViewById(R.id.card));
+                        a.onUnderstand(db.find(take), 8, 16, false, vh.itemView.findViewById(R.id.card));
                         Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50));
                         Dialog d = ShadowDialog.getLatestDialog();
                         TextView text = d.findViewById(R.id.understandText);
@@ -293,7 +303,7 @@ public class ScreenshotTest {
                         idle();
                         // Em inglês e só um pedaço ("take" de "take off"): a estrutura inteira, sem tradução
                         prefs.setCtxLang("en");
-                        a.onUnderstand(db.find(take), 8, 12, vh.itemView.findViewById(R.id.card));
+                        a.onUnderstand(db.find(take), 8, 12, false, vh.itemView.findViewById(R.id.card));
                         Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50));
                         Dialog d2 = ShadowDialog.getLatestDialog();
                         TextView text2 = d2.findViewById(R.id.understandText);
@@ -301,6 +311,14 @@ public class ScreenshotTest {
                         idle();
                         save(d2.getWindow().getDecorView(), "22b_entender_significado_em_ingles");
                         d2.dismiss();
+                        idle();
+                        // Explicação com gramática
+                        prefs.setCtxLang("pt");
+                        a.onUnderstand(db.find(take), 8, 16, true, vh.itemView.findViewById(R.id.card));
+                        Dialog d3 = ShadowDialog.getLatestDialog();
+                        AiAudioTest.waitFor(() -> { idle(); return d3.findViewById(R.id.understandText).getVisibility() == View.VISIBLE; });
+                        save(d3.getWindow().getDecorView(), "22c_explicacao_com_gramatica");
+                        d3.dismiss();
                         idle();
                     } catch (Exception e) {
                         throw new RuntimeException(e);

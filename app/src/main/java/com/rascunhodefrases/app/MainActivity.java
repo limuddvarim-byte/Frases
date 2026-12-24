@@ -406,7 +406,9 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
     /** Botão Traduzir entre a contagem de frases e o alto-falante: só com a tradução ligada. */
     private void bindTranslate() {
         if (btnTranslate == null) return;
-        boolean on = prefs.translateOn();
+        boolean def = prefs.defineOn();
+        boolean on = prefs.translateOn() || def;
+        String what = def ? "Definição em inglês" : "Tradução linha a linha";
         btnTranslate.setVisibility(on ? View.VISIBLE : View.GONE);
         boolean busy = on && gpt.translating();
         trProgress.setVisibility(busy ? View.VISIBLE : View.GONE);
@@ -414,7 +416,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         int missing = 0, n = 0;
         for (Phrase p : adapter.items()) {
             n++;
-            if (p.tr == null) missing++;
+            if (!p.explained()) missing++;
         }
         boolean done = !busy && n > 0 && missing == 0;
         btnTranslate.setImageResource(busy ? R.drawable.ic_stop : R.drawable.ic_translate);
@@ -422,9 +424,9 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         btnTranslate.setPadding(pad, pad, pad, pad);
         btnTranslate.setImageTintList(ColorStateList.valueOf(Ui.color(this, busy || done ? R.color.translation : R.color.muted)));
         trProgress.setText(busy && gpt.total() > 0 ? gpt.done() + "/" + gpt.total() : "…");
-        btnTranslate.setContentDescription(busy ? "Tradução linha a linha: " + gpt.done() + " de " + gpt.total() + ". Toque para parar"
-                : missing > 0 ? (missing == 1 ? "Tradução linha a linha da frase que ainda não tem" : "Tradução linha a linha das " + missing + " frases que ainda não têm")
-                : "Todas as frases já têm tradução linha a linha. Toque para refazer todas");
+        btnTranslate.setContentDescription(busy ? what + ": " + gpt.done() + " de " + gpt.total() + ". Toque para parar"
+                : missing > 0 ? (missing == 1 ? what + " da frase que ainda não tem" : what + " das " + missing + " frases que ainda não têm")
+                : "Todas as frases já têm " + (def ? "tradução ou definição" : "tradução linha a linha") + ". Toque para refazer todas");
     }
 
     private void onTranslateAll() {
@@ -438,17 +440,21 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
             return;
         }
         boolean any = false;
-        for (Phrase p : items) any |= p.tr == null;
+        for (Phrase p : items) any |= !p.explained();
         if (!any) {
             // Todas já têm tradução: pergunta antes de gastar tokens de novo
             int n = items.size();
             new MaterialAlertDialogBuilder(this)
-                    .setTitle("Refazer a tradução linha a linha de todas?")
-                    .setMessage((n == 1 ? "A frase já tem tradução linha a linha" : "As " + n + " frases já têm tradução linha a linha")
+                    .setTitle(prefs.defineOn() ? "Refazer as explicações de todas?" : "Refazer a tradução linha a linha de todas?")
+                    .setMessage(prefs.defineOn() ? "Todas as frases já têm a tradução ou a definição em inglês. Cada uma refaz a que tem (gasta tokens). Para uma frase só: segure a frase."
+                            : (n == 1 ? "A frase já tem tradução linha a linha" : "As " + n + " frases já têm tradução linha a linha")
                             + ". Refazer troca as traduções (gasta tokens). Para uma frase só: segure a frase → Refazer a tradução linha a linha.")
                     .setPositiveButton("Refazer", (d, w) -> {
                         if (gpt.translating()) return;
-                        gpt.translate(adapter.items(), true);
+                        // As traduções escondidas (com a tradução desligada) ficam como estão
+                        List<Phrase> again = new ArrayList<>();
+                        for (Phrase p : adapter.items()) if (p.defined() || prefs.translateOn()) again.add(p);
+                        gpt.translate(again, true);
                         bindTranslate();
                     })
                     .setNegativeButton("Cancelar", null)
@@ -460,18 +466,18 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         bindTranslate();
     }
 
-    private void translateOne(Phrase p) {
+    private void translateOne(Phrase p, boolean def) {
         if (gpt.translating()) {
             Ui.pill(this, "Espere terminar a tradução linha a linha que está andando", R.drawable.ic_translate);
             return;
         }
-        if (p.tr != null) {
+        if (def) {
+            gpt.explainOne(p, true);
+        } else if (p.tr != null) {
             // Refazer: pede outra tradução possível, mandando a que não fez sentido
             gpt.translateAgain(p);
         } else {
-            List<Phrase> one = new ArrayList<>();
-            one.add(p);
-            gpt.translate(one, true);
+            gpt.explainOne(p, false);
         }
         bindTranslate();
     }
@@ -482,18 +488,19 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
     }
 
     private void clearExtra(Phrase p, String which) {
+        boolean def = p.defined();
         db.setExtra(p.id, which, null, System.currentTimeMillis());
         // As explicações do Identificador de expressões saem junto com a tradução
         if ("tr".equals(which)) db.setExtra(p.id, "nt", null, System.currentTimeMillis());
         sync.request(0);
         adapter.replaceAll(db.active());
         bindTranslate();
-        Ui.pill(this, "tr".equals(which) ? "Tradução linha a linha tirada" : "Meaning tirado", R.drawable.ic_check);
+        Ui.pill(this, "tr".equals(which) ? def ? "Definição em inglês tirada" : "Tradução linha a linha tirada" : "Meaning tirado", R.drawable.ic_check);
     }
 
     /** Selecionador de contexto: pop-up quadrado com a explicação da parte selecionada. */
     @Override
-    public void onUnderstand(Phrase p, int start, int end, View card) {
+    public void onUnderstand(Phrase p, int start, int end, boolean grammar, View card) {
         String text = SpanCodec.decode(p.content).toString();
         int a = Math.max(0, Math.min(text.length(), start)), b = Math.max(a, Math.min(text.length(), end));
         String sel = text.substring(a, b).trim();
@@ -503,6 +510,9 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         }
         View v = LayoutInflater.from(this).inflate(R.layout.dialog_understand, null);
         ((TextView) v.findViewById(R.id.understandSel)).setText("“" + sel + "”");
+        String title = grammar ? "Explicação com gramática" : "Entender significado";
+        ((TextView) v.findViewById(R.id.understandTitle)).setText(title);
+        ((android.widget.ImageView) v.findViewById(R.id.understandIcon)).setImageResource(grammar ? R.drawable.ic_layers : R.drawable.ic_book);
         android.app.Dialog d = new android.app.Dialog(this);
         d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         d.setContentView(v);
@@ -516,8 +526,9 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
             w.setLayout(side, side);
         }
         d.show();
-        boolean en = "en".equals(prefs.ctxLang());
-        gpt.understand(p, a, b, (got, error, keyProblem) -> {
+        // A gramática vem sempre em inglês, seja qual for o idioma do Selecionador
+        boolean en = grammar || "en".equals(prefs.ctxLang());
+        gpt.understand(p, a, b, grammar, (got, error, keyProblem) -> {
             if (!d.isShowing()) return;
             v.findViewById(R.id.understandWait).setVisibility(View.GONE);
             if (got != null) {
@@ -526,6 +537,17 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
                     TextView f = v.findViewById(R.id.understandFull);
                     f.setText(Gloss.labelled(en ? "Complete structure: " : "Estrutura completa: ", "“" + got.f + "”"));
                     f.setVisibility(View.VISIBLE);
+                }
+                // A gramática: o nome da estrutura e como ela se forma
+                if (!got.g.isEmpty()) {
+                    TextView g = v.findViewById(R.id.understandGrammar);
+                    g.setText(Gloss.labelled("Grammar: ", got.g));
+                    g.setVisibility(View.VISIBLE);
+                }
+                if (!got.u.isEmpty()) {
+                    TextView u = v.findViewById(R.id.understandPattern);
+                    u.setText(Gloss.labelled("How it is built: ", got.u));
+                    u.setVisibility(View.VISIBLE);
                 }
                 // Em português, a tradução; em inglês, só a explicação
                 if (!en && !got.tr.isEmpty()) {
@@ -543,7 +565,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
                 }
             } else if (keyProblem) {
                 d.dismiss();
-                gptError("Entender significado", error, true);
+                gptError(title, error, true);
             } else {
                 TextView e = v.findViewById(R.id.understandError);
                 e.setText(error);
@@ -576,11 +598,18 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         if (gpt.lastAuto()) {
             // Automática: só avisa quando algo deu errado, e uma vez só enquanto ela tenta de novo sozinha
             if (gpt.autoWaiting() && !keyProblem) {
-                if (gpt.autoFirst() && error != null) Ui.pill(this, "A frase nova ainda não foi traduzida · o app tenta de novo sozinho", R.drawable.ic_translate);
+                if (gpt.autoFirst() && error != null) Ui.pill(this, prefs.defineOn() ? "A frase nova ainda não tem a definição · o app tenta de novo sozinho" : "A frase nova ainda não foi traduzida · o app tenta de novo sozinho", R.drawable.ic_translate);
             } else if (gpt.autoWaiting() && !gpt.autoFirst()) {
                 return;
-            } else if (error != null) gptError("Tradução linha a linha", error, keyProblem);
-            else if (!cancelled && failed > 0) Ui.pill(this, "A tradução linha a linha da frase nova não veio · segure a frase → Tradução linha a linha", R.drawable.ic_translate);
+            } else if (error != null) gptError(prefs.defineOn() ? "Definição em inglês" : "Tradução linha a linha", error, keyProblem);
+            else if (!cancelled && failed > 0) Ui.pill(this, prefs.defineOn() ? "A definição da frase nova não veio · segure a frase → Definição em inglês" : "A tradução linha a linha da frase nova não veio · segure a frase → Tradução linha a linha", R.drawable.ic_translate);
+            return;
+        }
+        if (gpt.lastDef()) {
+            if (error != null) gptError("Definição em inglês", error, keyProblem);
+            else if (made == 0 && !cancelled) Ui.pill(this, "O ChatGPT não mandou a definição. Tente de novo.", R.drawable.ic_book);
+            else if (total == 1) Ui.pill(this, "Definição em inglês embaixo da frase", R.drawable.ic_book);
+            else Ui.pill(this, (made == 1 ? "1 frase explicada" : made + " frases explicadas") + (failed > 0 && !cancelled ? " · " + failed + " sem resposta, toque no botão de novo" : ""), R.drawable.ic_book);
             return;
         }
         String n = made == 1 ? "1 frase traduzida" : made + " frases traduzidas";
@@ -1056,7 +1085,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         sync.request(1500);
         Ui.pill(this, fixed ? "Frase corrigida e salva" : "Frase salva", R.drawable.ic_check);
         // Tradução linha a linha automática: a frase nova já vai para o ChatGPT
-        if (prefs.translateAuto()) {
+        if (prefs.explainNew()) {
             gpt.translateNew(id);
             bindTranslate();
         }
@@ -1132,7 +1161,15 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         TextView menuMeaning = v.findViewById(R.id.menuMeaning);
         menuTranslate.setVisibility(tr ? View.VISIBLE : View.GONE);
         menuTranslate.setText(p.tr != null ? "Refazer a tradução linha a linha" : "Tradução linha a linha");
-        menuTranslate.setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> translateOne(p)));
+        menuTranslate.setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> translateOne(p, false)));
+        // Definição em inglês: com ela ligada, ou para refazer e tirar a que a frase já tem
+        boolean defined = p.defined(), canDefine = defined || prefs.defineOn();
+        TextView menuDefine = v.findViewById(R.id.menuDefine);
+        menuDefine.setVisibility(canDefine ? View.VISIBLE : View.GONE);
+        menuDefine.setText(defined ? "Refazer a definição em inglês" : p.tr != null ? "Trocar pela definição em inglês" : "Definição em inglês");
+        menuDefine.setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> translateOne(p, true)));
+        v.findViewById(R.id.menuClearDef).setVisibility(defined ? View.VISIBLE : View.GONE);
+        v.findViewById(R.id.menuClearDef).setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> clearExtra(p, "tr")));
         v.findViewById(R.id.menuClearTr).setVisibility(tr && p.tr != null ? View.VISIBLE : View.GONE);
         v.findViewById(R.id.menuClearTr).setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> clearExtra(p, "tr")));
         menuMeaning.setVisibility(marked ? View.VISIBLE : View.GONE);
@@ -1143,7 +1180,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         }));
         v.findViewById(R.id.menuClearMn).setVisibility(p.mn != null ? View.VISIBLE : View.GONE);
         v.findViewById(R.id.menuClearMn).setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> clearExtra(p, "mn")));
-        v.findViewById(R.id.menuGptLine).setVisibility(tr || marked || p.mn != null ? View.VISIBLE : View.GONE);
+        v.findViewById(R.id.menuGptLine).setVisibility(tr || canDefine || marked || p.mn != null ? View.VISIBLE : View.GONE);
         String review = AiPrompts.reviewPrompt(p.content);
         int[] reviewIds = {R.id.aiReviewChatgpt, R.id.aiReviewClaude, R.id.aiReviewGemini};
         int[] meaningIds = {R.id.aiMeaningChatgpt, R.id.aiMeaningClaude, R.id.aiMeaningGemini};

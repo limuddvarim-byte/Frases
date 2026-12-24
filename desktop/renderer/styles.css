@@ -867,8 +867,9 @@ a { color: var(--blue); }
 /* Com o Selecionador ligado: dá para selecionar o inglês (o português embaixo fica de fora) */
 body.ctx-on .card .text { user-select: text; cursor: text; }
 body.ctx-on .card .gp, body.ctx-on .card .glit, body.ctx-on .card .gl-full, body.ctx-on .card .gl-whole { user-select: none; }
+.ctx-btns { position: fixed; z-index: 60; display: flex; flex-wrap: wrap; gap: 6px; max-width: calc(100vw - 16px); }
 .ctx-btn {
-  position: fixed; z-index: 60; display: inline-flex; align-items: center; gap: 6px;
+  display: inline-flex; align-items: center; gap: 6px;
   height: 34px; padding: 0 14px; border: 0; border-radius: 99px;
   background: var(--ink); color: #fff; font-weight: 600; font-size: 13px; cursor: pointer;
   box-shadow: var(--shadow-lg); animation: dialogIn 0.22s var(--spring) both;

@@ -763,6 +763,16 @@ public class GptTest {
     // ---------- Identificador de expressões e Selecionador de contexto ----------
 
     @Test
+    public void learnPromptsMatchTheComputer() throws Exception {
+        assertEquals("10853257cfbc6a30", sha16(String.join("\n---\n", Gpt.DEFINE_PROMPT, Gpt.DEFINE_CHECK_PROMPT,
+                Gpt.grammarPrompt(), Gpt.grammarCheckPrompt())));
+        assertEquals("[\"m\",\"f\",\"g\",\"u\",\"d\",\"ex\"]", Gpt.grammarSchema().getJSONArray("required").toString());
+        String json = Gpt.notesJson(java.util.Collections.singletonList(new Gpt.Note("In other words", "x", true))).toString();
+        assertTrue(Gpt.isDefinition(json));
+        assertFalse(Gpt.isDefinition("[{\"w\":\"a\",\"d\":\"b\"}]"));
+    }
+
+    @Test
     public void contextPromptsMatchTheComputerAndTranslateOnlyInPortuguese() throws Exception {
         assertEquals(CONTEXT_PROMPTS_HASH, sha16(String.join("\n---\n", Gpt.contextPrompt("pt"), Gpt.contextPrompt("en"), Gpt.contextCheckPrompt("pt"), Gpt.contextCheckPrompt("en"))));
         // Inglês: sem tradução, tudo em inglês
@@ -956,7 +966,7 @@ public class GptTest {
         made.add(id);
         Gpt.Understood[] got = {null};
         String[] err = {null};
-        GptJobs.get(ctx).understand(db.find(id), 8, 16, (g, e, kp) -> {
+        GptJobs.get(ctx).understand(db.find(id), 8, 16, false, (g, e, kp) -> {
             got[0] = g;
             err[0] = e == null ? "" : e;
         });

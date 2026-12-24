@@ -468,12 +468,12 @@ try {
     // Espera as configurações de antes terminarem de fechar (no GitHub a animação demora mais)
     await page.waitForSelector(".drawer", { state: "detached" });
     await page.click('.icon-btn[aria-label^="Configurações"]');
+    await page.click('.s-row:has(b:text-is("Auxílio de aprendizado"))');
     const row = page.locator('.s-row:has(b:text-is("Tradução linha a linha"))');
     await row.scrollIntoViewIfNeeded();
     await row.locator(".switch").click();
     await page.waitForSelector('.pill:has-text("Tradução linha a linha ligada")');
     assert.equal((await state()).settings.translateEnabled, true);
-    await page.locator('.s-section h3:text-is("ChatGPT (API da OpenAI)")').scrollIntoViewIfNeeded();
     // Nível de inglês: começa no A1 (iniciante)
     const level = page.locator('.field:has(label:text-is("Nível de inglês"))');
     assert.equal(await level.locator('[aria-checked="true"]').innerText(), "A1");
@@ -482,6 +482,8 @@ try {
     await level.locator('button:text-is("B2")').click();
     await page.waitForFunction(() => document.querySelector(".level-hint").textContent.includes("phrasal verbs"));
     assert.equal((await state()).settings.level, "B2");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".drawer-body.learn", { state: "hidden" });
     await page.keyboard.press("Escape");
     // O botão Traduzir fica entre a contagem de frases e o alto-falante
     await page.waitForSelector(".tr-btn:not([hidden])");
@@ -611,6 +613,7 @@ try {
     // Ligar o Identificador também liga a tradução linha a linha
     await page.waitForSelector(".drawer", { state: "detached" });
     await page.click('.icon-btn[aria-label^="Configurações"]');
+    await page.click('.s-row:has(b:text-is("Auxílio de aprendizado"))');
     const exprRow = page.locator('.s-row:has(b:text-is("Identificador de expressões"))');
     await exprRow.scrollIntoViewIfNeeded();
     await exprRow.locator(".switch").click();
@@ -620,6 +623,8 @@ try {
     assert.equal(st.settings.translateEnabled, true);
     assert.equal(await page.locator('.s-row:has(b:text-is("Tradução linha a linha")) input').isChecked(), true);
     assert.equal(await page.locator('.field:has(label:text-is("Explicações do Identificador em"))').count(), 0, "o Identificador não tem idioma");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".drawer-body.learn", { state: "hidden" });
     await page.keyboard.press("Escape");
     await page.waitForSelector(".drawer", { state: "detached" });
     // As expressões (as partes em laranja) ficam sublinhadas em cima e embaixo; o resto não. Nada
@@ -640,6 +645,7 @@ try {
     // Selecionador de contexto: ligar desliga o Identificador
     await page.waitForSelector(".drawer", { state: "detached" });
     await page.click('.icon-btn[aria-label^="Configurações"]');
+    await page.click('.s-row:has(b:text-is("Auxílio de aprendizado"))');
     const ctxRow = page.locator('.s-row:has(b:text-is("Selecionador de contexto"))');
     await ctxRow.scrollIntoViewIfNeeded();
     await ctxRow.locator(".switch").click();
@@ -648,8 +654,9 @@ try {
     st = await state();
     assert.equal(st.settings.ctxEnabled, true);
     assert.equal(st.settings.exprEnabled, false);
-    await page.locator('.s-section h3:text-is("ChatGPT (API da OpenAI)")').scrollIntoViewIfNeeded();
     await shot("configuracoes_identificador_e_selecionador");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".drawer-body.learn", { state: "hidden" });
     await page.keyboard.press("Escape");
     await page.waitForSelector(".drawer", { state: "detached" });
     // Sem o Identificador, nada sublinhado
@@ -667,7 +674,9 @@ try {
     assert.equal((await page.evaluate(() => getSelection().toString())).trim(), "take off");
     await page.waitForSelector(".ctx-btn");
     assert.equal(await page.locator('.pill:has-text("Copiada")').count(), 0, "selecionar não copia a frase");
-    await page.click(".ctx-btn");
+    assert.deepEqual(await page.locator(".ctx-btn").allInnerTexts(), ["Entender significado", "Explicação com gramática"]);
+    await shot("selecao_com_gramatica");
+    await page.locator(".ctx-btn").first().click();
     const pop = page.locator(".dialog.ctx-dialog");
     await pop.locator(".ctx-d").waitFor({ timeout: 8000 });
     assert.equal(await pop.locator(".ctx-sel").innerText(), "“take off”");
@@ -687,14 +696,30 @@ try {
     await pop.locator('.btn:has-text("Fechar")').click();
     await page.waitForSelector(".dialog", { state: "detached" });
 
+    // Explicação com gramática, no mesmo menu
+    await fresh.locator(".ge").nth(1).evaluate((ge) => getSelection().selectAllChildren(ge));
+    await fresh.locator(".ge").nth(1).click({ button: "right" });
+    await page.click('.menu button:has-text("Explicação com gramática")');
+    await pop.locator(".ctx-g").waitFor({ timeout: 8000 });
+    assert.equal(await pop.locator("h3").innerText(), "Explicação com gramática");
+    assert.equal(await pop.locator(".ctx-g").innerText(), "Grammar: phrasal verb");
+    assert.equal(await pop.locator(".ctx-u").innerText(), "How it is built: verb + particle");
+    await shot("explicacao_com_gramatica");
+    await pop.locator('.btn:has-text("Fechar")').click();
+    await page.waitForSelector(".dialog", { state: "detached" });
+    await page.evaluate(() => getSelection().removeAllRanges());
+
     // Em inglês, e só um pedaço da palavra: botão direito na seleção → Entender significado
     await page.waitForSelector(".drawer", { state: "detached" });
     await page.click('.icon-btn[aria-label^="Configurações"]');
+    await page.click('.s-row:has(b:text-is("Auxílio de aprendizado"))');
     const ctxLang = page.locator('.field:has(label:text-is("Explicações do Selecionador em"))');
     await ctxLang.scrollIntoViewIfNeeded();
     await ctxLang.locator('button:text-is("Inglês")').click();
     await page.waitForFunction(() => document.querySelector('.field button[aria-checked="true"]') !== null);
     assert.equal((await state()).settings.ctxLang, "en");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".drawer-body.learn", { state: "hidden" });
     await page.keyboard.press("Escape");
     await page.waitForSelector(".drawer", { state: "detached" });
     await fresh.locator(".ge").nth(0).evaluate((ge) => {
@@ -725,9 +750,12 @@ try {
     // Desligar: o texto volta a ser só para clicar e copiar
     await page.evaluate(() => getSelection().removeAllRanges());
     await page.click('.icon-btn[aria-label^="Configurações"]');
+    await page.click('.s-row:has(b:text-is("Auxílio de aprendizado"))');
     await ctxRow.scrollIntoViewIfNeeded();
     await ctxRow.locator(".switch").click();
     await page.waitForSelector('.pill:has-text("Selecionador de contexto desligado")');
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".drawer-body.learn", { state: "hidden" });
     await page.keyboard.press("Escape");
     await page.waitForSelector(".drawer", { state: "detached" });
     assert.equal(await page.evaluate(() => document.body.classList.contains("ctx-on")), false);
@@ -740,10 +768,13 @@ try {
     const openSettingsAt = async (row) => {
       await page.waitForSelector(".drawer", { state: "detached" });
       await page.click('.icon-btn[aria-label^="Configurações"]');
+      await page.click('.s-row:has(b:text-is("Auxílio de aprendizado"))');
       await row.scrollIntoViewIfNeeded();
     };
     const closeSettings = async () => {
       await page.keyboard.press("Escape");
+    await page.waitForSelector(".drawer-body.learn", { state: "hidden" });
+    await page.keyboard.press("Escape");
       await page.waitForSelector(".drawer", { state: "detached" });
     };
     const exRow = page.locator('.s-row:has(b:text-is("Gerador de exemplos de uso"))');
@@ -1069,6 +1100,7 @@ try {
 
   await step("tradução linha a linha automática: toda frase nova já é traduzida ao salvar", async () => {
     await page.click('.icon-btn[aria-label^="Configurações"]');
+    await page.click('.s-row:has(b:text-is("Auxílio de aprendizado"))');
     const autoRow = page.locator('.s-row:has(b:text-is("Tradução linha a linha automática"))');
     await autoRow.scrollIntoViewIfNeeded();
     assert.equal(await autoRow.locator("input").isChecked(), false);
@@ -1079,6 +1111,8 @@ try {
     assert.equal(st.settings.translateEnabled, true, "liga a tradução linha a linha junto");
     assert.equal(await page.locator('.s-row:has(b:text-is("Tradução linha a linha")) input').isChecked(), true);
     await shot("traducao_automatica_configuracao");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".drawer-body.learn", { state: "hidden" });
     await page.keyboard.press("Escape");
     await page.waitForSelector(".drawer", { state: "detached" });
     // Salvar a frase já pede a tradução: os blocos aparecem sem clicar no botão de tradução
@@ -1126,6 +1160,47 @@ try {
     assert.equal(st.phrases.find((p) => p.plain === "We should hang out sometime.")?.tr ?? null, null);
     assert.equal(st.settings.gptUsage.calls, before, "sem a automática, nada vai para o ChatGPT");
   });
+  await step("Definição em inglês: a frase nova vem com o How to understand, sem português", async () => {
+    await page.waitForSelector(".drawer", { state: "detached" });
+    await page.click('.icon-btn[aria-label^="Configurações"]');
+    const entry = page.locator('.s-row:has(b:text-is("Auxílio de aprendizado"))');
+    await entry.scrollIntoViewIfNeeded();
+    await shot("configuracoes_auxilio_de_aprendizado");
+    await entry.click();
+    assert.equal(await page.locator(".drawer-head h2").innerText(), "Auxílio de aprendizado");
+    const defRow = page.locator('.s-row:has(b:text-is("Definição em inglês"))');
+    await page.locator('.s-row:has(b:text-is("Tradução linha a linha automática")) .switch').click();
+    await page.waitForSelector('.pill:has-text("Tradução automática ligada")');
+    await defRow.locator(".switch").click();
+    await page.waitForSelector('.pill:has-text("a tradução automática foi desligada")');
+    let st = await state();
+    assert.deepEqual([st.settings.defineEnabled, st.settings.translateAuto, st.settings.translateEnabled], [true, false, true]);
+    await shot("auxilio_de_aprendizado");
+    await page.locator('.drawer-head .icon-btn[aria-label="Voltar"]').click();
+    assert.equal(await page.locator(".drawer-head h2").innerText(), "Configurações");
+    assert.match(await entry.innerText(), /definição em inglês/);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".drawer", { state: "detached" });
+    await page.click(".textbox");
+    await page.keyboard.press("Control+A");
+    await page.keyboard.press("Delete");
+    await page.keyboard.type("Hold on tight.");
+    await page.keyboard.press("Control+Enter");
+    const card = page.locator('.card:has-text("Hold on tight.")');
+    await card.locator(".nt-title").waitFor({ timeout: 8000 });
+    assert.equal(await card.locator(".nt-title").evaluate((e) => e.textContent), "How to understand");
+    assert.match(await card.locator(".notes").innerText(), /In other words.*Easier: Hold on tight\./s);
+    assert.equal(await card.locator(".gp").count(), 0, "sem tradução");
+    st = await state();
+    assert.equal(st.phrases.find((p) => p.plain === "Hold on tight.").tr ?? null, null);
+    await shot("definicao_em_ingles");
+    await card.click({ button: "right" });
+    assert.deepEqual((await page.locator(".menu button").allInnerTexts()).filter((t) => /definição/.test(t)), ["Refazer a definição em inglês", "Tirar a definição em inglês"]);
+    await page.click('.menu button:has-text("Tirar a definição em inglês")');
+    await page.waitForSelector('.pill:has-text("Definição em inglês tirada")');
+    await card.locator(".notes").waitFor({ state: "hidden" });
+  });
+
 
   assert.deepEqual(errors, [], "erros no console");
   console.log("\nTudo certo na tela do app de computador.");

@@ -71,6 +71,40 @@
 
             <!-- ChatGPT pela API: traduzir esta frase e o meaning do negrito/sublinhado -->
             <TextView
+                android:id="@+id/menuDefine"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:background="@drawable/bg_menu_item"
+                android:clickable="true"
+                android:drawablePadding="12dp"
+                android:drawableTint="@color/translation"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:text="Definição em inglês"
+                android:textColor="@color/ink"
+                android:textSize="15sp"
+                android:visibility="gone"
+                android:drawableStart="@drawable/ic_book" />
+            <TextView
+                android:id="@+id/menuClearDef"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:background="@drawable/bg_menu_item"
+                android:clickable="true"
+                android:drawablePadding="12dp"
+                android:drawableTint="@color/muted"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:text="Tirar a definição em inglês"
+                android:textColor="@color/ink"
+                android:textSize="15sp"
+                android:visibility="gone"
+                android:drawableStart="@drawable/ic_close" />
+            <TextView
                 android:id="@+id/menuTranslate"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"

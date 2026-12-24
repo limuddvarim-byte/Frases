@@ -3,10 +3,11 @@ import { app, BrowserWindow, Menu, ipcMain, protocol, dialog, clipboard, Clipboa
 import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { Store, ACTIVE, LEARNED, DELETED } from "./store.js";
+import { explained, Store, ACTIVE, LEARNED, DELETED } from "./store.js";
 import { Secure } from "./secure.js";
 import { syncOnce, newCode, normalizeUrl, codeOk, formatCode, SyncError, DEFAULT_SYNC_URL } from "./sync.js";
 import * as ai from "./ai.js";
+import { isDefinition } from "./ai.js";
 import * as openai from "./openai.js";
 import * as ocr from "./ocr.js";
 import { AutoQueue } from "./autoqueue.js";
@@ -370,15 +371,19 @@ function openExternal(url) {
 // ---------- IPC ----------
 
 function handlers() {
+  /** As frases novas vão sozinhas para o ChatGPT: com a tradução ou com a definição em inglês. */
+  const autoOn = () => {
+    const st = store.settings;
+    return !!((st.defineEnabled || (st.translateAuto && st.translateEnabled)) && secure.gptKey());
+  };
   const settingsOut = () => ({ ...store.settings, window: undefined });
   ipcMain.handle("state", () => publicState());
 
   ipcMain.handle("phrase:add", (_e, content, plain) => {
     const p = store.add(String(content), String(plain));
     scheduleSync();
-    // Tradução linha a linha automática: a frase nova já vai para o ChatGPT
-    const st = store.settings;
-    if (st.translateAuto && st.translateEnabled && secure.gptKey() && String(plain).trim()) {
+    // Tradução linha a linha automática ou definição em inglês: a frase nova já vai para o ChatGPT
+    if (autoOn() && String(plain).trim()) {
       setTimeout(() => autoQueue.add(p.id), 0);
     }
     const { dirty, ...rest } = p;
@@ -479,31 +484,34 @@ function handlers() {
 
   // Traduz as frases que ainda não têm tradução, algumas ao mesmo tempo, avisando o progresso
   // alt: "Refazer" numa frase já traduzida pede outra tradução possível (vai junto a anterior)
-  ipcMain.handle("gpt:translate", async (_e, rawIds, force, alt) => {
+  ipcMain.handle("gpt:translate", async (_e, rawIds, force, alt, kind) => {
     // Espera a tradução automática de uma frase nova que esteja andando
     while (gptBatch?.auto) await gptBatch.done;
-    return translateIds(rawIds, force, false, !!alt);
+    return translateIds(rawIds, force, false, !!alt, kind);
   });
   // Tradução linha a linha automática: as frases novas, uma depois da outra (sem atrapalhar o botão)
   autoQueue = new AutoQueue({
     load: () => store.settings.translateQueue,
     save: (list) => store.saveTranslateQueue(list),
-    ready: () => !gptBatch && store.settings.translateAuto && store.settings.translateEnabled && !!secure.gptKey(),
+    ready: () => !gptBatch && autoOn(),
     needs: (id) => {
       const p = store.find(id);
-      return !!p && p.status === ACTIVE && !p.tr;
+      return !!p && p.status === ACTIVE && !explained(p);
     },
     run: (ids) => translateIds(ids, false, true),
     report: (ids, r) => send("gpt-auto", { ids, busy: !r, ...r }),
   });
   // O que ficou esperando da última vez em que o app foi usado
   setTimeout(() => autoQueue.kick(), 6000);
-  async function translateIds(rawIds, force, auto = false, alt = false) {
+  // kind: "tr" (tradução) ou "def" (definição em inglês); sem ele, cada frase refaz o que já tem, e as que
+  // não têm nada seguem a configuração
+  async function translateIds(rawIds, force, auto = false, alt = false, kind = "") {
+    const defines = (p) => (kind ? kind === "def" : p.tr ? false : isDefinition(p.nt) || !!store.settings.defineEnabled);
     if (gptBatch) return { busy: true };
     const key = secure.gptKey();
     if (!key) return { error: "Coloque a chave da API da OpenAI nas configurações para traduzir.", keyProblem: true };
     const ids = [...new Set((Array.isArray(rawIds) ? rawIds : []).map(String))];
-    const todo = ids.map((id) => store.find(id)).filter((p) => p && p.status === ACTIVE && (force || !p.tr) && String(p.plain || "").trim());
+    const todo = ids.map((id) => store.find(id)).filter((p) => p && p.status === ACTIVE && (force || !explained(p)) && String(p.plain || "").trim());
     let finish;
     const batch = (gptBatch = { cancel: false, auto, done: new Promise((ok) => (finish = ok)) });
     let made = 0, failed = 0;
@@ -516,7 +524,7 @@ function handlers() {
         const group = todo
           .slice(k, k + span)
           .map((p) => store.find(p.id))
-          .filter((p) => p && p.status === ACTIVE && (force || !p.tr));
+          .filter((p) => p && p.status === ACTIVE && (force || !explained(p)));
         if (!group.length) {
           k += span;
           send("gpt", { done: k, total: todo.length });
@@ -531,7 +539,24 @@ function handlers() {
             cost += openai.costOf(u);
             count(u);
           };
-          got = await ai.translateLines(key, lines, opts, alt ? group.map((p) => ai.previousOf(p.tr)) : []);
+          // Cada frase vai do seu jeito; se um dos dois pedidos falhar, vale o que o outro trouxe
+          const defs = group.map(defines);
+          got = new Array(group.length).fill(null);
+          const errors = [];
+          const part = async (def) => {
+            const at = defs.flatMap((d, i) => (d === def ? [i] : []));
+            if (!at.length) return;
+            try {
+              const r = def
+                ? (await ai.defineLines(key, at.map((i) => lines[i]), opts)).map((n) => n && { c: null, n })
+                : await ai.translateLines(key, at.map((i) => lines[i]), opts, alt ? at.map((i) => ai.previousOf(group[i].tr)) : []);
+              at.forEach((i, k) => (got[i] = r[k]));
+            } catch (e) {
+              errors.push(e);
+            }
+          };
+          await Promise.all([part(false), part(true)]);
+          if (errors.length && got.every((g) => !g)) throw errors[0];
         } catch (e) {
           // As respostas vieram cortadas: estas ficam sem tradução, e as próximas continuam
           if (!e?.retry) throw e;
@@ -583,14 +608,14 @@ function handlers() {
     }
   });
   // "Entender significado" (Selecionador de contexto): a parte selecionada da frase, explicada
-  ipcMain.handle("gpt:understand", async (_e, id, start, end) => {
+  ipcMain.handle("gpt:understand", async (_e, id, start, end, grammar) => {
     const key = secure.gptKey();
     if (!key) return { error: "Coloque a chave da API da OpenAI nas configurações para entender o significado.", keyProblem: true };
     const p = store.find(String(id));
     if (!p) return { error: "Frase não encontrada." };
     try {
       const text = RichText.decode(p.content).text;
-      const got = await ai.understand(key, text, start, end, store.settings.ctxLang, gptOpts());
+      const got = await ai.understand(key, text, start, end, store.settings.ctxLang, { ...gptOpts(), grammar: !!grammar });
       return { ok: true, ...got };
     } catch (e) {
       return gptFail(e);

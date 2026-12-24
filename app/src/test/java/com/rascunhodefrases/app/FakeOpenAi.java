@@ -295,7 +295,21 @@ final class FakeOpenAi implements OpenAi.Http {
         } else if (name.equals("gloss_check")) {
             // A conferência do sentido: nada a corrigir, a não ser o que o teste pedir
             out = glossCheck != null ? glossCheck : new JSONObject().put("ok", true).put("why", "").put("fix", new JSONArray());
-        } else if (name.equals("context_check")) {
+        } else if (name.equals("define")) {
+            // Definição em inglês: um item para cada palavra
+            Matcher l = Pattern.compile("(?m)^Line: (.*)$").matcher(input);
+            String line = l.find() ? l.group(1).replace("**", "") : "";
+            JSONArray n = new JSONArray();
+            Matcher w = Pattern.compile("[\\p{L}\\p{N}'’]+").matcher(line);
+            while (w.find()) n.put(new JSONObject().put("w", w.group()).put("d", "Definition of " + w.group() + "."));
+            out = new JSONObject().put("s", "").put("m", "Easier: " + line).put("n", n);
+        } else if (name.equals("define_check")) {
+            out = new JSONObject().put("ok", true).put("why", "").put("fix", new JSONArray());
+        } else if (name.equals("grammar")) {
+            Matcher m = Pattern.compile("(?m)^Marked: (.*)$").matcher(input);
+            out = new JSONObject().put("m", "").put("f", m.find() ? m.group(1) : "").put("g", "phrasal verb").put("u", "verb + particle")
+                    .put("d", "“Off” completes the verb.").put("ex", "We took off early.");
+        } else if (name.equals("context_check") || name.equals("grammar_check")) {
             Matcher m = Pattern.compile("(?m)^Answer to check: (.*)$").matcher(input);
             out = m.find() ? new JSONObject(m.group(1)).put("m", "").put("ok", true) : new JSONObject();
             if (contextCheck != null) out = contextCheck;

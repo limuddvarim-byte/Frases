@@ -128,7 +128,16 @@ function respond(body) {
   } else if (name === "gloss_check") {
     // A conferência do sentido: nada a corrigir
     out = { ok: true, why: "", fix: [] };
-  } else if (name === "context_check") {
+  } else if (name === "define") {
+    // Definição em inglês: um item para cada palavra
+    const line = /^Line: (.*)$/m.exec(input)[1].replace(/\*\*/g, "");
+    out = { s: "", m: `Easier: ${line}`, n: line.match(/[\p{L}\p{N}'’]+/gu).map((w) => ({ w, d: `Definition of ${w}.` })) };
+  } else if (name === "define_check") {
+    out = { ok: true, why: "", fix: [] };
+  } else if (name === "grammar") {
+    const f = /^Marked: (.*)$/m.exec(input)[1];
+    out = { m: "", f, g: "phrasal verb", u: "verb + particle", d: "“Off” completes the verb.", ex: "We took off early." };
+  } else if (name === "context_check" || name === "grammar_check") {
     // A conferência do "Entender significado": a resposta está certa
     out = { m: "", ok: true, ...JSON.parse(/^Answer to check: (.*)$/m.exec(input)[1]) };
   } else if (name === "context") {

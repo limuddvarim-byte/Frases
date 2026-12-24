@@ -56,7 +56,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
     private TextView exMarkValue, exColorValue, exPreview;
     private View exColorDot;
     private TextView goalValue, lockAfterValue, apiKeyValue, ctxLangValue, levelValue, levelSub, fixerValue, fixerSub, gptUsedSub, gptBalanceValue, gptLeftSub, bioSub, versionText, updateSub, elevenKeyValue, voiceValue, audioFolderValue;
-    private MaterialSwitch switchLock, switchBio, switchTranslate, switchTranslateAuto, switchExpr, switchCtx, switchExamples, switchMerge, switchAnim, switchTts, switchWordHighlight;
+    private MaterialSwitch switchLock, switchBio, switchTranslate, switchTranslateAuto, switchDefine, switchExpr, switchCtx, switchExamples, switchMerge, switchAnim, switchTts, switchWordHighlight;
     private PhraseAudio audio;
     /** Ligando o áudio: a chave e a voz ainda estão sendo pedidas, o botão fica ligado enquanto isso. */
     private boolean ttsSetup;
@@ -92,6 +92,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         gptBalanceValue = findViewById(R.id.gptBalanceValue);
         gptLeftSub = findViewById(R.id.gptLeftSub);
         switchTranslate = findViewById(R.id.switchTranslate);
+        switchDefine = findViewById(R.id.switchDefine);
         switchTranslateAuto = findViewById(R.id.switchTranslateAuto);
         switchExpr = findViewById(R.id.switchExpr);
         switchCtx = findViewById(R.id.switchCtx);
@@ -125,7 +126,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         ViewGroup content = findViewById(R.id.content);
         for (int i = 0; i < content.getChildCount(); i++) content.getChildAt(i).setClipToOutline(true);
 
-        findViewById(R.id.btnBack).setOnClickListener(v -> finish());
+        findViewById(R.id.btnBack).setOnClickListener(v -> getOnBackPressedDispatcher().onBackPressed());
 
         // Meta
         findViewById(R.id.btnGoalMinus).setOnClickListener(v -> changeGoal(-1));
@@ -205,6 +206,18 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
             prefs.setTranslateEnabled(on);
             Ui.pill(this, on ? "Tradução linha a linha ligada · o botão fica ao lado da contagem" : "Tradução linha a linha desligada", R.drawable.ic_translate);
             bind();
+        });
+        findViewById(R.id.rowLearn).setOnClickListener(v -> showLearn(true));
+        getOnBackPressedDispatcher().addCallback(this, learnBack);
+        if (savedInstanceState != null && savedInstanceState.getBoolean("learn")) showLearn(true);
+        rowToggles(R.id.rowDefine, switchDefine);
+        switchDefine.setOnCheckedChangeListener((b, on) -> {
+            if (binding) return;
+            if (on && !prefs.hasGptKey()) {
+                showApiKeyDialog(() -> setDefine(true));
+                return;
+            }
+            setDefine(on);
         });
         rowToggles(R.id.rowTranslateAuto, switchTranslateAuto);
         switchTranslateAuto.setOnCheckedChangeListener((b, on) -> {
@@ -362,6 +375,14 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         apiKeyValue.setTextColor(Ui.color(this, prefs.hasGptKey() ? R.color.teal : R.color.orange));
         switchTranslate.setChecked(prefs.translateOn());
         switchTranslateAuto.setChecked(prefs.translateAuto());
+        switchDefine.setChecked(prefs.defineOn());
+        StringBuilder learn = new StringBuilder("Nível ").append(prefs.level());
+        if (prefs.defineOn()) learn.append(" · definição em inglês");
+        if (prefs.translateOn()) learn.append(prefs.translateAuto() ? " · tradução automática" : " · tradução");
+        if (prefs.exprOn()) learn.append(" · identificador");
+        if (prefs.ctxOn()) learn.append(" · selecionador");
+        if (prefs.examplesOn()) learn.append(" · exemplos");
+        ((TextView) findViewById(R.id.learnSub)).setText(learn);
         switchExpr.setChecked(prefs.exprOn());
         switchCtx.setChecked(prefs.ctxOn());
         levelValue.setText(prefs.level());
@@ -753,9 +774,40 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         bind();
     }
 
+    /** "Auxílio de aprendizado": uma página dentro das configurações; o voltar sai dela primeiro. */
+    private final androidx.activity.OnBackPressedCallback learnBack = new androidx.activity.OnBackPressedCallback(false) {
+        @Override
+        public void handleOnBackPressed() {
+            showLearn(false);
+        }
+    };
+
+    private void showLearn(boolean on) {
+        learnBack.setEnabled(on);
+        findViewById(R.id.learnScroll).setVisibility(on ? View.VISIBLE : View.GONE);
+        findViewById(R.id.scroll).setVisibility(on ? View.GONE : View.VISIBLE);
+        ((TextView) findViewById(R.id.settingsTitle)).setText(on ? "Auxílio de aprendizado" : "Configurações");
+    }
+
+    @Override
+    protected void onSaveInstanceState(android.os.Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putBoolean("learn", learnBack.isEnabled());
+    }
+
+    private void setDefine(boolean on) {
+        boolean hadAuto = prefs.translateAuto();
+        prefs.setDefineEnabled(on);
+        Ui.pill(this, !prefs.defineOn() ? "Definição em inglês desligada"
+                : hadAuto ? "Definição em inglês ligada · a tradução automática foi desligada"
+                : "Definição em inglês ligada · as frases novas vêm explicadas em inglês", R.drawable.ic_book);
+        bind();
+    }
+
     private void setTranslateAuto(boolean on) {
+        boolean hadDef = prefs.defineOn();
         prefs.setTranslateAuto(on);
-        Ui.pill(this, prefs.translateAuto() ? "Tradução automática ligada · toda frase nova já vem com a tradução linha a linha" : "Tradução automática desligada", R.drawable.ic_translate);
+        Ui.pill(this, prefs.translateAuto() && hadDef ? "Tradução automática ligada · a definição em inglês foi desligada" : prefs.translateAuto() ? "Tradução automática ligada · toda frase nova já vem com a tradução linha a linha" : "Tradução automática desligada", R.drawable.ic_translate);
         bind();
     }
 
