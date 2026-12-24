@@ -22,6 +22,8 @@ const DEFAULT_SETTINGS = {
   allResetDirty: false,
   copyMode: "chat",
   aiEnabled: true,
+  /** Corrige no próprio computador, sem o ChatGPT (sem chave, é sempre assim). */
+  offlineFix: false,
   mergeLines: true,
   animations: true,
   alwaysOnTop: false,
@@ -41,6 +43,8 @@ const DEFAULT_SETTINGS = {
   translateEnabled: false,
   // Tradução linha a linha automática: toda frase nova já é traduzida ao salvar
   translateAuto: false,
+  // As frases novas que ainda esperam a tradução automática (só o autoqueue.js mexe)
+  translateQueue: [],
   // Identificador de expressões (sublinha as expressões na frase e na tradução linha a linha) e
   // Selecionador de contexto ("Entender significado" ao selecionar parte da frase): só um dos dois
   // fica ligado. Idioma do "Entender significado": "pt" (tradução e explicação em português do
@@ -82,7 +86,7 @@ export function emptyUsage(since = 0) {
 }
 
 // Só mudam pelos próprios métodos (não por setSettings)
-const OWN = new Set(["ttsVoiceId", "ttsVoiceName", "ttsAudioDir", "gptUsage", "gptBalance", "gptBalanceUsed", "gptBalanceAt"]);
+const OWN = new Set(["translateQueue", "ttsVoiceId", "ttsVoiceName", "ttsAudioDir", "gptUsage", "gptBalance", "gptBalanceUsed", "gptBalanceAt"]);
 
 /** Tradução e meaning de uma frase, como vêm da sincronização (só o que for válido). */
 function extrasOf(d) {
@@ -248,6 +252,12 @@ export class Store {
   }
 
   /** Frases traduzidas e quanto custaram (para estimar quantas mais o saldo traduz). */
+  saveTranslateQueue(list) {
+    if (JSON.stringify(list) === JSON.stringify(this.data.settings.translateQueue)) return;
+    this.data.settings.translateQueue = list;
+    this.scheduleSave();
+  }
+
   countTranslated(phrases, cost) {
     const g = { ...emptyUsage(this.now()), ...(this.data.settings.gptUsage || {}) };
     g.phrases += phrases;

@@ -959,6 +959,26 @@ try {
     await shot("texto_no_editor");
   });
 
+  await step("correção sem internet: palavras e gramática, sem o ChatGPT", async () => {
+    await page.evaluate(() => window.rf.setSettings({ aiEnabled: true, offlineFix: true }));
+    await page.waitForTimeout(300);
+    await page.click(".textbox");
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Delete");
+    await page.keyboard.type("She dont recieve teh big mesage.");
+    await page.click(".save-row .btn.primary");
+    await page.waitForSelector(".review .change");
+    assert.match(await text(".review h3"), /Correção sem internet/);
+    assert.equal(await page.locator(".change").count(), 2);
+    await page.waitForTimeout(400);
+    await shot("correcao_sem_internet");
+    await page.click('.review .btn.primary:has-text("Aceitar e salvar")');
+    await page.waitForTimeout(500);
+    const st = await state();
+    assert.ok(st.phrases.some((p) => p.plain === "She doesn't receive the big message."));
+    await page.evaluate(() => window.rf.setSettings({ offlineFix: false }));
+  });
+
   await step("bloqueio com PIN", async () => {
     await page.click('.icon-btn[aria-label^="Configurações"]');
     await page.click('.s-row:has-text("Bloquear o app") .switch');

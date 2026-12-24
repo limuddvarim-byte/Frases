@@ -372,14 +372,34 @@ public class OcrActivity extends AppCompatActivity {
             main.post(() -> showLines(found, bmp.getHeight(), seq, restoring));
             return;
         }
+        Runnable own = () -> {
+            try {
+                List<OcrImageView.Line> found = Offline.read(getApplicationContext(), bmp);
+                main.post(() -> showLines(found, bmp.getHeight(), seq, restoring));
+            } catch (Throwable t) {
+                // Se o leitor do app não abrir neste celular, lê com o do Google
+                android.util.Log.w("OcrActivity", "leitor", t);
+                main.post(() -> recognizeWithGoogle(bmp, seq, restoring));
+            }
+        };
         try {
+            io.execute(own);
+        } catch (Exception e) {
+            readFailed(seq);
+        }
+    }
+
+    private void recognizeWithGoogle(Bitmap bmp, int seq, boolean restoring) {
+        if (seq != loadSeq || gone()) return;
+        try {
+            Words words = Offline.words(this);
             recognizer.process(InputImage.fromBitmap(bmp, 0))
                     .addOnSuccessListener(text -> {
                         List<OcrImageView.Line> found = new ArrayList<>();
                         for (Text.TextBlock block : text.getTextBlocks()) {
                             for (Text.Line line : block.getLines()) {
                                 Rect r = line.getBoundingBox();
-                                String t = line.getText().trim();
+                                String t = words.clean(line.getText());
                                 if (r == null || t.isEmpty()) continue;
                                 found.add(new OcrImageView.Line(t, r, false));
                             }

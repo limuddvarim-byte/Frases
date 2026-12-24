@@ -1,66 +1,63 @@
-// Leitor de texto de imagens (OCR) no próprio computador, sem internet: Tesseract com o modelo de inglês.
-import { createRequire } from "node:module";
+// Leitor de texto de imagens e corretor de inglês no próprio computador, sem internet (o trabalho é do worker.js).
+import { Worker } from "node:worker_threads";
 
-const require = createRequire(import.meta.url);
-let workerPromise = null;
+let worker = null;
+let next = 1;
+const waiting = new Map();
 
-async function worker() {
-  if (!workerPromise) {
-    const { createWorker, OEM } = require("tesseract.js");
-    const eng = require("@tesseract.js-data/eng");
-    workerPromise = createWorker("eng", OEM.LSTM_ONLY, {
-      langPath: eng.langPath,
-      gzip: eng.gzip,
-      cacheMethod: "none",
-    }).catch((e) => {
-      workerPromise = null;
-      throw e;
-    });
-  }
-  return workerPromise;
+function start() {
+  if (worker) return worker;
+  const w = new Worker(new URL("./worker.js", import.meta.url));
+  worker = w;
+  w.unref();
+  w.on("message", ({ id, ok, error }) => {
+    const p = waiting.get(id);
+    waiting.delete(id);
+    if (error) p?.reject(new Error(error));
+    else p?.resolve(ok);
+    if (!waiting.size) w.unref();
+  });
+  const fail = (e) => {
+    if (worker !== w) return;
+    worker = null;
+    for (const p of waiting.values()) p.reject(e instanceof Error ? e : new Error("O leitor parou."));
+    waiting.clear();
+  };
+  w.on("error", fail);
+  w.on("exit", fail);
+  return w;
 }
 
-/** Já deixa o leitor pronto (carregar o modelo leva um ou dois segundos). */
+function ask(job, data) {
+  return new Promise((resolve, reject) => {
+    const w = start(), id = next++;
+    waiting.set(id, { resolve, reject });
+    w.ref();
+    w.postMessage({ id, job, data });
+  });
+}
+
+/** Já deixa tudo pronto (abrir os modelos leva um ou dois segundos). */
 export function warmUp() {
-  worker().catch(() => {});
+  ask("warm").catch(() => {});
 }
 
 /**
- * Lê as linhas de texto da imagem.
- * @param {Buffer} image PNG/JPEG/BMP/WebP
+ * Lê as linhas de texto da imagem, de cima para baixo.
+ * @param {{data: Uint8Array, w: number, h: number}} image os pontos da imagem, em RGBA
  * @returns {Promise<Array<{text: string, box: {x: number, y: number, w: number, h: number}, confidence: number}>>}
  */
-export async function readLines(image) {
-  const w = await worker();
-  const { data } = await w.recognize(image, {}, { blocks: true, text: false });
-  const lines = [];
-  for (const block of data.blocks || []) {
-    for (const para of block.paragraphs || []) {
-      for (const line of para.lines || []) {
-        const text = String(line.text || "").replace(/\s+/g, " ").trim();
-        if (!text) continue;
-        // Descarta "linhas" que são só sujeira da imagem (risquinhos, bordas)
-        if (line.confidence < 35 && !/[A-Za-z]{2,}/.test(text)) continue;
-        const b = line.bbox;
-        lines.push({ text, box: { x: b.x0, y: b.y0, w: b.x1 - b.x0, h: b.y1 - b.y0 }, confidence: Math.round(line.confidence) });
-      }
-    }
-  }
-  lines.sort((a, b) => {
-    const tol = Math.min(a.box.h, b.box.h) / 2;
-    const ay = a.box.y + a.box.h / 2, by = b.box.y + b.box.h / 2;
-    return Math.abs(ay - by) > tol ? ay - by : a.box.x - b.box.x;
-  });
-  return lines;
-}
+export const readLines = (image) => ask("read", image);
+
+/**
+ * Corrige um texto em inglês sem internet, no mesmo formato da revisão com o ChatGPT.
+ * @returns {Promise<{corrected: string, fixes: Array<{original: string, fixed: string, kind: string}>}>}
+ */
+export const fixText = (text) => ask("fix", String(text));
 
 export async function shutdown() {
-  if (!workerPromise) return;
-  try {
-    const w = await workerPromise;
-    await w.terminate();
-  } catch {
-    // nada a fazer
-  }
-  workerPromise = null;
+  const w = worker;
+  worker = null;
+  waiting.clear();
+  await w?.terminate();
 }

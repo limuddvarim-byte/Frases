@@ -276,6 +276,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         audio.refresh(null);
         bindTts();
         gpt.setListener(this);
+        gpt.resumeAuto();
         adapter.setShowTranslation(prefs.translateOn());
         adapter.setShowExpressions(prefs.exprOn());
         adapter.setSelectable(prefs.ctxOn());
@@ -573,8 +574,12 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         adapter.replaceAll(db.active());
         bindTranslate();
         if (gpt.lastAuto()) {
-            // Automática: só avisa quando algo deu errado
-            if (error != null) gptError("Tradução linha a linha", error, keyProblem);
+            // Automática: só avisa quando algo deu errado, e uma vez só enquanto ela tenta de novo sozinha
+            if (gpt.autoWaiting() && !keyProblem) {
+                if (gpt.autoFirst() && error != null) Ui.pill(this, "A frase nova ainda não foi traduzida · o app tenta de novo sozinho", R.drawable.ic_translate);
+            } else if (gpt.autoWaiting() && !gpt.autoFirst()) {
+                return;
+            } else if (error != null) gptError("Tradução linha a linha", error, keyProblem);
             else if (!cancelled && failed > 0) Ui.pill(this, "A tradução linha a linha da frase nova não veio · segure a frase → Tradução linha a linha", R.drawable.ic_translate);
             return;
         }
@@ -1029,18 +1034,10 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         String json = SpanCodec.encode(content);
         if (!prefs.aiEnabled()) {
             savePhrase(json, false);
-        } else if (prefs.hasGptKey()) {
+        } else {
             Intent i = new Intent(this, ReviewActivity.class);
             i.putExtra(ReviewActivity.EXTRA_CONTENT, json);
             reviewLauncher.launch(i);
-        } else {
-            new MaterialAlertDialogBuilder(this)
-                    .setTitle("Revisão com IA sem chave")
-                    .setMessage("Para a IA sugerir correções, coloque a sua chave da API nas configurações. Quer salvar a frase sem revisar agora?")
-                    .setPositiveButton("Salvar sem revisar", (d, w) -> savePhrase(json, false))
-                    .setNeutralButton("Configurar", (d, w) -> startActivity(new Intent(this, SettingsActivity.class).putExtra(SettingsActivity.EXTRA_OPEN_API_KEY, true)))
-                    .setNegativeButton("Cancelar", null)
-                    .show();
         }
     }
 

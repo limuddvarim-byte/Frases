@@ -746,7 +746,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Só erros de digitação, frases em inglês" />
+                        android:text="Frases em inglês, com o ChatGPT ou sem internet" />
                 </LinearLayout>
 
                 <com.google.android.material.materialswitch.MaterialSwitch
@@ -755,6 +755,40 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
                     android:contentDescription="Sugerir correções antes de salvar" />
+            </LinearLayout>
+
+            <View style="@style/Rascunho.SettingsDivider" />
+
+            <LinearLayout
+                android:id="@+id/rowOffline"
+                style="@style/Rascunho.SettingsRow">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Text.RowTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Corretor sem internet" />
+
+                    <TextView
+                        style="@style/Text.RowSub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Palavras e gramática no próprio celular, sem chave e sem gastar nada" />
+                </LinearLayout>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchOffline"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:contentDescription="Corretor sem internet" />
             </LinearLayout>
 
             <View style="@style/Rascunho.SettingsDivider" />

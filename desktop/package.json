@@ -2,7 +2,7 @@
   "name": "rascunho-de-frases",
   "productName": "Rascunho de Frases",
   "version": "1.0.0",
-  "description": "Rascunho de Frases para computador: frases em inglês do dia, editor formatado, leitor de texto de imagens e correção com IA.",
+  "description": "Rascunho de Frases para computador: frases em inglês do dia, editor formatado, leitor de texto de imagens e correção com IA ou sem internet.",
   "author": "Rascunho de Frases",
   "private": true,
   "type": "module",
@@ -13,13 +13,10 @@
     "test:ui": "node test/ui.mjs",
     "dist": "electron-builder --publish never"
   },
-  "dependencies": {
-    "@tesseract.js-data/eng": "1.0.0",
-    "tesseract.js": "7.0.0"
-  },
   "devDependencies": {
     "electron": "45.6.1",
-    "electron-builder": "26.18.0"
+    "electron-builder": "26.18.0",
+    "pngjs": "7.0.0"
   },
   "homepage": "https://github.com/limuddvarim-byte/Frases",
   "build": {
@@ -34,9 +31,12 @@
     "files": [
       "main/**",
       "renderer/**",
+      "shared/**",
       "preload.cjs",
       "package.json",
-      "build/icon.png"
+      "build/icon.png",
+      "!node_modules/onnxruntime-web/{lib,docs}/**",
+      "!node_modules/onnxruntime-web/dist/{*.map,*jsep*,*asyncify*,*jspi*,*webgpu*,*webgl*,*.bundle.*,ort.all*,ort.min*,ort.js,ort.mjs}"
     ],
     "artifactName": "Rascunho-de-Frases-${version}-${os}-${arch}.${ext}",
     "win": {
@@ -108,5 +108,8 @@
     "type": "git",
     "url": "https://github.com/limuddvarim-byte/Frases.git"
   },
-  "desktopName": "rascunho-de-frases.desktop"
+  "desktopName": "rascunho-de-frases.desktop",
+  "dependencies": {
+    "onnxruntime-web": "1.31.1"
+  }
 }

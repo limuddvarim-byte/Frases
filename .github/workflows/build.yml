@@ -3,12 +3,15 @@ name: Compilar APK
 on:
   push:
     branches: ["**"]
-    paths-ignore:
-      - "**.md"
-      - "desktop/**"
-      - "cloudflare/**"
-      - ".github/workflows/desktop.yml"
-      - ".github/workflows/cloudflare.yml"
+    # desktop/shared (vocabulário, leitor e gramática) também vai dentro do APK
+    paths:
+      - "**"
+      - "!**.md"
+      - "!desktop/**"
+      - "desktop/shared/**"
+      - "!cloudflare/**"
+      - "!.github/workflows/desktop.yml"
+      - "!.github/workflows/cloudflare.yml"
   workflow_dispatch:
 
 permissions:

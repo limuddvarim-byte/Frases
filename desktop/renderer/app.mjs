@@ -606,7 +606,7 @@ function buildEditor() {
   ui.aiSwitch = toggle(S.settings.aiEnabled, async (v) => {
     await setSettings({ aiEnabled: v });
     pill(v ? "A IA vai revisar antes de salvar" : "Salvando sem revisão da IA");
-  }, "Revisar com IA antes de salvar");
+  }, "Revisar antes de salvar");
   ui.aiSwitch.input.id = "aiSwitch";
   ui.saveBtn = h(
     "button",
@@ -627,7 +627,7 @@ function buildEditor() {
       "div",
       { class: "ai-row" },
       ic("sparkle", 18),
-      h("label", { class: "txt", for: "aiSwitch", text: "Revisar com IA antes de salvar" }),
+      h("label", { class: "txt", for: "aiSwitch", text: "Revisar antes de salvar" }),
       ui.aiSwitch,
     ),
     h("div", { class: "save-row" }, ui.saveBtn),
@@ -814,22 +814,11 @@ async function onSave() {
     return;
   }
   if (!S.settings.aiEnabled) return savePhrase(content.encode(), false);
-  if (!S.hasApiKey) {
-    const v = await ask({
-      title: "Revisão com IA sem chave",
-      text: "Para o ChatGPT sugerir correções, coloque a sua chave da API da OpenAI nas configurações. Quer salvar a frase sem revisar agora?",
-      buttons: [
-        { label: "Cancelar", value: null, cls: "ghost" },
-        { label: "Configurar", value: "cfg", cls: "secondary" },
-        { label: "Salvar sem revisar", value: "save", cls: "primary" },
-      ],
-    });
-    if (v === "save") savePhrase(content.encode(), false);
-    else if (v === "cfg") openSettings("ai", true);
-    return;
-  }
   openReview(content);
 }
+
+/** Corrigir no próprio computador: quando a pessoa escolheu, ou sem a chave da OpenAI. */
+const fixOffline = () => !!S.settings.offlineFix || !S.hasApiKey;
 
 async function savePhrase(json, fixed) {
   const plain = RichText.decode(json).text;
@@ -1400,7 +1389,8 @@ function examplesDialog() {
     });
   }
   setBusy(false);
-  setTimeout(() => term.focus(), 50);
+  // Só se a pessoa ainda não entrou noutro campo
+  setTimeout(() => document.activeElement !== def && term.focus(), 50);
 }
 
 /** Abre o ChatGPT, o Claude ou o Gemini com o pedido (em inglês) e deixa o pedido copiado para colar. */
@@ -2233,18 +2223,22 @@ function openReview(content) {
   let keyProblem = false;
   let autoTimer = null;
 
-  const d = dialog({ label: "Revisão com IA", cls: "review", onClose: () => clearTimeout(autoTimer) });
+  const offline = fixOffline();
+  const title = offline ? "Correção sem internet" : "Revisão com IA";
+  const d = dialog({ label: title, cls: "review", onClose: () => clearTimeout(autoTimer) });
   const origCard = h("div", { class: "r-card orig" });
   const middle = h("div");
   const btnAccept = h("button", { class: "btn primary", type: "button" });
   const btnKeep = h("button", { class: "btn secondary", type: "button" });
   const btnEdit = h("button", { class: "btn ghost", type: "button", text: "Editar" });
   d.box.append(
-    h("div", { class: "review-head" }, ic("sparkle", 22), h("h3", { text: "Revisão com IA" }), h("span", { class: "tag", text: "Inglês" })),
+    h("div", { class: "review-head" }, ic("sparkle", 22), h("h3", { text: title }), h("span", { class: "tag", text: "Inglês" })),
     h("div", { class: "r-label" }, "Sua frase"),
     origCard,
     middle,
-    h("div", { class: "note" }, ic("info", 18), "A IA só corrige erros de digitação em inglês. Ela não muda o sentido, as gírias nem a sua formatação (cores, negrito, itálico…)."),
+    h("div", { class: "note" }, ic("info", 18), offline
+      ? "Corrige palavras e gramática no próprio computador, sem gastar nada. Desmarque o que não quiser mudar: a formatação fica como está."
+      : "A IA só corrige erros de digitação em inglês. Ela não muda o sentido, as gírias nem a sua formatação (cores, negrito, itálico…)."),
     h("div", { class: "actions-row" }, btnEdit, btnKeep, btnAccept),
   );
 
@@ -2287,7 +2281,7 @@ function openReview(content) {
           "div",
           { class: "r-loading shimmer" },
           h("span", { class: "spinner" }),
-          h("div", {}, h("b", { text: "Revisando com IA…" }), h("span", { text: "Procurando erros de digitação em inglês" })),
+          h("div", {}, h("b", { text: offline ? "Revisando…" : "Revisando com IA…" }), h("span", { text: offline ? "Procurando erros de palavras e de gramática" : "Procurando erros de digitação em inglês" })),
         ),
       );
       btnAccept.textContent = "Aceitar e salvar";
@@ -2363,7 +2357,7 @@ function openReview(content) {
   async function run() {
     state = "loading";
     render();
-    const r = await rf.review(original);
+    const r = await rf.review(original, offline);
     if (d.layer.closed) return;
     if (r?.error) {
       state = "error";
@@ -2720,6 +2714,11 @@ function openSettings(focusKey = null, openKey = false) {
     },
   });
   const aiSw = toggle(S.settings.aiEnabled, (v) => setSettings({ aiEnabled: v }), "Sugerir correções antes de salvar");
+  const offSw = toggle(fixOffline(), async (v) => {
+    await setSettings({ offlineFix: v });
+    renderGptRows();
+    if (!v && !S.hasApiKey) pill("Sem a chave da OpenAI, a correção é sempre sem internet");
+  }, "Corretor sem internet");
   const trSw = toggle(trOn(), async (v) => {
     trSw.input.checked = false;
     if (v && !S.hasApiKey && !(await apiKeyDialog())) return renderGptRows();
@@ -2913,6 +2912,7 @@ function openSettings(focusKey = null, openKey = false) {
   const renderGptRows = () => {
     keyRow.sub.textContent = S.hasApiKey ? "Configurada" : "Não configurada";
     aiSw.input.checked = !!S.settings.aiEnabled;
+    offSw.input.checked = fixOffline();
     trSw.input.checked = trOn();
     autoSw.input.checked = trAuto();
     exprSw.input.checked = exprOn();
@@ -2930,7 +2930,8 @@ function openSettings(focusKey = null, openKey = false) {
       "div",
       { class: "s-card" },
       levelField,
-      row("sparkle", "", "Sugerir correções antes de salvar", "Só erros de digitação, frases em inglês", aiSw),
+      row("sparkle", "", "Sugerir correções antes de salvar", "Frases em inglês, com o ChatGPT ou sem internet", aiSw),
+      row("check", "", "Corretor sem internet", "Palavras e gramática no próprio computador, sem chave e sem gastar nada", offSw),
       row("translate", "", "Tradução linha a linha", "Botão ao lado da contagem: o português fica embaixo de cada parte da frase", trSw),
       row("refresh", "", "Tradução linha a linha automática", "Toda frase nova já é traduzida ao salvar (gasta tokens a cada frase)", autoSw),
       row("book", "", "Identificador de expressões", "Sublinha as expressões e phrasal verbs na frase e na tradução linha a linha", exprSw),
@@ -4042,7 +4043,14 @@ function openOcr(src = null) {
     o.reading = true;
     update();
     setMsg("Lendo o texto…", true);
-    const r = await rf.ocrRead(bytes);
+    // Os pontos da imagem vão prontos para o leitor; uma foto enorme vai menor (as letras continuam legíveis)
+    const k = Math.min(1, 2600 / Math.max(o.w, o.h));
+    const cv = new OffscreenCanvas(Math.max(1, Math.round(o.w * k)), Math.max(1, Math.round(o.h * k)));
+    const g = cv.getContext("2d");
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, cv.width, cv.height);
+    g.drawImage(probe, 0, 0, cv.width, cv.height);
+    const r = await rf.ocrRead({ data: g.getImageData(0, 0, cv.width, cv.height).data, w: cv.width, h: cv.height });
     scan.remove();
     if (seq !== o.seq || !ocrUI) return;
     o.reading = false;
@@ -4051,7 +4059,7 @@ function openOcr(src = null) {
       update();
       return;
     }
-    o.lines = (r.lines || []).map((l) => ({ ...l, sel: false }));
+    o.lines = (r.lines || []).map((l) => ({ ...l, box: { x: l.box.x / k, y: l.box.y / k, w: l.box.w / k, h: l.box.h / k }, sel: false }));
     preselect(o.lines, o.h);
     drawBoxes();
     update();
@@ -4271,7 +4279,10 @@ async function boot() {
   rf.on("gpt-auto", (d) => {
     for (const id of d.ids || []) cards.get(id)?.classList.toggle("loading-audio", !!d.busy);
     if (d.busy) return;
-    if (d.error) gptError(d, "traduzir a frase nova");
+    // Vai tentar de novo sozinho: um aviso só, na primeira vez
+    if (d.waiting && !d.keyProblem) {
+      if (d.first && d.error) pill("A frase nova ainda não foi traduzida · o app tenta de novo sozinho", "translate");
+    } else if (d.error && (!d.waiting || d.first)) gptError(d, "traduzir a frase nova");
     else if (d.failed) pill("A tradução linha a linha da frase nova não veio · clique com o botão direito nela → Tradução linha a linha", "translate");
   });
   rf.on("tts", (d) => {

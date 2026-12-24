@@ -713,6 +713,53 @@ public class GptTest {
         assertEquals(old, db.find(stale.get(0).id).tr);
     }
 
+    /** Sem internet (ou com o app fechado no meio), a frase nova fica na fila e é traduzida depois, sozinha. */
+    @Test
+    public void autoTranslationWaitsAndTriesAgain() throws Exception {
+        PhraseDb db = PhraseDb.get(ctx);
+        prefs.setGptKey(FakeOpenAi.KEY);
+        prefs.setTranslateAuto(true);
+        GptJobs jobs = GptJobs.get(ctx);
+        String t = "Auto phrase " + UUID.randomUUID().toString().substring(0, 6);
+        long id = db.insert(rich(t), t, 3000);
+        made.add(id);
+        OpenAi.http = (method, url, key, body) -> {
+            throw new java.io.IOException("sem internet");
+        };
+        jobs.translateNew(id);
+        AiAudioTest.waitFor(() -> !jobs.translating());
+        assertNull(db.find(id).tr);
+        assertTrue(jobs.autoWaiting());
+        assertTrue("avisa na primeira vez", jobs.autoFirst());
+        assertEquals("guardada no celular, e a falta de internet não conta como erro", Integer.valueOf(0), prefs.autoQueue().get(id));
+        // A segunda tentativa vem sozinha, em silêncio
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(GptJobs.AUTO_WAITS[0]));
+        AiAudioTest.waitFor(() -> !jobs.translating());
+        assertTrue(jobs.autoWaiting());
+        assertFalse(jobs.autoFirst());
+        // A internet voltou
+        OpenAi.http = fake;
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(GptJobs.AUTO_WAITS[1]));
+        AiAudioTest.waitFor(() -> !jobs.translating() && db.find(id).tr != null);
+        assertFalse(jobs.autoWaiting());
+        assertTrue(prefs.autoQueue().isEmpty());
+        // Resposta que vem sempre cortada: desiste depois de algumas vezes
+        String t2 = "Auto phrase " + UUID.randomUUID().toString().substring(0, 6);
+        long id2 = db.insert(rich(t2), t2, 4000);
+        made.add(id2);
+        fake.truncate = true;
+        jobs.translateNew(id2);
+        for (int i = 0; i < GptJobs.AUTO_TRIES; i++) {
+            AiAudioTest.waitFor(() -> !jobs.translating());
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMinutes(10));
+        }
+        AiAudioTest.waitFor(() -> !jobs.translating());
+        assertFalse(jobs.autoWaiting());
+        assertTrue(prefs.autoQueue().isEmpty());
+        fake.truncate = false;
+        prefs.setTranslateAuto(false);
+    }
+
     // ---------- Identificador de expressões e Selecionador de contexto ----------
 
     @Test

@@ -1,0 +1,20 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- Página sem tela que corrige a gramática no Android (Offline.java). Os arquivos vêm de desktop/shared. -->
+<script>
+  // WebView antigo demais para o corretor: avisa logo, para o app não ficar esperando
+  window.onerror = (why) => window.fix || Bridge.failed(String(why));
+</script>
+<script type="module" onerror="Bridge.failed('não abriu')">
+  import * as harper from "./harper/index.js";
+  import { binary } from "./harper/binary.js";
+  import { fixGrammar, openHarper } from "./grammar.mjs";
+
+  openHarper(harper, binary).then(
+    (lint) => {
+      window.fix = (id, text) => fixGrammar(lint, text).then((r) => Bridge.done(id, JSON.stringify(r), null), (e) => Bridge.done(id, null, String(e)));
+      Bridge.ready();
+    },
+    (e) => Bridge.failed(String(e)),
+  );
+</script>

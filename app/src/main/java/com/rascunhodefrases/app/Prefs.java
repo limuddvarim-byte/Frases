@@ -229,6 +229,15 @@ public final class Prefs {
         s.edit().putBoolean("ai_enabled", v).apply();
     }
 
+    /** Corrige no próprio celular: quando a pessoa escolheu, ou sem a chave da OpenAI. */
+    public boolean fixOffline() {
+        return s.getBoolean("offline_fix", false) || !hasGptKey();
+    }
+
+    public void setOfflineFix(boolean v) {
+        s.edit().putBoolean("offline_fix", v).apply();
+    }
+
     // ChatGPT (API da OpenAI): chave (criptografada, fora dos backups), tradução e consumo de tokens
 
     /** Chave da API da OpenAI. A chave da Anthropic das versões antigas ("api_key") não vale mais. */
@@ -279,6 +288,26 @@ public final class Prefs {
         android.content.SharedPreferences.Editor e = s.edit().putBoolean("translate_auto", on);
         if (on) e.putBoolean("translate_enabled", true);
         e.apply();
+    }
+
+    /** As frases novas que ainda esperam a tradução automática: número da frase → respostas erradas. */
+    java.util.LinkedHashMap<Long, Integer> autoQueue() {
+        java.util.LinkedHashMap<Long, Integer> q = new java.util.LinkedHashMap<>();
+        for (String x : s.getString("auto_queue", "").split(",")) {
+            String[] p = x.split(":");
+            try {
+                if (p.length == 2) q.put(Long.parseLong(p[0]), Integer.parseInt(p[1]));
+            } catch (NumberFormatException ignored) {
+                // estragado: fica sem esta
+            }
+        }
+        return q;
+    }
+
+    void setAutoQueue(java.util.Map<Long, Integer> q) {
+        StringBuilder sb = new StringBuilder();
+        for (java.util.Map.Entry<Long, Integer> e : q.entrySet()) sb.append(sb.length() > 0 ? "," : "").append(e.getKey()).append(':').append(e.getValue());
+        s.edit().putString("auto_queue", sb.toString()).apply();
     }
 
     public boolean translateOn() {

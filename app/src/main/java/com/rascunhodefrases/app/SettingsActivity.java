@@ -56,7 +56,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
     private TextView exMarkValue, exColorValue, exPreview;
     private View exColorDot;
     private TextView goalValue, lockAfterValue, apiKeyValue, ctxLangValue, levelValue, levelSub, gptUsedSub, gptBalanceValue, gptLeftSub, bioSub, versionText, updateSub, elevenKeyValue, voiceValue, audioFolderValue;
-    private MaterialSwitch switchLock, switchBio, switchAi, switchTranslate, switchTranslateAuto, switchExpr, switchCtx, switchExamples, switchMerge, switchAnim, switchTts, switchWordHighlight;
+    private MaterialSwitch switchLock, switchBio, switchAi, switchOffline, switchTranslate, switchTranslateAuto, switchExpr, switchCtx, switchExamples, switchMerge, switchAnim, switchTts, switchWordHighlight;
     private PhraseAudio audio;
     /** Ligando o áudio: a chave e a voz ainda estão sendo pedidas, o botão fica ligado enquanto isso. */
     private boolean ttsSetup;
@@ -109,6 +109,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         switchLock = findViewById(R.id.switchLock);
         switchBio = findViewById(R.id.switchBio);
         switchAi = findViewById(R.id.switchAi);
+        switchOffline = findViewById(R.id.switchOffline);
         switchMerge = findViewById(R.id.switchMerge);
         switchAnim = findViewById(R.id.switchAnim);
         switchTts = findViewById(R.id.switchTts);
@@ -196,7 +197,13 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         switchAi.setOnCheckedChangeListener((b, on) -> {
             if (binding) return;
             prefs.setAiEnabled(on);
-            if (on && !prefs.hasGptKey()) showApiKeyDialog();
+        });
+        rowToggles(R.id.rowOffline, switchOffline);
+        switchOffline.setOnCheckedChangeListener((b, on) -> {
+            if (binding) return;
+            prefs.setOfflineFix(on);
+            if (!on && !prefs.hasGptKey()) Ui.pill(this, "Sem a chave da OpenAI, a correção é sempre sem internet");
+            bind();
         });
         rowToggles(R.id.rowTranslate, switchTranslate);
         switchTranslate.setOnCheckedChangeListener((b, on) -> {
@@ -361,6 +368,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         for (int i = 0; i < LOCK_AFTER.length; i++) if (LOCK_AFTER[i] == after) idx = i;
         lockAfterValue.setText(idx == 0 ? "Imediatamente" : LOCK_AFTER_NAMES[idx].replace("Depois de ", ""));
         switchAi.setChecked(prefs.aiEnabled());
+        switchOffline.setChecked(prefs.fixOffline());
         apiKeyValue.setText(prefs.hasGptKey() ? "Configurada" : "Não configurada");
         apiKeyValue.setTextColor(Ui.color(this, prefs.hasGptKey() ? R.color.teal : R.color.orange));
         switchTranslate.setChecked(prefs.translateOn());

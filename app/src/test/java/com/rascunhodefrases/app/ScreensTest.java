@@ -2027,6 +2027,31 @@ public class ScreensTest {
         }
     }
 
+    /** Sem a chave da OpenAI, a revisão é a do próprio celular (aqui, só as palavras: nos testes não há WebView). */
+    @Test
+    public void reviewWithoutKeyIsOffline() throws Exception {
+        assertTrue(Prefs.get(ctx).fixOffline());
+        long wait = Offline.grammarWaitS;
+        Offline.grammarWaitS = 0;
+        Intent r = new Intent(ctx, ReviewActivity.class).putExtra(ReviewActivity.EXTRA_CONTENT, SpanCodec.encode("I dont recieve it"));
+        try (ActivityScenario<ReviewActivity> sc = ActivityScenario.launch(r)) {
+            String[] got = new String[3];
+            for (int i = 0; i < 200 && !"2 correções".equals(got[1]); i++) {
+                Thread.sleep(50);
+                Shadows.shadowOf(Looper.getMainLooper()).idle();
+                sc.onActivity(a -> {
+                    got[0] = ((TextView) a.findViewById(R.id.reviewTitle)).getText().toString();
+                    got[1] = ((TextView) a.findViewById(R.id.changesTitle)).getText().toString();
+                    got[2] = ((TextView) a.findViewById(R.id.suggestText)).getText().toString();
+                });
+            }
+            assertEquals("Correção sem internet", got[0]);
+            assertEquals("I don't receive it", got[2]);
+        } finally {
+            Offline.grammarWaitS = wait;
+        }
+    }
+
     @Test
     public void pinSetAndUnlockFlow() {
         Intent i = new Intent(ctx, LockActivity.class).putExtra(LockActivity.EXTRA_MODE, LockActivity.MODE_SET);

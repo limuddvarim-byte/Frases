@@ -11,12 +11,14 @@ const TIMEOUT_MS = 120000;
 export const REASONING_ROOM = 6000;
 
 export class AiError extends Error {
-  constructor(message, { keyProblem = false, status = 0, retry = false, cause } = {}) {
+  constructor(message, { keyProblem = false, status = 0, retry = false, temporary = false, cause } = {}) {
     super(message, cause ? { cause } : undefined);
     this.keyProblem = keyProblem;
     this.status = status;
     /** Vale tentar de novo com menos frases por pedido (a resposta não coube). */
     this.retry = retry;
+    /** Passa sozinho: internet, excesso de pedidos ou problema na OpenAI. */
+    this.temporary = temporary;
   }
 }
 
@@ -71,8 +73,8 @@ export function errorFrom(status, body) {
   if (status === 403) {
     return new AiError("Essa chave da OpenAI não tem permissão para usar o modelo. Use uma chave com permissão “All” ou com acesso a Responses.", { keyProblem: true, status });
   }
-  if (status === 429) return new AiError("Muitos pedidos à OpenAI em pouco tempo. Espere um pouco e tente de novo.", { status });
-  if (status >= 500) return new AiError("A OpenAI está com problemas agora. Tente de novo em instantes.", { status });
+  if (status === 429) return new AiError("Muitos pedidos à OpenAI em pouco tempo. Espere um pouco e tente de novo.", { status, temporary: true });
+  if (status >= 500) return new AiError("A OpenAI está com problemas agora. Tente de novo em instantes.", { status, temporary: true });
   const short = msg.length > 160 ? msg.slice(0, 160) + "…" : msg;
   return new AiError(short ? `A OpenAI recusou o pedido (${short}).` : `A OpenAI respondeu com erro ${status}.`, { status });
 }
@@ -90,7 +92,7 @@ async function call(fetchImpl, key, method, path, body = null) {
       signal: ctrl.signal,
     });
   } catch {
-    throw new AiError("Sem conexão com a OpenAI. Confira a internet e tente de novo.");
+    throw new AiError("Sem conexão com a OpenAI. Confira a internet e tente de novo.", { temporary: true });
   } finally {
     clearTimeout(timer);
   }
