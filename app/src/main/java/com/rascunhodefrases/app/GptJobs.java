@@ -41,13 +41,26 @@ public final class GptJobs {
     private volatile boolean auto, lastAuto;
     /** A última tradução foi o pedido de outra tradução (Refazer numa frase já traduzida). */
     private volatile boolean lastAlt;
-    /** Frases novas esperando a tradução automática (só na linha principal). */
-    private final java.util.LinkedHashSet<Long> autoPending = new java.util.LinkedHashSet<>();
+    /** Espera antes de cada nova tentativa da automática; depois da última, repete ela. */
+    static final long[] AUTO_WAITS = {5_000, 30_000, 120_000, 600_000};
+    /** Respostas erradas que a mesma frase aguenta (falta de internet não conta). */
+    static final int AUTO_TRIES = 4;
+    /**
+     * Frases novas esperando a tradução automática → respostas erradas (só na linha principal). Fica guardada
+     * no celular, e a frase só sai traduzida: a fila tenta de novo sozinha se a internet cair, se a resposta
+     * vier errada ou se o app fechar no meio. As regras são as de desktop/main/autoqueue.js.
+     */
+    private final java.util.LinkedHashMap<Long, Integer> autoQueue;
+    private final Runnable autoAgain = this::kickAuto;
+    /** Falhas seguidas da automática; autoWaiting: vai tentar de novo sozinha; autoFirst: foi a primeira falha. */
+    private int autoMisses;
+    private boolean autoWaiting, autoFirst;
     private volatile int done, total;
     private volatile long meaningFor = -1;
 
     private GptJobs(Context app) {
         this.app = app;
+        autoQueue = Prefs.get(app).autoQueue();
     }
 
     public void setListener(Listener l) {
@@ -72,21 +85,70 @@ public final class GptJobs {
      * tradução já estiver andando, espera a vez (as frases novas vão juntas no mesmo pedido).
      */
     public void translateNew(long id) {
-        autoPending.add(id);
+        autoQueue.put(id, 0);
+        Prefs.get(app).setAutoQueue(autoQueue);
         kickAuto();
     }
 
+    /** Ao abrir o app ou voltar para ele: traduz o que ficou esperando. */
+    public void resumeAuto() {
+        kickAuto();
+    }
+
+    /** A automática falhou, mas vai tentar de novo sozinha. */
+    public boolean autoWaiting() {
+        return autoWaiting;
+    }
+
+    public boolean autoFirst() {
+        return autoFirst;
+    }
+
     private void kickAuto() {
-        if (running || autoPending.isEmpty()) return;
+        if (running || autoQueue.isEmpty()) return;
+        main.removeCallbacks(autoAgain);
+        if (!Prefs.get(app).translateAuto()) autoQueue.clear();
+        List<Phrase> list = pruneAuto();
+        if (!list.isEmpty()) translate(list, false, true);
+    }
+
+    /** Tira da fila as que já têm tradução (pelo botão ou pela sincronização) e as apagadas; devolve as outras. */
+    private List<Phrase> pruneAuto() {
         List<Phrase> list = new ArrayList<>();
         PhraseDb db = PhraseDb.get(app);
-        for (long id : autoPending) {
+        for (long id : new ArrayList<>(autoQueue.keySet())) {
             Phrase p = db.find(id);
-            if (p != null) list.add(p);
+            if (p != null && p.status == Phrase.ACTIVE && p.tr == null) list.add(p);
+            else autoQueue.remove(id);
         }
-        autoPending.clear();
-        if (list.isEmpty() || !Prefs.get(app).translateAuto()) return;
-        translate(list, false, true);
+        Prefs.get(app).setAutoQueue(autoQueue);
+        return list;
+    }
+
+    /** Depois de uma tradução automática: o que não veio continua na fila. Devolve de quantas frases desistiu. */
+    private int settleAuto(List<Phrase> sent, boolean cancelled, boolean temporary, boolean keyProblem) {
+        pruneAuto();
+        int left = 0, gaveUp = 0;
+        for (Phrase p : sent) {
+            Integer before = autoQueue.get(p.id);
+            if (before == null) continue;
+            int tries = before + (temporary || keyProblem ? 0 : 1);
+            if (cancelled || tries >= AUTO_TRIES) {
+                autoQueue.remove(p.id);
+                gaveUp++;
+            } else {
+                autoQueue.put(p.id, tries);
+                left++;
+            }
+        }
+        Prefs.get(app).setAutoQueue(autoQueue);
+        autoFirst = autoMisses == 0;
+        autoWaiting = left > 0;
+        autoMisses = autoWaiting ? autoMisses + 1 : 0;
+        if (autoWaiting && !keyProblem) main.postDelayed(autoAgain, AUTO_WAITS[Math.min(autoMisses, AUTO_WAITS.length) - 1]);
+        // Frases que chegaram enquanto estas eram traduzidas
+        if (autoQueue.size() > left) main.post(autoAgain);
+        return gaveUp;
     }
 
     public int done() {
@@ -158,7 +220,7 @@ public final class GptJobs {
         io.execute(() -> {
             int made = 0, failed = 0;
             String error = null;
-            boolean keyProblem = false;
+            boolean keyProblem = false, temporary = false;
             PhraseDb db = PhraseDb.get(app);
             Prefs prefs = Prefs.get(app);
             for (int k = 0; k < todo.size() && !cancel; ) {
@@ -191,6 +253,7 @@ public final class GptJobs {
                     if (!e.retry) {
                         error = e.getMessage();
                         keyProblem = e.keyProblem;
+                        temporary = e.temporary;
                         break;
                     }
                     got = java.util.Arrays.asList(new Gpt.Translated[group.size()]);
@@ -220,15 +283,16 @@ public final class GptJobs {
             if (made > 0) SyncManager.get(app).request(0);
             int m = made, f = failed;
             String err = error;
-            boolean kp = keyProblem;
+            boolean kp = keyProblem, passes = temporary;
             boolean stopped = cancel;
             main.post(() -> {
                 running = false;
                 lastAuto = isAuto;
                 lastAlt = alt;
-                if (listener != null) listener.onTranslateFinished(m, f, todo.size(), stopped, err, kp);
-                // Frases novas que chegaram enquanto esta tradução andava
-                kickAuto();
+                int missed = isAuto ? settleAuto(todo, stopped, passes, kp) : f;
+                if (listener != null) listener.onTranslateFinished(m, missed, todo.size(), stopped, err, kp);
+                // Frases novas que chegaram enquanto a tradução pelo botão andava
+                if (!isAuto) kickAuto();
             });
         });
         return true;

@@ -15,6 +15,6 @@ function files(dir) {
 }
 
 test("todos os arquivos do app são JavaScript válido (a janela não abre em branco)", () => {
-  const all = [...files("main"), ...files("renderer"), "preload.cjs"];
+  const all = [...files("main"), ...files("renderer"), ...files("shared"), "preload.cjs"];
   for (const f of all) execFileSync(process.execPath, ["--check", path.join(ROOT, f)], { stdio: "pipe" });
 });

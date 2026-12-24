@@ -26,6 +26,7 @@
             app:tint="@color/ink" />
 
         <TextView
+            android:id="@+id/reviewTitle"
             style="@style/Text.Title.Small"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -120,6 +121,7 @@
                     android:orientation="vertical">
 
                     <TextView
+                        android:id="@+id/loadingTitle"
                         style="@style/Text.RowTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -127,6 +129,7 @@
                         android:textColor="@color/blue_dark" />
 
                     <TextView
+                        android:id="@+id/loadingSub"
                         style="@style/Text.RowSub"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"

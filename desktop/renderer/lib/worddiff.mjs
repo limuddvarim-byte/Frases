@@ -123,7 +123,7 @@ export function apply(rich, changes) {
   return { rich: out, ranges };
 }
 
-const LABELS = { ocr: "leitura OCR", apostrophe: "apóstrofo", spacing: "espaço", duplicate: "repetida", spelling: "ortografia" };
+const LABELS = { ocr: "leitura OCR", apostrophe: "apóstrofo", spacing: "espaço", duplicate: "repetida", spelling: "ortografia", grammar: "gramática", agreement: "concordância" };
 
 /** Nome do tipo de correção, usando o que a IA disse sobre cada troca. */
 export function kindOf(change, original, fixes) {

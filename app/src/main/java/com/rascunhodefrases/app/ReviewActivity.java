@@ -83,6 +83,12 @@ public class ReviewActivity extends AppCompatActivity {
         btnEdit.setOnClickListener(v -> finishWith(ACTION_EDIT, state == State.RESULT ? applied(false) : original));
 
         origText.setText(original);
+        if (Prefs.get(this).fixOffline()) {
+            ((TextView) findViewById(R.id.reviewTitle)).setText("Correção sem internet");
+            ((TextView) findViewById(R.id.loadingTitle)).setText("Revisando…");
+            ((TextView) findViewById(R.id.loadingSub)).setText("Procurando erros de palavras e de gramática");
+            ((TextView) findViewById(R.id.noteText)).setText("Corrige palavras e gramática no próprio celular, sem gastar nada. Desmarque o que não quiser mudar: a formatação fica como está.");
+        }
         start();
     }
 
@@ -96,13 +102,14 @@ public class ReviewActivity extends AppCompatActivity {
     private void start() {
         state = State.LOADING;
         render();
-        String key = Prefs.get(this).gptKey();
+        boolean offline = Prefs.get(this).fixOffline();
+        String key = offline ? null : Prefs.get(this).gptKey();
         int myId = ++requestId;
         io.execute(() -> {
             TypoFixer.Result result = null;
             TypoFixer.ReviewException error = null;
             try {
-                result = TypoFixer.review(key, originalPlain, u -> Prefs.get(this).addGptUsage(u, System.currentTimeMillis()));
+                result = offline ? Offline.fix(getApplicationContext(), originalPlain) : TypoFixer.review(key, originalPlain, u -> Prefs.get(this).addGptUsage(u, System.currentTimeMillis()));
             } catch (TypoFixer.ReviewException e) {
                 error = e;
             } catch (Throwable t) {
@@ -170,6 +177,10 @@ public class ReviewActivity extends AppCompatActivity {
                 return "repetida";
             case "spelling":
                 return "ortografia";
+            case "grammar":
+                return "gramática";
+            case "agreement":
+                return "concordância";
             default:
                 return "correção";
         }

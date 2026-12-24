@@ -40,9 +40,16 @@ public final class OpenAi {
         /** A resposta não coube: vale tentar de novo com menos frases por pedido. */
         public final boolean retry;
         final int status;
+        /** Passa sozinho: internet, excesso de pedidos ou problema na OpenAI. */
+        public final boolean temporary;
 
         AiException(String message, boolean keyProblem, int status, boolean retry) {
+            this(message, keyProblem, status, retry, !keyProblem && (status == 429 || status >= 500));
+        }
+
+        AiException(String message, boolean keyProblem, int status, boolean retry, boolean temporary) {
             super(message);
+            this.temporary = temporary;
             this.keyProblem = keyProblem;
             this.status = status;
             this.retry = retry;
@@ -147,7 +154,7 @@ public final class OpenAi {
         try {
             r = h.send(method, API + path, key.trim(), body);
         } catch (IOException e) {
-            throw new AiException("Sem conexão com a OpenAI. Confira a internet e tente de novo.");
+            throw new AiException("Sem conexão com a OpenAI. Confira a internet e tente de novo.", false, 0, false, true);
         }
         if (r.status < 200 || r.status >= 300) throw errorFrom(r.status, r.text());
         try {

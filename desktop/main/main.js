@@ -9,6 +9,7 @@ import { syncOnce, newCode, normalizeUrl, codeOk, formatCode, SyncError, DEFAULT
 import * as ai from "./ai.js";
 import * as openai from "./openai.js";
 import * as ocr from "./ocr.js";
+import { AutoQueue } from "./autoqueue.js";
 import * as updates from "./updates.js";
 import * as tts from "./tts.js";
 import { timesFromAlignment } from "../renderer/lib/training.mjs";
@@ -50,9 +51,8 @@ let ttsBatch = null;
 // ChatGPT (API da OpenAI)
 let gptFetch = fetch;
 let gptBatch = null;
-// Tradução linha a linha automática: as frases novas esperando a vez
-const autoPending = new Set();
-let autoTranslate = async () => {};
+/** Tradução linha a linha automática: as frases novas esperando a vez. @type {AutoQueue} */
+let autoQueue = null;
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -379,8 +379,7 @@ function handlers() {
     // Tradução linha a linha automática: a frase nova já vai para o ChatGPT
     const st = store.settings;
     if (st.translateAuto && st.translateEnabled && secure.gptKey() && String(plain).trim()) {
-      autoPending.add(p.id);
-      setTimeout(() => autoTranslate(), 0);
+      setTimeout(() => autoQueue.add(p.id), 0);
     }
     const { dirty, ...rest } = p;
     return rest;
@@ -411,6 +410,7 @@ function handlers() {
     if (s.startAtLogin !== before.startAtLogin) applyStartAtLogin(app, s.startAtLogin);
     if (s.ttsEnabled && !secure.hasElevenKey()) store.setSettings({ ttsEnabled: false });
     if (s.translateEnabled && !secure.hasGptKey()) store.setSettings({ translateEnabled: false });
+    if (before.translateAuto && !store.settings.translateAuto) autoQueue?.clear();
     let shortcutOk = true;
     if (s.shortcut !== before.shortcut) shortcutOk = registerShortcut();
     if (s.dailyGoal !== before.dailyGoal) scheduleSync();
@@ -427,7 +427,7 @@ function handlers() {
 
   // ---------- ChatGPT (API da OpenAI): revisão, tradução e meaning ----------
 
-  const gptFail = (e) => ({ error: e?.message || "Não deu para falar com a OpenAI agora.", keyProblem: !!e?.keyProblem });
+  const gptFail = (e) => ({ error: e?.message || "Não deu para falar com a OpenAI agora.", keyProblem: !!e?.keyProblem, temporary: !!e?.temporary });
   const phraseOut = (p) => {
     if (!p) return null;
     const { dirty, ...rest } = p;
@@ -454,12 +454,20 @@ function handlers() {
       // Confere a chave e o acesso ao modelo sem gastar tokens
       await openai.checkKey(key, gptFetch);
       secure.setGptKey(key);
+      setTimeout(() => autoQueue.kick(), 0);
       return { ok: true, hasKey: true, settings: settingsOut() };
     } catch (e) {
       return { ok: false, ...gptFail(e) };
     }
   });
-  ipcMain.handle("ai:review", async (_e, phrase) => {
+  ipcMain.handle("ai:review", async (_e, phrase, offline) => {
+    if (offline) {
+      try {
+        return await ocr.fixText(phrase);
+      } catch {
+        return { error: "O corretor sem internet não abriu. Tente de novo." };
+      }
+    }
     const key = secure.gptKey();
     if (!key) return { error: "Coloque a chave da API da OpenAI nas configurações para usar a correção com IA.", keyProblem: true };
     try {
@@ -477,15 +485,19 @@ function handlers() {
     return translateIds(rawIds, force, false, !!alt);
   });
   // Tradução linha a linha automática: as frases novas, uma depois da outra (sem atrapalhar o botão)
-  autoTranslate = async () => {
-    if (gptBatch || !autoPending.size) return;
-    const ids = [...autoPending];
-    autoPending.clear();
-    send("gpt-auto", { ids, busy: true });
-    const r = await translateIds(ids, false, true);
-    send("gpt-auto", { ids, busy: false, ...r });
-    autoTranslate();
-  };
+  autoQueue = new AutoQueue({
+    load: () => store.settings.translateQueue,
+    save: (list) => store.saveTranslateQueue(list),
+    ready: () => !gptBatch && store.settings.translateAuto && store.settings.translateEnabled && !!secure.gptKey(),
+    needs: (id) => {
+      const p = store.find(id);
+      return !!p && p.status === ACTIVE && !p.tr;
+    },
+    run: (ids) => translateIds(ids, false, true),
+    report: (ids, r) => send("gpt-auto", { ids, busy: !r, ...r }),
+  });
+  // O que ficou esperando da última vez em que o app foi usado
+  setTimeout(() => autoQueue.kick(), 6000);
   async function translateIds(rawIds, force, auto = false, alt = false) {
     if (gptBatch) return { busy: true };
     const key = secure.gptKey();
@@ -549,7 +561,7 @@ function handlers() {
       finish();
       send("gpt", { done: -1, total: 0 });
       // Frases novas que chegaram durante uma tradução pelo botão
-      if (!auto) setTimeout(() => autoTranslate(), 0);
+      if (!auto) setTimeout(() => autoQueue.kick(), 0);
     }
   }
   ipcMain.handle("gpt:cancel", () => {
@@ -785,9 +797,9 @@ function handlers() {
     return true;
   });
 
-  ipcMain.handle("ocr:read", async (_e, bytes) => {
+  ipcMain.handle("ocr:read", async (_e, image) => {
     try {
-      return { lines: await ocr.readLines(Buffer.from(bytes)) };
+      return { lines: await ocr.readLines(image) };
     } catch {
       return { error: "Não deu para ler o texto desta imagem." };
     }
@@ -920,7 +932,11 @@ app.whenReady().then(async () => {
     if ((store.settings.lockAfterMs || 0) === 0) lockNow();
   });
   powerMonitor.on("suspend", () => (hiddenAt = hiddenAt || Date.now()));
-  powerMonitor.on("resume", () => runSync("retorno"));
+  powerMonitor.on("resume", () => {
+    runSync("retorno");
+    // A internet leva um instante para voltar
+    setTimeout(() => autoQueue?.kick(), 8000);
+  });
 
   setTimeout(() => runSync("início"), 1500);
   setInterval(() => {
