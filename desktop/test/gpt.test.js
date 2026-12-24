@@ -11,7 +11,7 @@ import * as ai from "../main/ai.js";
 import { Store } from "../main/store.js";
 import { Secure } from "../main/secure.js";
 import { RichText } from "../renderer/lib/richtext.mjs";
-import { alignChunks, glossHtml, meaningHtml, notesHtml, fullTranslation, wholeTranslation, wholeLine, isRole, isDash, placePieces, pieceTexts, rankMark, usageSummary, fmtCount, fmtUsd } from "../renderer/lib/gloss.mjs";
+import { alignChunks, glossHtml, meaningHtml, notesHtml, fullTranslation, wholeTranslation, wholeLine, isRole, isDash, placePieces, pieceTexts, usageSummary, fmtCount, fmtUsd } from "../renderer/lib/gloss.mjs";
 import { FAKE_KEY, fakeOpenAiFetch, calls } from "./fake-openai.mjs";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "rf-gpt-"));
@@ -241,9 +241,9 @@ test("traduções antigas palavra por palavra: a frase natural embaixo; o papel 
   assert.deepEqual(parts.map((p) => p.p), ["Ela", "tem", "um", "vermelho", "carro."]);
   assert.equal(wholeLine(car), "Ela tem um carro vermelho.");
   const html = glossHtml(content("She has a red car."), car);
-  // O português muda a ordem: cada pedaço com a posição dele na frase natural
-  assert.match(html, /<span class="ge" data-s="10"><span>red<\/span><\/span><span class="gp">vermelho<span class="gord">⑤<\/span><\/span>/);
-  assert.match(html, /<span class="gp">carro\.<span class="gord">④<\/span><\/span>/);
+  // O português muda a ordem: só o pedaço embaixo do bloco (sem número), e a frase natural embaixo de todos
+  assert.match(html, /<span class="ge" data-s="10"><span>red<\/span><\/span><span class="gp">vermelho<\/span>/);
+  assert.match(html, /<span class="gp">carro\.<\/span>/);
   assert.match(html, /<span class="gl-whole"><span class="wp" data-b="0">Ela<\/span> .*<span class="wp" data-b="4">carro<\/span> <span class="wp" data-b="3">vermelho<\/span>\.<\/span>$/);
   // Sem tradução no português: o papel entre parênteses, em cinza e itálico
   const q = [{ e: "Does", p: "(pergunta)", x: 0 }, { e: "she", p: "ela", x: 0 }, { e: "know", p: "conhece", x: 0 }, { e: "you?", p: "você?", x: 0 }, { t: "Ela conhece você?" }];
@@ -256,7 +256,7 @@ test("traduções antigas palavra por palavra: a frase natural embaixo; o papel 
   assert.equal(wholeTranslation(car.slice(0, 5)), "");
 });
 
-test("cada bloco com o seu pedaço da frase natural: a posição quando a ordem muda, o traço e o ao pé da letra", () => {
+test("cada bloco com o seu pedaço da frase natural: o lugar dele na frase, o traço e o ao pé da letra", () => {
   // "I don't think" vira dois pedaços ("Acho" e "não"); o "não" fica depois do "ele"
   const think = [w2("I don't think", "Acho … não"), w2("he's coming.", "ele … vem."), { t: "Acho que ele não vem." }];
   const pl = placePieces(think);
@@ -264,32 +264,29 @@ test("cada bloco com o seu pedaço da frase natural: a posição quando a ordem 
   assert.equal(pl.reordered, true);
   assert.deepEqual(pl.blocks.map((b) => b.spans.map((x) => [pl.t.slice(x.a, x.b), x.rank])), [[["Acho", 1], ["não", 3]], [["ele", 2], ["vem", 4]]]);
   const th = glossHtml(content("I don't think he's coming."), think);
-  assert.match(th, /<span class="gp">Acho<span class="gord">①<\/span> … não<span class="gord">③<\/span><\/span>/);
+  assert.match(th, /<span class="gp">Acho … não<\/span>/);
   assert.match(th, /<span class="gl-whole"><span class="wp" data-b="0">Acho<\/span> que <span class="wp" data-b="1">ele<\/span> <span class="wp" data-b="0">não<\/span> <span class="wp" data-b="1">vem<\/span>\.<\/span>$/);
   // A preposição que vai para a frente: "about" é o "do" do começo
   const about = [w2("I don't know", "Não sei"), w2("what", "que"), w2("you're talking", "você está falando."), w2("about.", "do"), { t: "Não sei do que você está falando." }];
   assert.deepEqual(placePieces(about).blocks.map((b) => b.spans[0].rank), [1, 3, 4, 2]);
-  // Mesma ordem do inglês: sem números, e a frase natural não se repete
+  // Mesma ordem do inglês: a frase natural não se repete
   const same = [w2("Does", "—"), w2("she know", "Ela sabe"), w2("your name?", "o seu nome?"), { t: "Ela sabe o seu nome?" }];
   const sp = placePieces(same);
   assert.equal(sp.reordered, false);
   assert.equal(sp.blocks[0].dash, true);
   const sh = glossHtml(content("Does she know your name?"), same);
   assert.match(sh, /<span class="ge" data-s="0"><span>Does<\/span><\/span><span class="gp gn gd">—<\/span>/);
-  assert.doesNotMatch(sh, /gord|gl-whole/);
+  assert.doesNotMatch(sh, /gl-whole/);
   // O hífen separa: o "them" de "see them" é o "-las" de "vê-las"
   assert.equal(placePieces([w2("I can see", "eu possa vê"), w2("them!", "-las!"), { t: "Mãos onde eu possa vê-las!" }]).all, true);
-  // Um pedaço que não está na frase natural: sem números (não dá para dizer onde ele fica)
+  // Um pedaço que não está na frase natural: não tem o que destacar na frase natural
   const off = [w2("It could", "Pode ser"), w2("add up to", "somar", 1), { t: "Isso pode somar." }];
   assert.equal(placePieces(off).all, false);
-  assert.doesNotMatch(glossHtml(content("It could add up to"), off), /gord/);
+  assert.doesNotMatch(glossHtml(content("It could add up to"), off), /class="wp" data-b="0"/);
   // A palavra repetida vai para o lugar mais perto do bloco no inglês
   assert.deepEqual(placePieces([w2("a", "que"), w2("b", "que"), { t: "Acho que sim, mas que coisa." }]).blocks.map((b) => b.spans[0].rank), [1, 2]);
   // Sem frase natural (traduções antigas): nada a localizar
   assert.equal(placePieces([w2("Hi", "Oi")]), null);
-  assert.equal(rankMark(1), "①");
-  assert.equal(rankMark(20), "⑳");
-  assert.equal(rankMark(21), "(21)");
   assert.deepEqual(pieceTexts("Acho … não"), ["Acho", "não"]);
   assert.deepEqual(pieceTexts("Espera..."), ["Espera"]);
   assert.ok(isDash("—") && isDash(" - ") && isDash(".") && isDash("") && !isDash("não"));

@@ -198,10 +198,10 @@ public final class PhraseAdapter extends RecyclerView.Adapter<PhraseAdapter.VH> 
             h.gloss.setVisibility(View.VISIBLE);
             // A frase natural embaixo de todos os blocos
             String whole = Gloss.wholeLine(tr);
-            // Onde o português de cada bloco fica na frase natural: a posição de cada pedaço quando a ordem
-            // muda, e o toque num bloco destaca o bloco e o pedaço dele na frase natural (e copia a frase)
+            // Onde o português de cada bloco fica na frase natural: o toque num bloco destaca o bloco e o
+            // pedaço dele na frase natural (e copia a frase)
             Gloss.Placed placed = Gloss.placePieces(tr);
-            h.gloss.show(rich, parts, placed, sel, tap, longTap, showExpr, block -> mark(h, placed, whole, block));
+            h.gloss.show(rich, parts, sel, tap, longTap, showExpr, block -> mark(h, placed, whole, block));
             h.whole.setVisibility(whole.isEmpty() ? View.GONE : View.VISIBLE);
             h.whole.setText(whole);
         } else {

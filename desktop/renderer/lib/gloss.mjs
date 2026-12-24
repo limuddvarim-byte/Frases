@@ -180,27 +180,16 @@ export function placePieces(chunks) {
   };
 }
 
-/** A posição de um pedaço na frase em português: ① a ⑳, depois (21), (22)... */
-export const rankMark = (n) => (n >= 1 && n <= 20 ? String.fromCodePoint(0x245f + n) : `(${n})`);
-
 /**
- * O português embaixo de um bloco: "—" em cinza quando o português não diz o bloco; com a posição de
- * cada pedaço na frase em português (①, ②...) quando o português muda a ordem; e, nas expressões, a
+ * O português embaixo de um bloco: "—" em cinza quando o português não diz o bloco; e, nas expressões, a
  * tradução ao pé da letra numa linha cinza pequena.
  */
-export function blockPtHtml(s, placed) {
+export function blockPtHtml(s) {
   const p = String(s.p || "").trim();
   let pt;
   if (!s.x && isRole(p)) pt = `<span class="gp gn">${escapeHtml(p)}</span>`;
   else if (isDash(p)) pt = `<span class="gp gn gd">—</span>`;
-  else {
-    const at = placed && placed.all && placed.reordered ? placed.blocks[s.i] : null;
-    const ps = pieceTexts(p);
-    const body = at && at.spans.length === ps.length
-      ? ps.map((x, k) => `${escapeHtml(x)}<span class="gord">${rankMark(at.spans[k].rank)}</span>`).join(" … ")
-      : escapeHtml(p) || "&nbsp;";
-    pt = `<span class="gp">${body}</span>`;
-  }
+  else pt = `<span class="gp">${escapeHtml(p) || "&nbsp;"}</span>`;
   const l = String(s.l || "").trim();
   const lit = s.x && l && lettersOnly(l) !== lettersOnly(p) ? `<span class="glit">ao pé da letra: ${escapeHtml(l)}</span>` : "";
   return pt + lit;
@@ -246,7 +235,7 @@ export function glossHtml(content, chunks) {
     const en = rt.slice(a, b).toHTML();
     // data-s: onde o inglês desta parte começa na frase (para o Selecionador de contexto); data-b: qual
     // bloco é (para destacar o pedaço dele na frase natural)
-    html += `<span class="g${s.x ? " gx" : ""}" data-b="${s.i}"><span class="ge" data-s="${a}">${en}</span>${blockPtHtml(s, placed)}</span>`;
+    html += `<span class="g${s.x ? " gx" : ""}" data-b="${s.i}"><span class="ge" data-s="${a}">${en}</span>${blockPtHtml(s)}</span>`;
   }
   return html + wholeHtml(chunks, placed);
 }

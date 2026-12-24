@@ -181,7 +181,7 @@ export function exampleGlossHtml(text, term, mark, chunks) {
     while (a < b && /\s/.test(plain[a])) a++;
     while (b > a && /\s/.test(plain[b - 1])) b--;
     if (a === b) continue;
-    html += `<span class="g${s.x ? " gx" : ""}" data-b="${s.i}"><span class="ge">${en(a, b)}</span>${blockPtHtml(s, placed)}</span>`;
+    html += `<span class="g${s.x ? " gx" : ""}" data-b="${s.i}"><span class="ge">${en(a, b)}</span>${blockPtHtml(s)}</span>`;
   }
   return html + wholeHtml(chunks, placed);
 }

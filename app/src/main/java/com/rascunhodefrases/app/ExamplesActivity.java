@@ -361,7 +361,7 @@ public class ExamplesActivity extends AppCompatActivity {
                     String wl = Gloss.wholeLine(g.c);
                     Gloss.Placed placed = Gloss.placePieces(g.c);
                     Runnable[] unmark = {null};
-                    flow.show(styled, parts, placed, null, cv -> copy(plain), null, false, block -> {
+                    flow.show(styled, parts, null, cv -> copy(plain), null, false, block -> {
                         if (unmark[0] != null) flow.removeCallbacks(unmark[0]);
                         flow.highlight(block);
                         whole.setText(Gloss.wholeText(this, wl, placed, block));

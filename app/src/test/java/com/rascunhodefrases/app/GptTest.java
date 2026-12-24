@@ -492,9 +492,6 @@ public class GptTest {
         assertFalse(Gloss.placePieces(Arrays.asList(w("It could", "Pode ser"), w("add up to", "somar"), Gpt.Chunk.whole("Isso pode somar."))).all);
         assertEquals("[[que1], [que2]]", spans(Gloss.placePieces(Arrays.asList(w("a", "que"), w("b", "que"), Gpt.Chunk.whole("Acho que sim, mas que coisa.")))).toString());
         assertNull(Gloss.placePieces(Arrays.asList(w("Hi", "Oi"))));
-        assertEquals("①", Gloss.rankMark(1));
-        assertEquals("⑳", Gloss.rankMark(20));
-        assertEquals("(21)", Gloss.rankMark(21));
         assertEquals(Arrays.asList("Acho", "não"), Gloss.pieceTexts("Acho … não"));
         assertEquals(Arrays.asList("Espera"), Gloss.pieceTexts("Espera..."));
         assertTrue(Gloss.isDash("—") && Gloss.isDash(" - ") && Gloss.isDash(".") && Gloss.isDash("") && !Gloss.isDash("não"));

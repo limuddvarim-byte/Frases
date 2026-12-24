@@ -1722,9 +1722,9 @@ public class ScreensTest {
                 TextView red = (TextView) ((android.view.ViewGroup) flow.getChildAt(3)).getChildAt(0);
                 TextView vermelho = (TextView) ((android.view.ViewGroup) flow.getChildAt(3)).getChildAt(1);
                 assertEquals("red", red.getText().toString());
-                // O português muda a ordem: cada pedaço com a posição dele na frase natural
-                assertEquals("vermelho⑤", vermelho.getText().toString());
-                assertEquals("carro.④", ((TextView) ((android.view.ViewGroup) flow.getChildAt(4)).getChildAt(1)).getText().toString());
+                // O português muda a ordem: só o pedaço embaixo do bloco (sem número)
+                assertEquals("vermelho", vermelho.getText().toString());
+                assertEquals("carro.", ((TextView) ((android.view.ViewGroup) flow.getChildAt(4)).getChildAt(1)).getText().toString());
                 TextView whole = carCard.findViewById(R.id.wholeText);
                 assertEquals(View.VISIBLE, whole.getVisibility());
                 assertEquals("Ela tem um carro vermelho.", whole.getText().toString());

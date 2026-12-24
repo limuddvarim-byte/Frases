@@ -326,10 +326,6 @@ public final class Gloss {
         return new Placed(t, all, reordered, res);
     }
 
-    /** A posição de um pedaço na frase em português: ① a ⑳, depois (21), (22)... */
-    public static String rankMark(int n) {
-        return n >= 1 && n <= 20 ? new String(Character.toChars(0x245f + n)) : "(" + n + ")";
-    }
 
     /** A tradução inteira numa linha (quando as partes não se alinham com a frase). */
     public static String fullTranslation(List<Gpt.Chunk> chunks) {
@@ -442,19 +438,6 @@ public final class Gloss {
         return (Ui.color(c, R.color.translation) & 0x00FFFFFF) | 0x2E000000;
     }
 
-    /** Os pedaços com a posição de cada um na frase em português: "Acho ① … não ③". */
-    static CharSequence withRanks(List<String> pieces, BlockPlace at) {
-        SpannableStringBuilder sb = new SpannableStringBuilder();
-        for (int k = 0; k < pieces.size(); k++) {
-            if (k > 0) sb.append(" … ");
-            sb.append(pieces.get(k));
-            int a = sb.length();
-            sb.append(rankMark(at.spans.get(k)[2]));
-            sb.setSpan(new android.text.style.RelativeSizeSpan(0.92f), a, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        }
-        return sb;
-    }
-
     /**
      * A frase natural com o pedaço de um bloco destacado (block = -1: sem destaque). Só quando a frase é a
      * mesma em que os pedaços foram localizados.
@@ -512,24 +495,21 @@ public final class Gloss {
 
         /** Mostra a frase (já com a formatação) dividida nas partes traduzidas. */
         public void show(CharSequence rich, List<Part> parts) {
-            show(rich, parts, null, null, null, null, false, null);
+            show(rich, parts, null, null, null, false, null);
         }
 
         /**
-         * Com placed (onde o português de cada bloco fica na frase natural), cada pedaço ganha a posição dele
-         * na frase em português quando a ordem muda. Com sel (Selecionador de contexto), o inglês de cada
-         * parte pode ser selecionado. O toque simples vai para onBlock (destacar o bloco) e depois para tap
+         * Com sel (Selecionador de contexto), o inglês de cada parte pode ser selecionado. O toque simples vai para onBlock (destacar o bloco) e depois para tap
          * (copiar a frase); o toque longo, para longTap. Com expr (Identificador de expressões), as
          * expressões ficam sublinhadas em cima (inglês) e embaixo (português).
          */
-        public void show(CharSequence rich, List<Part> parts, Placed placed, Selection sel, View.OnClickListener tap,
+        public void show(CharSequence rich, List<Part> parts, Selection sel, View.OnClickListener tap,
                          View.OnLongClickListener longTap, boolean expr, BlockTap onBlock) {
             removeAllViews();
             cols.clear();
             colBlock.clear();
             Context c = getContext();
             int blue = Ui.color(c, R.color.translation), orange = Ui.color(c, R.color.orange), ink = Ui.color(c, R.color.ink), gray = Ui.color(c, R.color.note);
-            boolean numbers = placed != null && placed.all && placed.reordered;
             for (Part s : parts) {
                 int a = s.start, b = s.end;
                 while (a < b && AiPrompts.isSpace(rich.charAt(a))) a++;
@@ -571,9 +551,7 @@ public final class Gloss {
                 } else if (dash) {
                     pt.setText("—");
                 } else {
-                    BlockPlace at = numbers && s.i >= 0 && s.i < placed.blocks.size() ? placed.blocks.get(s.i) : null;
-                    List<String> ps = pieceTexts(p);
-                    pt.setText(at != null && at.spans.size() == ps.size() ? withRanks(ps, at) : p.isEmpty() ? " " : p);
+                    pt.setText(p.isEmpty() ? " " : p);
                 }
                 if (underline) pt.setText(underlined(pt.getText()));
                 pt.setPadding(0, Ui.dp(c, 1), 0, 0);
