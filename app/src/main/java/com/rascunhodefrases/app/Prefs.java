@@ -322,6 +322,15 @@ public final class Prefs {
         s.edit().putString("ctx_lang", Gpt.explainLang(lang)).apply();
     }
 
+    /** Nível de inglês (A1 a C2): as traduções e as explicações do ChatGPT seguem o nível. */
+    public String level() {
+        return Gpt.cleanLevel(s.getString("level", "A1"));
+    }
+
+    public void setLevel(String level) {
+        s.edit().putString("level", Gpt.cleanLevel(level)).apply();
+    }
+
     // Gerador de exemplos de uso (botão ao lado de "Frases"): destaque e cor dos exemplos e a última quantidade
 
     public boolean examplesOn() {

@@ -1,12 +1,14 @@
 // ChatGPT pela API da OpenAI (Responses API): corrige erros de digitação, traduz as frases para o
 // português (cada parte abaixo do inglês) e explica em inglês o que está em negrito ou sublinhado.
-// Sempre o modelo gpt-6-luna, sem raciocínio extra e com respostas curtas em JSON, para gastar o
-// mínimo de tokens. O app Android faz igual (OpenAi.java), com os mesmos textos.
+// Sempre o modelo gpt-6-luna, com respostas em JSON. A tradução e as explicações pedem raciocínio (o
+// ChatGPT interpreta a frase antes de responder); a revisão e os exemplos, não. O app Android faz igual (OpenAi.java), com os mesmos textos.
 export const API = "https://api.openai.com/v1";
 export const MODEL = "gpt-6-luna";
 /** Preço do gpt-6-luna em dólares por 1 milhão de tokens. */
 export const PRICE = { input: 0.1, cached: 0.01, output: 0.5 };
-const TIMEOUT_MS = 60000;
+const TIMEOUT_MS = 120000;
+/** Espaço para o raciocínio: ele conta no limite de tokens da resposta (só se paga o que for usado). */
+export const REASONING_ROOM = 6000;
 
 export class AiError extends Error {
   constructor(message, { keyProblem = false, status = 0, retry = false, cause } = {}) {
@@ -108,14 +110,14 @@ export async function checkKey(key, fetchImpl = fetch) {
 }
 
 /** O corpo do pedido: instruções, o texto, o formato JSON da resposta e o limite de tokens. */
-export function buildRequest(p, input, maxTokens) {
+export function buildRequest(p, input, maxTokens, effort = p.effort || "none") {
   return {
     model: MODEL,
     instructions: p.instructions,
     input,
-    reasoning: { effort: "none" },
+    reasoning: { effort },
     text: { format: { type: "json_schema", name: p.name, strict: true, schema: p.schema } },
-    max_output_tokens: maxTokens,
+    max_output_tokens: maxTokens + (effort === "none" ? 0 : REASONING_ROOM),
     store: false,
   };
 }
@@ -142,18 +144,16 @@ export function outputText(resp) {
 
 /**
  * Um pedido ao ChatGPT. Devolve a resposta já lida do JSON e os tokens gastos.
- * @param {{name: string, instructions: string, schema: object}} p o pedido (instruções e formato da resposta)
+ * @param {{name: string, instructions: string, schema: object, effort?: string}} p o pedido (instruções, formato da resposta e raciocínio)
  */
 export async function ask(key, p, input, maxTokens, { fetchImpl = fetch, onUsage = null } = {}) {
   let resp;
   try {
     resp = await call(fetchImpl, key, "POST", "/responses", buildRequest(p, input, maxTokens));
   } catch (e) {
-    // Modelo que não aceita "sem raciocínio": tenta uma vez com o mínimo que ele aceitar
+    // Modelo que não aceita esse tanto de raciocínio: tenta uma vez com o mínimo que ele aceitar
     if (e instanceof AiError && e.status === 400 && /reasoning|effort/i.test(e.message)) {
-      const body = buildRequest(p, input, maxTokens);
-      body.reasoning = { effort: "low" };
-      resp = await call(fetchImpl, key, "POST", "/responses", body);
+      resp = await call(fetchImpl, key, "POST", "/responses", buildRequest(p, input, maxTokens, "low"));
     } else throw e;
   }
   const usage = usageOf(resp);

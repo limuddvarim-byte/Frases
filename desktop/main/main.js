@@ -436,6 +436,8 @@ function handlers() {
   // Cada pedido soma os tokens gastos no consumo (configurações → Consumo do ChatGPT)
   const gptOpts = () => ({
     fetchImpl: gptFetch,
+    // Nível de inglês escolhido nas configurações
+    level: store.settings.level,
     onUsage: (u) => store.addGptUsage(u, openai.costOf(u)),
   });
 
@@ -467,7 +469,7 @@ function handlers() {
     }
   });
 
-  // Traduz as frases que ainda não têm tradução, várias por pedido, avisando o progresso
+  // Traduz as frases que ainda não têm tradução, algumas ao mesmo tempo, avisando o progresso
   // alt: "Refazer" numa frase já traduzida pede outra tradução possível (vai junto a anterior)
   ipcMain.handle("gpt:translate", async (_e, rawIds, force, alt) => {
     // Espera a tradução automática de uma frase nova que esteja andando
@@ -495,9 +497,8 @@ function handlers() {
     let made = 0, failed = 0;
     send("gpt", { done: 0, total: todo.length });
     try {
-      let size = ai.BATCH;
       for (let k = 0; k < todo.length && !batch.cancel;) {
-        const span = Math.min(size, todo.length - k);
+        const span = Math.min(ai.BATCH, todo.length - k);
         // Lê de novo antes de mandar: a frase pode ter sido traduzida (ou apagada) no meio do caminho,
         // por exemplo pela sincronização com o celular. Assim nada já traduzido vai de novo ao ChatGPT.
         const group = todo
@@ -520,12 +521,9 @@ function handlers() {
           };
           got = await ai.translateLines(key, lines, opts, alt ? group.map((p) => ai.previousOf(p.tr)) : []);
         } catch (e) {
-          // A resposta não coube: menos frases por pedido
-          if (e?.retry && size > 1) {
-            size = Math.max(1, Math.floor(size / 2));
-            continue;
-          }
-          throw e;
+          // As respostas vieram cortadas: estas ficam sem tradução, e as próximas continuam
+          if (!e?.retry) throw e;
+          got = [];
         }
         let ok = 0;
         group.forEach((p, i) => {

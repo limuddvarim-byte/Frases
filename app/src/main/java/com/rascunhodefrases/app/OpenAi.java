@@ -13,16 +13,18 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
 /**
- * ChatGPT pela API da OpenAI (Responses API). Sempre o modelo gpt-6-luna, sem raciocínio extra e com
- * respostas curtas em JSON, para gastar o mínimo de tokens. O mesmo jeito do app de computador
- * (desktop/main/openai.js): mesmo modelo, mesmos limites, mesmas mensagens.
+ * ChatGPT pela API da OpenAI (Responses API). Sempre o modelo gpt-6-luna, com respostas em JSON. A
+ * tradução e as explicações pedem raciocínio (o ChatGPT interpreta a frase antes de responder); a revisão
+ * e os exemplos, não. O mesmo jeito do app de computador (desktop/main/openai.js): mesmo modelo, mesmos limites, mesmas mensagens.
  */
 public final class OpenAi {
     public static final String API = "https://api.openai.com/v1";
     public static final String MODEL = "gpt-6-luna";
     /** Preço do gpt-6-luna em dólares por 1 milhão de tokens. */
     public static final double PRICE_INPUT = 0.10, PRICE_CACHED = 0.01, PRICE_OUTPUT = 0.50;
-    private static final int TIMEOUT_MS = 60000;
+    private static final int TIMEOUT_MS = 120000;
+    /** Espaço para o raciocínio: ele conta no limite de tokens da resposta (só se paga o que for usado). */
+    static final int REASONING_ROOM = 6000;
 
     private OpenAi() {
     }
@@ -72,12 +74,17 @@ public final class OpenAi {
         void onUsage(Usage u);
     }
 
-    /** Um pedido: o nome do formato, as instruções e o formato JSON da resposta. */
+    /** Um pedido: o nome do formato, as instruções, o formato JSON da resposta e quanto raciocínio usar. */
     public static final class Prompt {
-        final String name, instructions;
+        final String name, instructions, effort;
         final JSONObject schema;
 
         Prompt(String name, String instructions, JSONObject schema) {
+            this(name, instructions, schema, "none");
+        }
+
+        Prompt(String name, String instructions, JSONObject schema, String effort) {
+            this.effort = effort;
             this.name = name;
             this.instructions = instructions;
             this.schema = schema;
@@ -168,7 +175,7 @@ public final class OpenAi {
                             .put("name", p.name)
                             .put("strict", true)
                             .put("schema", p.schema)))
-                    .put("max_output_tokens", maxTokens)
+                    .put("max_output_tokens", maxTokens + ("none".equals(effort) ? 0 : REASONING_ROOM))
                     .put("store", false);
         } catch (JSONException e) {
             throw new IllegalStateException(e);
@@ -205,9 +212,9 @@ public final class OpenAi {
     public static JSONObject ask(Http h, String key, Prompt p, String input, int maxTokens, UsageListener listener) throws AiException {
         JSONObject resp;
         try {
-            resp = call(h, key, "POST", "/responses", buildRequest(p, input, maxTokens, "none").toString());
+            resp = call(h, key, "POST", "/responses", buildRequest(p, input, maxTokens, p.effort).toString());
         } catch (AiException e) {
-            // Modelo que não aceita "sem raciocínio": tenta uma vez com o mínimo que ele aceitar
+            // Modelo que não aceita esse tanto de raciocínio: tenta uma vez com o mínimo que ele aceitar
             String m = e.getMessage() == null ? "" : e.getMessage();
             if (e.status == 400 && (m.contains("reasoning") || m.contains("effort"))) {
                 resp = call(h, key, "POST", "/responses", buildRequest(p, input, maxTokens, "low").toString());

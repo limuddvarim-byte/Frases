@@ -1655,7 +1655,7 @@ public class ScreensTest {
                     AiAudioTest.waitFor(() -> !GptJobs.get(a).translating());
                     idle();
                     String sent = fake.last().body.optString("input");
-                    assertTrue(sent, sent.startsWith("1. I gotta **take off** now, see ya!\nLine 1 again: "));
+                    assertTrue(sent, sent.startsWith("Level: B2\n1. I gotta **take off** now, see ya!\nLine 1 again: "));
                     assertTrue(sent, sent.contains("\"take off\" = \"ir embora\""));
                     assertTrue(GptJobs.get(a).lastAlt());
                     assertEquals("dar o fora", Gpt.chunksFrom(PhraseDb.get(a).find(id).tr).get(1).p);
@@ -1664,6 +1664,17 @@ public class ScreensTest {
 
             try (ActivityScenario<SettingsActivity> sc = ActivityScenario.launch(SettingsActivity.class)) {
                 sc.onActivity(a -> {
+                    // Nível de inglês: a escolha muda o nível dos próximos pedidos
+                    assertEquals("B2", ((TextView) a.findViewById(R.id.levelValue)).getText().toString());
+                    a.findViewById(R.id.rowLevel).performClick();
+                    idle();
+                    androidx.appcompat.app.AlertDialog levels = (androidx.appcompat.app.AlertDialog) ShadowDialog.getLatestDialog();
+                    assertEquals(6, levels.getListView().getAdapter().getCount());
+                    levels.getListView().performItemClick(null, 0, 0);
+                    idle();
+                    assertEquals("A1", prefs.level());
+                    assertEquals("A1", ((TextView) a.findViewById(R.id.levelValue)).getText().toString());
+                    assertTrue(((TextView) a.findViewById(R.id.levelSub)).getText().toString().startsWith("Não sei nada"));
                     TextView used = a.findViewById(R.id.gptUsedSub);
                     assertTrue(used.getText().toString(), used.getText().toString().contains("de entrada"));
                     assertTrue(used.getText().toString().contains("frases traduzidas") || used.getText().toString().contains("frase traduzida"));
@@ -1701,6 +1712,7 @@ public class ScreensTest {
         AiAudioTest.useTestKey();
         Prefs prefs = Prefs.get(ctx);
         prefs.setGptKey(FakeOpenAi.KEY);
+        prefs.setLevel("B2"); // as respostas de mentira não explicam cada palavra, como o A1 pede
         prefs.setTranslateEnabled(true);
         PhraseDb db = PhraseDb.get(ctx);
         long now = System.currentTimeMillis();
@@ -1815,6 +1827,7 @@ public class ScreensTest {
         OpenAi.http = fake;
         Prefs prefs = Prefs.get(ctx);
         prefs.setGptKey(FakeOpenAi.KEY);
+        prefs.setLevel("B2"); // as respostas de mentira não explicam cada palavra, como o A1 pede
         prefs.setTranslateEnabled(false);
         prefs.setCtxEnabled(false);
         prefs.setExprEnabled(false);
@@ -2049,6 +2062,7 @@ public class ScreensTest {
                 sc.onActivity(a -> assertEquals(View.GONE, a.findViewById(R.id.btnExamples).getVisibility()));
             }
             prefs.setGptKey(FakeOpenAi.KEY);
+            prefs.setLevel("B2"); // as respostas de mentira não explicam cada palavra, como o A1 pede
             try (ActivityScenario<SettingsActivity> sc = ActivityScenario.launch(SettingsActivity.class)) {
                 sc.onActivity(a -> {
                     idle();
@@ -2232,6 +2246,7 @@ public class ScreensTest {
         try {
             prefs.setAiEnabled(false);
             prefs.setGptKey(FakeOpenAi.KEY);
+            prefs.setLevel("B2"); // as respostas de mentira não explicam cada palavra, como o A1 pede
             prefs.setTranslateEnabled(false);
             // Ligar a automática liga a tradução linha a linha junto
             try (ActivityScenario<SettingsActivity> sc = ActivityScenario.launch(SettingsActivity.class)) {

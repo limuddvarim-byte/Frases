@@ -34,8 +34,10 @@ final class FakeOpenAi implements OpenAi.Http {
     volatile long delayMs = 0;
     /** Recusa o "sem raciocínio" (como um modelo que exige um mínimo). */
     volatile boolean rejectNoReasoning = false;
-    /** Corta a resposta da tradução quando há mais que isso de linhas no pedido. */
-    volatile int truncateAbove = Integer.MAX_VALUE;
+    /** Corta a resposta da tradução. */
+    volatile boolean truncate = false;
+    /** O que as conferências respondem (null = está tudo certo). */
+    volatile JSONObject glossCheck, contextCheck;
 
     private static ElevenLabs.Reply json(int status, String body) {
         return new ElevenLabs.Reply(status, body.getBytes(StandardCharsets.UTF_8));
@@ -50,8 +52,23 @@ final class FakeOpenAi implements OpenAi.Http {
         }
     }
 
+    /** Uma conferência (o segundo pedido, que relê a resposta do primeiro). */
+    static boolean isCheck(Call c) {
+        JSONObject text = c.body == null ? null : c.body.optJSONObject("text");
+        return text != null && text.optJSONObject("format") != null && text.optJSONObject("format").optString("name").endsWith("_check");
+    }
+
+    /** O último pedido, sem contar as conferências. */
     synchronized Call last() {
-        return calls.isEmpty() ? null : calls.get(calls.size() - 1);
+        for (int i = calls.size() - 1; i >= 0; i--) if (!isCheck(calls.get(i))) return calls.get(i);
+        return null;
+    }
+
+    /** Os textos enviados nas conferências. */
+    synchronized List<String> checks() {
+        List<String> out = new ArrayList<>();
+        for (Call c : calls) if (isCheck(c)) out.add(c.body.optString("input"));
+        return out;
     }
 
     /** A primeira linha mandada para a tradução linha a linha ("1. ..."). */
@@ -60,9 +77,10 @@ final class FakeOpenAi implements OpenAi.Http {
         return m.find() ? m.group(1) : null;
     }
 
+    /** Quantos pedidos, sem contar as conferências. */
     synchronized int count(String path) {
         int n = 0;
-        for (Call c : calls) if (c.path.equals(path)) n++;
+        for (Call c : calls) if (c.path.equals(path) && !isCheck(c)) n++;
         return n;
     }
 
@@ -266,38 +284,43 @@ final class FakeOpenAi implements OpenAi.Http {
         } else if (name.equals("gloss")) {
             JSONArray l = new JSONArray();
             Matcher m = Pattern.compile("(?m)^(\\d+)\\. (.*)$").matcher(input);
-            int lines = 0;
             while (m.find()) {
-                lines++;
                 JSONObject g = gloss(m.group(2));
                 // "Line N again": outra tradução possível (Refazer numa frase já traduzida)
                 if (input.contains("Line " + m.group(1) + " again")) g = other(g);
                 l.put(new JSONObject().put("i", Integer.parseInt(m.group(1))).put("t", g.getString("t")).put("c", g.getJSONArray("c")).put("n", g.getJSONArray("n")));
             }
             out = new JSONObject().put("l", l);
-            cut = lines > truncateAbove;
+            cut = truncate;
+        } else if (name.equals("gloss_check")) {
+            // A conferência do sentido: nada a corrigir, a não ser o que o teste pedir
+            out = glossCheck != null ? glossCheck : new JSONObject().put("ok", true).put("why", "").put("fix", new JSONArray());
+        } else if (name.equals("context_check")) {
+            Matcher m = Pattern.compile("(?m)^Answer to check: (.*)$").matcher(input);
+            out = m.find() ? new JSONObject(m.group(1)).put("m", "").put("ok", true) : new JSONObject();
+            if (contextCheck != null) out = contextCheck;
         } else if (name.equals("context")) {
             // Entender significado: a parte entre [[ e ]]; em português vem a tradução, em inglês não
-            boolean pt = body.optString("instructions", "").contains("explain it in Brazilian Portuguese");
+            boolean pt = body.optString("instructions", "").contains("the explanation, in Brazilian Portuguese");
             Matcher m = Pattern.compile("(?m)^Marked: (.*)$").matcher(input);
             String sel = m.find() ? m.group(1) : "";
             String low = sel.toLowerCase(Locale.ROOT);
             // "take" e "gott" são só um pedaço: a resposta traz a estrutura inteira
             String f = low.equals("take") ? "take off" : low.equals("gott") ? "gotta" : sel;
             if (f.equalsIgnoreCase("take off")) {
-                out = new JSONObject().put("s", sel).put("f", f).put("tr", "ir embora").put("d", pt
+                out = new JSONObject().put("m", "").put("f", f).put("tr", "ir embora").put("d", pt
                         ? (low.equals("take") ? "“Take” faz parte de “take off”, um" : "“Take off” é um")
                         + " phrasal verb: aqui quer dizer ir embora. Quando vir “take off” falando de uma pessoa, pense em sair de um lugar."
                         : (low.equals("take") ? "“Take” is part of “take off”, a" : "“Take off” is a")
                         + " phrasal verb: here it means to leave. When you see “take off” about a person, think of leaving a place.")
                         .put("ex", "We took off right after lunch.");
             } else if (f.equals("gotta")) {
-                out = new JSONObject().put("s", sel).put("f", f).put("tr", "tenho que").put("d", pt
+                out = new JSONObject().put("m", "").put("f", f).put("tr", "tenho que").put("d", pt
                         ? "“Gott” é o começo de “gotta”, o jeito falado de “got to”: quer dizer “ter que”. Quando vir “gotta” antes de um verbo, pense em obrigação."
                         : "“Gott” is the start of “gotta”, the spoken form of “got to”: it means “have to”. When you see “gotta” before a verb, think of something you must do.")
                         .put("ex", "I gotta go now.");
             } else {
-                out = new JSONObject().put("s", sel).put("f", f).put("tr", "tradução de “" + sel + "”")
+                out = new JSONObject().put("m", "").put("f", f).put("tr", "tradução de “" + sel + "”")
                         .put("d", pt ? "Explicação em português de “" + sel + "” nesta frase." : "“" + sel + "” explained in simple English.")
                         .put("ex", "An example with “" + sel + "”.");
             }

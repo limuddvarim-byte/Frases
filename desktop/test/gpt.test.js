@@ -22,13 +22,14 @@ function content(text, styles = []) {
   return JSON.stringify({ t: text, s: styles });
 }
 
-test("os pedidos usam sempre o gpt-6-luna, sem raciocínio extra, sem guardar e com limite de tokens", () => {
-  for (const p of [ai.REVIEW, ai.TRANSLATE, ai.MEANING]) {
+test("os pedidos usam sempre o gpt-6-luna, sem guardar e com limite de tokens; a tradução pensa antes de responder", () => {
+  for (const [p, effort] of [[ai.REVIEW, "none"], [ai.EXAMPLES, "none"], [ai.MEANING, "low"], [ai.TRANSLATE, "medium"], [ai.TRANSLATE_CHECK, "medium"], [ai.contextAsk("pt"), "low"], [ai.contextCheckAsk("pt"), "medium"]]) {
     const r = openai.buildRequest(p, "x", 123);
     assert.equal(r.model, "gpt-6-luna");
-    assert.deepEqual(r.reasoning, { effort: "none" });
+    assert.deepEqual(r.reasoning, { effort }, p.name);
     assert.equal(r.store, false);
-    assert.equal(r.max_output_tokens, 123);
+    // O raciocínio conta no limite de tokens: ganha um espaço próprio
+    assert.equal(r.max_output_tokens, effort === "none" ? 123 : 123 + openai.REASONING_ROOM);
     assert.equal(r.text.format.type, "json_schema");
     assert.equal(r.text.format.strict, true);
     assert.equal(r.instructions, p.instructions);
@@ -45,28 +46,30 @@ test("os formatos de resposta seguem as regras do modo estrito da OpenAI", () =>
   };
   check(ai.SCHEMA, "revisão");
   check(ai.TRANSLATE_SCHEMA, "tradução");
+  check(ai.TRANSLATE_CHECK_SCHEMA, "conferência");
   check(ai.MEANING_SCHEMA, "meaning");
 });
 
 test("as instruções são as mesmas do app Android", () => {
   // O teste do Android (GptTest) confere o mesmo resumo
-  const hash = crypto.createHash("sha256").update([ai.SYSTEM_PROMPT, ai.TRANSLATE_PROMPT, ai.MEANING_PROMPT].join("\n---\n")).digest("hex").slice(0, 16);
+  const hash = crypto.createHash("sha256").update([ai.SYSTEM_PROMPT, ai.TRANSLATE_PROMPT, ai.TRANSLATE_CHECK_PROMPT, ai.MEANING_PROMPT].join("\n---\n")).digest("hex").slice(0, 16);
   assert.equal(hash, GPT_PROMPTS_HASH);
 });
 
-test("respostas curtas: limites de tokens pequenos e várias frases por pedido", () => {
+test("limites de tokens pequenos e algumas frases ao mesmo tempo", () => {
   assert.ok(ai.reviewLimit("I dont know") < 300);
   assert.ok(ai.meaningLimit(["take off"]) <= 300);
-  // Blocos, frase natural e "como entender": o limite tem folga, mas continua perto do necessário
-  assert.ok(ai.translateLimit(["I gotta take off now, see ya!"]) < 1000);
+  // Blocos, frase natural e cada palavra explicada
+  assert.ok(ai.translateLimit(["I gotta take off now, see ya!"]) < 1600);
   assert.ok(ai.translateLimit(Array(8).fill("x".repeat(80))) <= 16000);
-  assert.ok(ai.BATCH >= 5);
+  assert.equal(ai.BATCH, 4);
 });
 
 test("o texto enviado: frase numa linha, negrito e sublinhado marcados com **", () => {
   const c = content("I gotta take off now,\nsee ya!", [["b", 8, 16], ["u", 22, 28]]);
   assert.equal(ai.lineFor(c), "I gotta **take off** now, **see ya**!");
-  assert.equal(ai.translateInput(["Hi", "  Go   away "]), "1. Hi\n2. Go away");
+  assert.equal(ai.translateInput(["Hi", "  Go   away "]), "Level: A1\n1. Hi\n2. Go away");
+  assert.equal(ai.translateInput(["Hi"], [], [], "b2"), "Level: B2\n1. Hi");
   const q = ai.meaningInput(c);
   assert.deepEqual(q.parts, ["take off", "see ya"]);
   assert.equal(q.input, "Sentence: I gotta **take off** now, **see ya**!\nExplain: **take off**; **see ya**");
@@ -82,10 +85,14 @@ test("revisão pelo ChatGPT: devolve a frase corrigida e as correções", async 
   assert.equal(last.body.input, "<phrase>I dont know what your talking about.</phrase>");
 });
 
-test("tradução: várias frases num pedido, cada parte com o inglês e o português", async () => {
+test("tradução: cada frase no seu pedido, cada parte com o inglês e o português", async () => {
   let used = null;
   const lines = [ai.lineFor(content("I gotta take off now, see ya!", [["b", 8, 16]])), "Hello there friend"];
-  const got = await ai.translateLines(FAKE_KEY, lines, opts({ onUsage: (u) => (used = u) }));
+  const from = calls.length;
+  const got = await ai.translateLines(FAKE_KEY, lines, opts({ level: "B2", onUsage: (u) => (used = u) }));
+  // Uma frase por pedido (sem misturar com as outras), e a conferência do sentido de cada uma
+  assert.deepEqual(calls.slice(from).map((c) => c.body.text.format.name).sort(), ["gloss", "gloss", "gloss_check", "gloss_check"]);
+  assert.deepEqual(calls.slice(from).map((c) => c.body.input).filter((x) => !x.includes("Items:")), ["Level: B2\n1. I gotta **take off** now, see ya!", "Level: B2\n1. Hello there friend"]);
   assert.equal(got.length, 2);
   // Os blocos pela estrutura, a frase natural no fim e o "como entender"
   assert.deepEqual(got[0].c, [
@@ -138,30 +145,18 @@ test("blocos pela estrutura: ficam como vieram, com a frase natural no fim", () 
   assert.equal(ai.cleanChunks([{ t: "só a frase" }]), null);
   assert.equal(ai.cleanChunks("x"), null);
   assert.equal(ai.cleanMeaning([{ w: "", d: "x" }]), null);
-  // As instruções: para um aluno iniciante, o que a pessoa quis dizer, as estruturas comparadas com o
-  // português, o alinhamento inglês-português completo e a frase natural
-  assert.match(ai.TRANSLATE_PROMPT, /Brazilian beginners/);
-  assert.match(ai.TRANSLATE_PROMPT, /what the speaker really means here: the intention, not the words/);
-  assert.match(ai.TRANSLATE_PROMPT, /the structures the learner needs to understand this line, compared with Portuguese/);
-  assert.match(ai.TRANSLATE_PROMPT, /in the form "em inglês \.\.\.; em português \.\.\."/);
-  assert.match(ai.TRANSLATE_PROMPT, /A sentence of more than three words is never one block/);
-  // O português de cada bloco é copiado da frase natural: juntos, eles formam a frase natural
-  assert.match(ai.TRANSLATE_PROMPT, /In "p" copy from "t" the words that say what this block says, exactly as they are written in "t"/);
-  assert.match(ai.TRANSLATE_PROMPT, /joined by " … " \("I don't think" = "Acho … não" in "Acho que ele não vem\."\)/);
-  assert.match(ai.TRANSLATE_PROMPT, /gets "p" "—" \("Does" = "—"\)/);
-  assert.match(ai.TRANSLATE_PROMPT, /then "l" is its word-by-word translation/);
-  assert.deepEqual(ai.TRANSLATE_SCHEMA.properties.l.items.required, ["i", "s", "n", "t", "c"]);
-  // O ChatGPT escreve os campos nessa ordem: o que a pessoa quis dizer ("s", não é guardado), as
-  // estruturas, a frase natural e por fim os blocos, que copiam dela o seu pedaço
-  assert.deepEqual(Object.keys(ai.TRANSLATE_SCHEMA.properties.l.items.properties), ["i", "s", "n", "t", "c"]);
-  // Em cada bloco, a expressão (x) e o ao pé da letra (l) antes do português
+  // As instruções: ler a frase toda, o que a pessoa quis dizer, a tradução natural, cada palavra e os blocos
+  assert.match(ai.TRANSLATE_PROMPT, /Always read the WHOLE line before you translate anything/);
+  assert.match(ai.TRANSLATE_PROMPT, /the intention, not the words/);
+  assert.match(ai.TRANSLATE_PROMPT, /what a Brazilian would really say in that situation/);
+  assert.match(ai.TRANSLATE_PROMPT, /one item for each word, so that the student can understand every piece/);
+  assert.match(ai.TRANSLATE_PROMPT, /Reading all the "p" in order must give exactly "t"/);
+  for (const l of ["A1", "A2", "B1", "B2", "C1"]) assert.match(ai.TRANSLATE_PROMPT, new RegExp(`- ${l}`), l);
+  // O ChatGPT escreve nessa ordem: o que a pessoa quis dizer ("s", não é guardado), a frase natural, o
+  // sentido de cada palavra e os blocos
+  assert.deepEqual(Object.keys(ai.TRANSLATE_SCHEMA.properties.l.items.properties), ["i", "s", "t", "n", "c"]);
   assert.deepEqual(Object.keys(ai.TRANSLATE_SCHEMA.properties.l.items.properties.c.items.properties), ["e", "x", "l", "p"]);
-  // Os exemplos das frases que o usuário mostrou
-  assert.match(ai.TRANSLATE_PROMPT, /"It could" = "Isso pode"; "add up to" = "somar" \(x 1, l "adicionar para cima até"\)/);
-  assert.match(ai.TRANSLATE_PROMPT, /"We're gonna" = "Vamos"; "get you cleaned up\." = "te limpar\." \(x 1/);
-  assert.match(ai.TRANSLATE_PROMPT, /"all the fuckin' padlocks\?" = "tantos malditos cadeados\?"/);
-  assert.match(ai.TRANSLATE_PROMPT, /"beat the pants off me" = "me dado uma surra" \(x 1, l "bater as calças de mim"\)/);
-  assert.deepEqual(ai.TRANSLATE_SCHEMA.properties.l.items.properties.n.items.required, ["w", "d"]);
+  assert.deepEqual(ai.TRANSLATE_SCHEMA.properties.l.items.properties.n.items.required, ["w", "p", "d"]);
 });
 
 test("erros da OpenAI viram mensagens em português", () => {
@@ -395,35 +390,36 @@ test("chave da OpenAI separada; a chave antiga da Anthropic sai ao salvar", () =
 });
 
 /** Resumo das instruções (o mesmo no teste do Android). */
-const GPT_PROMPTS_HASH = "84e6c68b02ce10a3";
+const GPT_PROMPTS_HASH = "868c33203327e67a";
 
 // ---------- Identificador de expressões e Selecionador de contexto ----------
 
 /** Resumo das instruções do "Entender significado" (o mesmo no teste do Android). */
-const CONTEXT_PROMPTS_HASH = "09111796ef2dc581";
+const CONTEXT_PROMPTS_HASH = "840a04585eea43ee";
 
 test("Entender significado: instruções iguais às do Android; em português traduz, em inglês só explica", () => {
   const hash = crypto
     .createHash("sha256")
-    .update([ai.contextPrompt("pt"), ai.contextPrompt("en")].join("\n---\n"))
+    .update([ai.contextPrompt("pt"), ai.contextPrompt("en"), ai.contextCheckPrompt("pt"), ai.contextCheckPrompt("en")].join("\n---\n"))
     .digest("hex")
     .slice(0, 16);
   assert.equal(hash, CONTEXT_PROMPTS_HASH);
   // O Identificador não pede nada ao ChatGPT: as instruções da tradução não mudam
   assert.equal(ai.notesPrompt, undefined);
   assert.equal(ai.translateLinesNotes, undefined);
-  // Se a parte marcada for só um pedaço, primeiro a estrutura inteira
   for (const lang of ["pt", "en"]) {
-    assert.match(ai.contextPrompt(lang), /If the marked part is only a piece of a bigger structure/);
-    assert.match(ai.contextPrompt(lang), /first help the student see the whole structure it belongs to/);
-    assert.match(ai.contextPrompt(lang), /Do not explain or translate the rest of the sentence/);
-    assert.match(ai.contextPrompt(lang), /Think of a beginner: use very simple words/);
+    // A frase toda primeiro; depois a estrutura inteira da parte marcada
+    assert.match(ai.contextPrompt(lang), /read the WHOLE sentence/);
+    assert.match(ai.contextPrompt(lang), /the complete structure the marked part belongs to/);
+    assert.match(ai.contextPrompt(lang), /Do not explain the rest of the sentence/);
+    assert.match(ai.contextPrompt(lang), /The student's level \(CEFR\) changes only how you write, never the meaning/);
+    assert.match(ai.contextCheckPrompt(lang), /without trusting the answer, decide by yourself/);
   }
   // Português: tradução e explicação em português. Inglês: sem tradução, tudo em inglês
-  assert.match(ai.contextPrompt("pt"), /In "tr" write the Portuguese equivalent of the structure/);
-  assert.match(ai.contextPrompt("pt"), /explain it in Brazilian Portuguese/);
+  assert.match(ai.contextPrompt("pt"), /"tr": the Portuguese for "f" with the sense, tense and person it has in this sentence/);
+  assert.match(ai.contextPrompt("pt"), /the explanation, in Brazilian Portuguese/);
   assert.doesNotMatch(ai.contextPrompt("en"), /"tr"/);
-  assert.match(ai.contextPrompt("en"), /explain it in very simple English \(A2 level\)/);
+  assert.doesNotMatch(ai.contextCheckPrompt("en"), /"tr"/);
   assert.match(ai.contextPrompt("en"), /Write everything in English and do not translate anything into Portuguese/);
   assert.equal(ai.explainLang("en"), "en");
   assert.equal(ai.explainLang("xx"), "pt");
@@ -434,13 +430,15 @@ test("Entender significado: instruções iguais às do Android; em português tr
   };
   check(ai.contextSchema("pt"), "português");
   check(ai.contextSchema("en"), "inglês");
-  assert.deepEqual(Object.keys(ai.contextSchema("pt").properties), ["s", "f", "tr", "d", "ex"]);
-  assert.deepEqual(Object.keys(ai.contextSchema("en").properties), ["s", "f", "d", "ex"]);
+  check(ai.contextCheckSchema("pt"), "conferência");
+  check(ai.contextCheckSchema("en"), "conferência em inglês");
+  assert.deepEqual(Object.keys(ai.contextSchema("pt").properties), ["m", "f", "tr", "d", "ex"]);
+  assert.deepEqual(Object.keys(ai.contextSchema("en").properties), ["m", "f", "d", "ex"]);
+  assert.deepEqual(Object.keys(ai.contextCheckSchema("pt").properties), ["m", "ok", "f", "tr", "d", "ex"]);
   const r = openai.buildRequest(ai.contextAsk("en"), "x", ai.CONTEXT_LIMIT);
   assert.equal(r.model, "gpt-6-luna");
-  assert.deepEqual(r.reasoning, { effort: "none" });
-  assert.deepEqual(r.text.format.schema.required, ["s", "f", "d", "ex"]);
-  assert.ok(ai.CONTEXT_LIMIT <= 600);
+  assert.deepEqual(r.text.format.schema.required, ["m", "f", "d", "ex"]);
+  assert.ok(ai.CONTEXT_LIMIT <= 700);
 });
 
 test("Selecionador de contexto: a parte selecionada vai sozinha e marcada entre [[ ]], e volta explicada", async () => {
@@ -456,9 +454,12 @@ test("Selecionador de contexto: a parte selecionada vai sozinha e marcada entre 
   assert.equal(pt.tr, "ir embora");
   assert.match(pt.d, /phrasal verb: aqui quer dizer ir embora/);
   assert.equal(pt.ex, "We took off right after lunch.");
-  assert.equal(calls.at(-1).body.text.format.name, "context");
-  assert.equal(calls.at(-1).body.input, "Marked: take off\nSentence: I gotta [[take off]] now, see ya!");
-  assert.deepEqual(calls.at(-1).body.text.format.schema.required, ["s", "f", "tr", "d", "ex"]);
+  assert.equal(calls.at(-2).body.text.format.name, "context");
+  assert.equal(calls.at(-2).body.input, "Level: A1\nMarked: take off\nSentence: I gotta [[take off]] now, see ya!");
+  assert.deepEqual(calls.at(-2).body.text.format.schema.required, ["m", "f", "tr", "d", "ex"]);
+  // A conferência relê a frase, com a resposta para conferir
+  assert.equal(calls.at(-1).body.text.format.name, "context_check");
+  assert.match(calls.at(-1).body.input, /^Level: A1\nMarked: take off\nSentence: .*\nAnswer to check: \{"f":"take off","tr":"ir embora"/);
   // Só um pedaço ("take" de "take off"): a estrutura inteira vem junto
   const piece = await ai.understand(FAKE_KEY, "I gotta take off now, see ya!", 8, 12, "pt", opts());
   assert.equal(piece.f, "take off");
@@ -470,8 +471,47 @@ test("Selecionador de contexto: a parte selecionada vai sozinha e marcada entre 
   assert.equal(en.f, "gotta");
   assert.equal(en.tr, "");
   assert.match(en.d, /the spoken form of “got to”/);
-  assert.deepEqual(calls.at(-1).body.text.format.schema.required, ["s", "f", "d", "ex"]);
+  assert.deepEqual(calls.at(-2).body.text.format.schema.required, ["m", "f", "d", "ex"]);
   await assert.rejects(ai.understand(FAKE_KEY, "Hi there", 2, 3, "pt", opts()), /Selecione uma palavra/);
+});
+
+test("Entender significado: a conferência corrige a explicação errada; estrutura que não é da frase não aparece", async () => {
+  const text = "She turned the job down.";
+  const at = [4, 10, "pt"];
+  const wrong = { m: "", f: "turned", tr: "virou", d: "Virar algo.", ex: "Turn left." };
+  const right = { m: "", ok: false, f: "turned ... down", tr: "recusou", d: "Dizer não a uma oferta.", ex: "He turned the offer down." };
+  const got = await ai.understand(FAKE_KEY, text, ...at, { fetchImpl: scripted([wrong, right]).fetchImpl });
+  assert.deepEqual(got, { s: "turned", f: "turned ... down", tr: "recusou", d: "Dizer não a uma oferta.", ex: "He turned the offer down." });
+  // Está certa: fica a primeira resposta
+  const same = await ai.understand(FAKE_KEY, text, ...at, { fetchImpl: scripted([{ ...right, ok: undefined }, { ...right, ok: true, tr: "negou" }]).fetchImpl });
+  assert.equal(same.tr, "recusou");
+  // A conferência falhou (internet): fica a primeira resposta
+  const off = await ai.understand(FAKE_KEY, text, ...at, { fetchImpl: scripted([right, new Error("offline")]).fetchImpl });
+  assert.equal(off.f, "turned ... down");
+  // A estrutura é da frase, em ordem, e tem a parte marcada; as reticências só onde há palavras no meio
+  assert.equal(ai.structureIn(text, 4, 10, "turned … down"), "turned ... down");
+  assert.equal(ai.structureIn(text, 4, 10, "Turned The Job Down!"), "turned the job down");
+  assert.equal(ai.structureIn("I'm putting off it", 4, 11, "putting ... off"), "putting off");
+  assert.equal(ai.structureIn(text, 4, 10, "turn down"), "");
+  assert.equal(ai.structureIn(text, 11, 14, "turned ... down"), "");
+  // A palavra repetida: vale a que foi marcada
+  assert.equal(ai.structureIn("take it, then take off", 14, 18, "take off"), "take off");
+  assert.equal(ai.structureIn("Don’t go", 0, 5, "don't"), "Don’t");
+});
+
+test("nível de inglês: guardado nas configurações; até o B1 toda palavra precisa de explicação", () => {
+  const st = new Store(tmp(), { now: () => 1 });
+  assert.equal(st.settings.level, "A1");
+  st.setSettings({ level: "c1" });
+  assert.equal(st.settings.level, "C1");
+  st.setSettings({ level: "Z9" });
+  assert.equal(st.settings.level, "A1");
+  assert.deepEqual(ai.LEVELS.map(ai.explainsEveryWord), [true, true, true, false, false, false]);
+  const n = [{ w: "I'm", d: "x" }, { w: "let ... down", d: "x" }];
+  assert.deepEqual(ai.missingWords("I’m gonna let you down.", n), ["gonna", "you"]);
+  assert.deepEqual(ai.missingWords("I'm let down", n), []);
+  // A tradução da palavra vai na frente da explicação; sem tradução, só a explicação
+  assert.deepEqual(ai.cleanNotes([{ w: "life.", p: "vida.", d: "O tempo que se vive." }, { w: "does", p: "—", d: "Só faz a pergunta." }]), [{ w: "life", d: "vida — O tempo que se vive." }, { w: "does", d: "Só faz a pergunta." }]);
 });
 
 test("store: explicações antigas do Identificador continuam sincronizadas; os dois recursos não ficam ligados juntos", () => {
@@ -610,7 +650,7 @@ test("Gerador de exemplos: configurações (destaque, cor e quantidade) ficam de
 });
 
 // O pedido de outra tradução tem as mesmas palavras no celular (GptTest.alternativeTranslationAsksForAnotherMeaning)
-const ALT_INPUT_HASH = "9a9cff38bf401eeb";
+const ALT_INPUT_HASH = "1f7d375e92d0ac90";
 test("Refazer numa frase traduzida: manda a tradução anterior e pede outra tradução possível", () => {
   const tr = [
     { e: "She saw", p: "Ela viu", x: false },
@@ -624,29 +664,34 @@ test("Refazer numa frase traduzida: manda a tradução anterior e pede outra tra
   assert.equal(ai.previousOf(null), null);
   assert.equal(ai.previousOf([]), null);
   const input = ai.translateInput(["Hi", "She saw her duck."], [null, prev]);
-  assert.ok(input.startsWith("1. Hi\n2. She saw her duck.\nLine 2 again: the learner asked for another translation"));
+  assert.ok(input.startsWith("Level: A1\n1. Hi\n2. She saw her duck.\nLine 2 again: the learner asked for another translation"));
   assert.ok(input.includes('Previous: t: "Ela viu o pato dela." c: "She saw" = "Ela viu"; "her duck." = "o pato dela.". Give a different possible translation of line 2.'));
   assert.ok(input.endsWith("Do not repeat the previous translation. Follow all the rules."));
-  assert.equal(input.split("\n").length, 3);
+  assert.equal(input.split("\n").length, 4);
   // Sem tradução anterior, o pedido é o de sempre
-  assert.equal(ai.translateInput(["Hi"], [null]), "1. Hi");
+  assert.equal(ai.translateInput(["Hi"], [null]), "Level: A1\n1. Hi");
   assert.equal(crypto.createHash("sha256").update(input).digest("hex").slice(0, 16), ALT_INPUT_HASH);
 });
 
 // ---------- Tradução que veio faltando um pedaço ----------
 
 /** OpenAI de mentira que devolve, a cada pedido de tradução, a próxima resposta da lista (e guarda o que foi pedido). */
-function scripted(answers) {
-  const asked = [];
+function scripted(answers, checks = []) {
+  const asked = [], checked = [];
   const fetchImpl = async (_url, init) => {
     const body = JSON.parse(init.body);
+    if (body.text.format.name === "gloss_check") {
+      checked.push(body.input);
+      const next = checks[Math.min(checked.length, checks.length) - 1] || { ok: true, why: "", fix: [] };
+      return new Response(JSON.stringify({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(next) }] }] }), { status: 200 });
+    }
     asked.push(body.input);
     const next = answers[Math.min(asked.length - 1, answers.length - 1)];
     if (next instanceof Error) throw next;
     const text = JSON.stringify(next);
     return new Response(JSON.stringify({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text }] }], usage: { input_tokens: 100, output_tokens: 50 } }), { status: 200 });
   };
-  return { fetchImpl, asked };
+  return { fetchImpl, asked, checked };
 }
 
 const DIE = "They're about to die. They should be scared.";
@@ -676,46 +721,70 @@ test("conferência da tradução: blocos que cobrem a frase toda, frase natural 
   // Um bloco perdeu o "não": diria o contrário da frase
   const off = [w2("Back off!", "Cai fora!"), w2("This is", "Isso é"), w2("none of your business.", "da sua conta.", 1)];
   assert.deepEqual(ai.checkTranslation("Back off! This is none of your business.", c(off, "Cai fora! Isso não é da sua conta.")), { grade: 1, why: "negation" });
-  // O português de um bloco que não está na frase natural: pede de novo
-  assert.deepEqual(ai.checkTranslation(DIE, c([...dieBlocks.slice(0, 2), w2("They should be", "Eles deveriam estar"), dieBlocks[3]], "Eles estão prestes a morrer. Deveriam estar com medo.")), { grade: 1, why: "piece" });
-  // O "não" só na frase natural de uma expressão que não tem "not" no inglês: está certa
-  assert.equal(ai.checkTranslation("Nice try.", c([w2("Nice try.", "Boa tentativa.", 1)], "Boa tentativa, mas não.")).grade, 2);
+  // Os blocos lidos em ordem não formam a frase natural, ou um deles ficou sem português: pede de novo
+  assert.equal(ai.checkTranslation("I can't put up with it.", c([w2("I can't", "Não aguento"), w2("put up with", "—", 1), w2("it.", "isso.")], "Não aguento isso.")).why, "order");
+  assert.deepEqual(ai.checkTranslation(DIE, c([...dieBlocks.slice(0, 2), w2("They should be", "Eles deveriam estar"), dieBlocks[3]], "Eles estão prestes a morrer. Deveriam estar com medo.")), { grade: 1, why: "order" });
+  // O "não" de uma expressão que não tem "not" no inglês: está certa
+  assert.equal(ai.checkTranslation("Nice try.", c([w2("Nice try.", "Boa tentativa, mas não.", 1)], "Boa tentativa, mas não.")).grade, 2);
+  // Com as explicações: uma palavra sem explicação pede de novo
+  const full = [w2("Go", "Vá"), w2("home.", "para casa.")];
+  assert.equal(ai.checkTranslation("Go home.", c(full, "Vá para casa."), [{ w: "Go", d: "ir" }]).why, "words");
+  assert.equal(ai.checkTranslation("Go home.", c(full, "Vá para casa."), [{ w: "Go", d: "ir" }, { w: "home", d: "casa" }]).grade, 2);
   assert.equal(ai.checkTranslation("I can't wait.", c([w2("I can't wait.", "Mal posso esperar.", 1)], "Mal posso esperar.")).grade, 2);
   // Sem resposta, ou com as marcas de destaque na linha
   assert.deepEqual(ai.checkTranslation(DIE, null), { grade: 0, why: "cut" });
   assert.equal(ai.checkTranslation("I **can't stand** him.", c([w2("I can't stand", "Eu não suporto"), w2("him.", "ele.")], "Eu não suporto ele.")).grade, 2);
 });
 
-test("tradução que parou na primeira frase: pede de novo só essa linha, dizendo o que faltou", async () => {
-  const ok = { i: 1, t: "Oi.", c: [w2("Hi.", "Oi.")], n: [] };
+test("tradução que parou na primeira frase: pede de novo, dizendo o que faltou", async () => {
   const s = scripted([
-    { l: [ok, { i: 2, t: "Eles estão prestes a morrer.", c: dieBlocks.slice(0, 2), n: [] }] },
-    { l: [{ i: 1, t: "Eles estão prestes a morrer. Deveriam estar com medo.", c: dieBlocks, n: [{ w: "about to", d: "prestes a" }] }] },
+    { l: [{ i: 1, t: "Eles estão prestes a morrer.", c: dieBlocks.slice(0, 2), n: [] }] },
+    { l: [{ i: 1, t: "Eles estão prestes a morrer. Deveriam estar com medo.", c: dieBlocks, n: [{ w: "about to", p: "prestes a", d: "Vai acontecer já." }] }] },
   ]);
   const retried = [];
   let spent = 0;
-  const got = await ai.translateLines(FAKE_KEY, ["Hi.", DIE], { fetchImpl: s.fetchImpl, onUsage: () => spent++, onRetry: (r) => retried.push(...r) });
+  const got = await ai.translateLines(FAKE_KEY, [DIE], { level: "B2", fetchImpl: s.fetchImpl, onUsage: () => spent++, onRetry: (r) => retried.push(...r) });
   assert.equal(s.asked.length, 2);
-  assert.equal(spent, 2);
-  // O segundo pedido leva só a linha que faltou, com o aviso do que veio errado
-  assert.match(s.asked[1], /^1\. They're about to die\. They should be scared\.\nLine 1 again: your last answer for line 1 was wrong because it stopped before the end of the line/);
-  assert.doesNotMatch(s.asked[1], /Hi\./);
+  assert.equal(s.checked.length, 1, "o que veio cortado nem vai para a conferência do sentido");
+  assert.equal(spent, 3);
+  assert.match(s.asked[1], /^Level: B2\n1\. They're about to die\. They should be scared\.\nLine 1 again: your last answer for line 1 was wrong because it stopped before the end of the line/);
   assert.deepEqual(retried.map((r) => r.why), ["cut"]);
-  assert.deepEqual(got[0].c, [w2("Hi.", "Oi."), { t: "Oi." }]);
-  assert.deepEqual(got[1].c, [...dieBlocks, { t: "Eles estão prestes a morrer. Deveriam estar com medo." }]);
-  assert.deepEqual(got[1].n, [{ w: "about to", d: "prestes a" }]);
+  assert.deepEqual(got[0].c, [...dieBlocks, { t: "Eles estão prestes a morrer. Deveriam estar com medo." }]);
+  assert.deepEqual(got[0].n, [{ w: "about to", d: "prestes a — Vai acontecer já." }]);
+});
+
+test("conferência do sentido: troca a explicação errada e pede de novo a frase com o sentido errado", async () => {
+  const line = "He turned it down.";
+  const bad = { l: [{ i: 1, t: "Ele virou isso.", c: [w2("He", "Ele"), w2("turned it down.", "virou isso.", 1)], n: [{ w: "turned ... down", p: "virou", d: "Virar algo." }] }] };
+  const good = { l: [{ i: 1, t: "Ele recusou.", c: [w2("He", "Ele"), w2("turned it down.", "recusou.", 1)], n: [{ w: "He", p: "ele", d: "Uma pessoa." }, { w: "turned ... down", p: "recusou", d: "Aceitar uma oferta." }] }] };
+  const s = scripted([bad, good], [
+    { ok: false, why: "it means he refused it.", fix: [] },
+    { ok: true, why: "", fix: [{ k: 2, p: "recusou", d: "Dizer não a uma oferta." }, { k: 9, p: "x", d: "x" }] },
+  ]);
+  const [got] = await ai.translateLines(FAKE_KEY, [line], { level: "B2", fetchImpl: s.fetchImpl });
+  assert.match(s.checked[0], /^Level: B2\nLine: He turned it down\.\nt: Ele virou isso\.\nItems:\n1\. turned \.\.\. down = virou — Virar algo\.$/);
+  assert.match(s.asked[1], /was wrong because it did not mean the same as the line: it means he refused it\./);
+  assert.equal(got.c.at(-1).t, "Ele recusou.");
+  assert.deepEqual(got.n, [{ w: "He", d: "ele — Uma pessoa." }, { w: "turned ... down", d: "recusou — Dizer não a uma oferta." }]);
+});
+
+test("uma frase com erro não atrapalha as outras; sem nenhuma, o erro vale", async () => {
+  const hi = { l: [{ i: 1, t: "Oi.", c: [w2("Hi.", "Oi.")], n: [] }] };
+  const got = await ai.translateLines(FAKE_KEY, ["Hi.", "Hi."], { level: "B2", fetchImpl: scripted([new Error("offline"), hi]).fetchImpl });
+  assert.deepEqual(got.map((g) => g && g.c), [null, [w2("Hi.", "Oi."), { t: "Oi." }]]);
+  await assert.rejects(ai.translateLines(FAKE_KEY, ["Hi.", "Hi."], { fetchImpl: scripted([new Error("offline")]).fetchImpl }), /Sem conexão/);
 });
 
 test("tradução que continua cortada: fica sem tradução (meia tradução ensina errado)", async () => {
   const cut = { l: [{ i: 1, t: "Eles estão prestes a morrer.", c: dieBlocks.slice(0, 2), n: [] }] };
   const s = scripted([cut, cut, cut]);
-  const got = await ai.translateLines(FAKE_KEY, [DIE], { fetchImpl: s.fetchImpl });
+  const got = await ai.translateLines(FAKE_KEY, [DIE], { level: "B2", fetchImpl: s.fetchImpl });
   assert.equal(s.asked.length, 1 + ai.TRANSLATE_RETRIES);
   assert.equal(got[0], null);
   // Na segunda tentativa a internet caiu: fica o melhor que já veio
   const half = { l: [{ i: 1, t: "Eles estão prestes a morrer.", c: dieBlocks, n: [] }] };
   const s2 = scripted([half, new Error("offline")]);
-  const got2 = await ai.translateLines(FAKE_KEY, [DIE], { fetchImpl: s2.fetchImpl });
+  const got2 = await ai.translateLines(FAKE_KEY, [DIE], { level: "B2", fetchImpl: s2.fetchImpl });
   assert.equal(s2.asked.length, 2);
   // Os blocos cobrem tudo, mas a frase natural parou no meio: ficam só os blocos
   assert.deepEqual(got2[0].c, dieBlocks);
@@ -723,16 +792,16 @@ test("tradução que continua cortada: fica sem tradução (meia tradução ensi
   await assert.rejects(ai.translateLines(FAKE_KEY, [DIE], { fetchImpl: scripted([new Error("offline")]).fetchImpl }), /Sem conexão/);
 });
 
-test("pedaço que não está na frase natural: pede de novo; se continuar, fica como veio", async () => {
+test("blocos que não formam a frase natural: pede de novo; se continuar, fica como veio", async () => {
   const t = "Eles estão prestes a morrer. Deveriam estar com medo.";
   const bad = { l: [{ i: 1, t, c: [...dieBlocks.slice(0, 2), w2("They should be", "Eles deveriam estar"), dieBlocks[3]], n: [] }] };
   const good = { l: [{ i: 1, t, c: dieBlocks, n: [] }] };
   const s = scripted([bad, good]);
-  const got = await ai.translateLines(FAKE_KEY, [DIE], { fetchImpl: s.fetchImpl });
-  assert.match(s.asked[1], /Line 1 again: your last answer for line 1 was wrong because a "p" was not copied from "t"/);
+  const got = await ai.translateLines(FAKE_KEY, [DIE], { level: "B2", fetchImpl: s.fetchImpl });
+  assert.match(s.asked[1], /Line 1 again: your last answer for line 1 was wrong because the "p" of the blocks joined in order did not give exactly "t"/);
   assert.deepEqual(got[0].c, [...dieBlocks, { t }]);
   const s2 = scripted([bad, bad, bad]);
-  const got2 = await ai.translateLines(FAKE_KEY, [DIE], { fetchImpl: s2.fetchImpl });
+  const got2 = await ai.translateLines(FAKE_KEY, [DIE], { level: "B2", fetchImpl: s2.fetchImpl });
   assert.equal(s2.asked.length, 3);
   assert.deepEqual(got2[0].c, [...bad.l[0].c, { t }]);
 });
@@ -743,16 +812,16 @@ test("bloco que perdeu o 'não': pede de novo; se continuar, ficam os blocos e a
   const bad = { l: [{ i: 1, t, c: [w2("Back off!", "Cai fora!", 1), w2("This is", "Isso é"), w2("none of your business.", "da sua conta.", 1)], n: [] }] };
   const good = { l: [{ i: 1, t, c: [w2("Back off!", "Cai fora!", 1), w2("This is none of your business.", "Isso não é da sua conta.", 1)], n: [] }] };
   const s = scripted([bad, good]);
-  const got = await ai.translateLines(FAKE_KEY, [line], { fetchImpl: s.fetchImpl });
+  const got = await ai.translateLines(FAKE_KEY, [line], { level: "B2", fetchImpl: s.fetchImpl });
   assert.match(s.asked[1], /Line 1 again: your last answer for line 1 was wrong because a block lost a negation/);
   assert.deepEqual(got[0].c, [...good.l[0].c, { t }]);
   const s2 = scripted([bad, bad, bad]);
-  const got2 = await ai.translateLines(FAKE_KEY, [line], { fetchImpl: s2.fetchImpl });
+  const got2 = await ai.translateLines(FAKE_KEY, [line], { level: "B2", fetchImpl: s2.fetchImpl });
   assert.equal(s2.asked.length, 3);
   assert.deepEqual(got2[0].c, [...bad.l[0].c, { t }]);
   // Refazer: o pedido de outra tradução continua junto do aviso
   const prev = { t: "Sai!", c: [{ e: line, p: "Sai!" }] };
   const s3 = scripted([bad, good]);
-  await ai.translateLines(FAKE_KEY, [line], { fetchImpl: s3.fetchImpl }, [prev]);
+  await ai.translateLines(FAKE_KEY, [line], { level: "B2", fetchImpl: s3.fetchImpl }, [prev]);
   assert.match(s3.asked[1], /Line 1 again: the learner asked for another translation[\s\S]*\nLine 1 again: your last answer/);
 });
