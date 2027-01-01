@@ -52,7 +52,7 @@ public class GptTest {
     private Prefs prefs;
     private FakeOpenAi fake;
     private OpenAi.Http real;
-    private final List<OpenAi.Usage> used = new ArrayList<>();
+    private final List<OpenAi.Usage> used = java.util.Collections.synchronizedList(new ArrayList<>());
     private final OpenAi.UsageListener usage = used::add;
     /** Frases criadas pelo teste: saem da lista no fim (o banco é o mesmo nos outros testes). */
     private final List<Long> made = new ArrayList<>();

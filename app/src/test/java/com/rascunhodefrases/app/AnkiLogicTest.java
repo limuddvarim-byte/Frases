@@ -177,6 +177,9 @@ public class AnkiLogicTest {
     }
 
     private static void clearPackages(Context ctx) {
+        // Cada teste tem a própria pasta temporária, e o FileProvider guarda a do primeiro
+        Map<?, ?> roots = org.robolectric.util.ReflectionHelpers.getStaticField(androidx.core.content.FileProvider.class, "sCache");
+        roots.clear();
         File[] old = new File(ctx.getCacheDir(), "anki").listFiles();
         if (old != null) for (File f : old) assertTrue(f.delete());
     }
