@@ -38,6 +38,8 @@ const DEFAULT_SETTINGS = {
   ttsAudioDir: "",
   // Aba de treino: frases escondidas (só os áudios) e quantas vezes tocar cada frase (id → 2 a 10)
   trainHideText: false,
+  // Os contadores e a meta do dia escondidos (fica só a barra que mostra de novo)
+  statsHidden: false,
   trainRepeats: {},
   // Função de teste: na aba de treino, destaca a palavra que o áudio está falando
   wordHighlight: false,
@@ -319,7 +321,7 @@ export class Store {
       else if (k === "copyMode") s.copyMode = v === "rich" ? "rich" : "chat";
       else if (OWN.has(k)) continue; // só pelos próprios métodos
       else if (k === "ttsEnabled") s.ttsEnabled = !!v && !!s.ttsVoiceId;
-      else if (k === "trainHideText" || k === "wordHighlight") s[k] = !!v;
+      else if (k === "trainHideText" || k === "statsHidden" || k === "wordHighlight") s[k] = !!v;
       else if (k === "trainRepeats") s.trainRepeats = cleanRepeats(v);
       else if (k === "ctxLang") s.ctxLang = explainLang(v);
       else if (k === "level") s.level = cleanLevel(v);

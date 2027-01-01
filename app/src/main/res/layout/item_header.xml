@@ -14,6 +14,8 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@drawable/bg_stats"
+        android:clickable="true"
+        android:focusable="true"
         android:orientation="vertical"
         android:padding="16dp">
 
@@ -136,6 +138,31 @@
             android:textColor="@color/muted"
             android:textSize="12sp" />
     </LinearLayout>
+
+    <!-- Os contadores escondidos: a barra que mostra de novo -->
+    <FrameLayout
+        android:id="@+id/statsBar"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:background="@drawable/bg_stats"
+        android:clickable="true"
+        android:contentDescription="Mostrar os contadores e a meta do dia"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:drawableEnd="@drawable/ic_chevron_down"
+            android:drawablePadding="6dp"
+            android:drawableTint="@color/muted"
+            android:gravity="center_vertical"
+            android:importantForAccessibility="no"
+            android:text="Meta do dia"
+            android:textColor="@color/muted"
+            android:textSize="13sp" />
+    </FrameLayout>
 
     <!-- Editor (recolhido por padrão) -->
     <LinearLayout

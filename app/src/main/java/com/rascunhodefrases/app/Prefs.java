@@ -589,6 +589,15 @@ public final class Prefs {
         return ttsEnabled() && !ttsVoiceId().isEmpty() && hasElevenKey();
     }
 
+    /** Os contadores e a meta do dia escondidos (fica só a barra que mostra de novo). */
+    public boolean statsHidden() {
+        return s.getBoolean("stats_hidden", false);
+    }
+
+    public void setStatsHidden(boolean v) {
+        s.edit().putBoolean("stats_hidden", v).apply();
+    }
+
     // Aba de treino: esconder as frases (só os áudios), repetições de cada frase e a função de teste
     public boolean trainHideText() {
         return s.getBoolean("train_hide_text", false);

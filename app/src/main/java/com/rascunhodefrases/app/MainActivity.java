@@ -124,6 +124,22 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         statusChip = header.findViewById(R.id.statusChip);
         goalBar = header.findViewById(R.id.goalBar);
         rateLine = header.findViewById(R.id.rateLine);
+        // Tocar nos contadores esconde; a barra que fica no lugar mostra de novo
+        View statsCard = header.findViewById(R.id.statsCard), statsBar = header.findViewById(R.id.statsBar);
+        Runnable bindStats = () -> {
+            statsCard.setVisibility(prefs.statsHidden() ? View.GONE : View.VISIBLE);
+            statsBar.setVisibility(prefs.statsHidden() ? View.VISIBLE : View.GONE);
+        };
+        statsCard.setOnClickListener(v -> {
+            prefs.setStatsHidden(true);
+            bindStats.run();
+        });
+        statsBar.setOnClickListener(v -> {
+            prefs.setStatsHidden(false);
+            bindStats.run();
+        });
+        ViewCompat.replaceAccessibilityAction(statsCard, androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK, "esconder os contadores", null);
+        bindStats.run();
         listCount = header.findViewById(R.id.listCount);
         btnTts = header.findViewById(R.id.btnTts);
         ttsProgress = header.findViewById(R.id.ttsProgress);

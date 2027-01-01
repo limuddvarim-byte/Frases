@@ -437,9 +437,18 @@ function buildMain() {
   ui.chip = h("span", { class: "chip" });
   ui.fill = h("div", { class: "fill" });
   ui.rate = h("div", { class: "rate" });
-  const stats = h(
+  // Clicar nos contadores esconde; a barra que fica no lugar mostra de novo
+  ui.stats = h(
     "section",
-    { class: "stats enter", style: "--i:0", "aria-label": "Contadores de hoje" },
+    {
+      class: "stats enter", style: "--i:0", tabindex: "0", "aria-label": "Contadores de hoje. Enter para esconder", title: "Clique para esconder",
+      onclick: () => !getSelection()?.toString() && setStatsHidden(true),
+      onkeydown: (e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        setStatsHidden(true);
+      },
+    },
     h(
       "div",
       { class: "nums" },
@@ -452,8 +461,11 @@ function buildMain() {
     ui.rate,
   );
 
+  ui.statsBar = h("button", { class: "stats-bar", type: "button", title: "Mostrar os contadores", "aria-label": "Mostrar os contadores e a meta do dia", onclick: () => setStatsHidden(false) }, h("span", { text: "Meta do dia" }), ic("chevron_down", 16));
+  renderStatsHidden();
+
   ui.updateSlot = h("div");
-  const left = h("div", { class: "col col-left" }, ui.updateSlot, stats, buildEditor());
+  const left = h("div", { class: "col col-left" }, ui.updateSlot, ui.stats, ui.statsBar, buildEditor());
 
   // Lista
   ui.listCount = h("span", { class: "list-count" });
@@ -2414,6 +2426,17 @@ async function onPinToggle() {
 function renderPin() {
   ui.pinBtn.classList.toggle("on", !!S.settings.alwaysOnTop);
   ui.pinBtn.setAttribute("aria-pressed", String(!!S.settings.alwaysOnTop));
+}
+
+function renderStatsHidden() {
+  ui.stats.hidden = !!S.settings.statsHidden;
+  ui.statsBar.hidden = !S.settings.statsHidden;
+}
+
+async function setStatsHidden(v) {
+  await setSettings({ statsHidden: v });
+  renderStatsHidden();
+  (v ? ui.statsBar : ui.stats).focus({ preventScroll: true });
 }
 
 async function setSettings(patch) {

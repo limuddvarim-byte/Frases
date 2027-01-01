@@ -100,6 +100,25 @@ public class ScreensTest {
         }
     }
 
+    /** Tocar nos contadores esconde; a barra mostra de novo; a escolha fica guardada. */
+    @Test
+    public void countersHideAndComeBack() {
+        for (boolean hidden : new boolean[]{false, true}) {
+            try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+                sc.onActivity(a -> {
+                    idle();
+                    View card = a.findViewById(R.id.statsCard), bar = a.findViewById(R.id.statsBar);
+                    assertEquals(hidden ? View.GONE : View.VISIBLE, card.getVisibility());
+                    assertEquals(hidden ? View.VISIBLE : View.GONE, bar.getVisibility());
+                    (hidden ? bar : card).performClick();
+                    assertEquals(hidden ? View.VISIBLE : View.GONE, card.getVisibility());
+                    assertEquals(hidden ? View.GONE : View.VISIBLE, bar.getVisibility());
+                    assertEquals(!hidden, Prefs.get(a).statsHidden());
+                });
+            }
+        }
+    }
+
     @Test
     public void mainScreenFormatsSavesCopiesAndDeletes() {
         try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {

@@ -257,6 +257,20 @@ try {
     assert.ok(st.phrases.some((p) => p.plain === "I don't know what you're talking about."));
   });
 
+  await step("contadores: clicar esconde, a barra mostra de novo e a escolha fica guardada", async () => {
+    await page.click(".stats");
+    await page.waitForSelector(".stats-bar", { state: "visible" });
+    assert.equal(await page.locator(".stats").isVisible(), false);
+    assert.equal((await state()).settings.statsHidden, true);
+    await shot("contadores_escondidos");
+    await page.reload();
+    await page.waitForSelector(".stats-bar", { state: "visible" });
+    assert.equal(await page.locator(".stats").isVisible(), false);
+    await page.click(".stats-bar");
+    await page.waitForSelector(".stats", { state: "visible" });
+    assert.equal(await page.locator(".stats-bar").isVisible(), false);
+    assert.equal((await state()).settings.statsHidden, false);
+  });
   await step("configurações: contadores e zerar a contagem de hoje", async () => {
     await page.click('.icon-btn[aria-label^="Configurações"]');
     await page.waitForSelector(".drawer");
