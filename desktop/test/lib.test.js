@@ -214,10 +214,10 @@ test("exemplos: quantidade, cor e destaque válidos; resposta limpa e cortada", 
   assert.equal(EX_COLORS[0][0], "blue", "a padrão é o azul do app");
   assert.deepEqual([exMark("b"), exMark("u"), exMark("")], ["b", "u", "u"]);
   const got = parseExamples({ ok: true, why: "none", note: "", senses: [
-    { d: " To choose. ", ex: ["A [[pick]].", "  ", "B [[pick]].", "C [[pick]]."] },
+    { d: " To choose. ", u: "  ", ex: ["A [[pick]].", "  ", "B [[pick]].", "C [[pick]]."] },
     { d: "Empty", ex: [] },
   ] }, 2, false);
-  assert.deepEqual(got, { ok: true, senses: [{ d: "To choose.", ex: ["A [[pick]].", "B [[pick]]."] }] });
+  assert.deepEqual(got, { ok: true, senses: [{ d: "To choose.", u: "", ex: ["A [[pick]].", "B [[pick]]."] }] });
   // Com definição: só um significado
   assert.equal(parseExamples({ ok: true, senses: [{ d: "a", ex: ["x"] }, { d: "b", ex: ["y"] }] }, 3, true).senses.length, 1);
   assert.deepEqual(parseExamples({ ok: false, why: "wrong_definition", note: " It means X. " }, 3, true), { ok: false, why: "wrong_definition", note: "It means X." });

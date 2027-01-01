@@ -258,7 +258,8 @@ final class FakeOpenAi implements OpenAi.Http {
             JSONArray out = new JSONArray();
             // Um exemplo a mais do que o pedido: o app corta
             for (int k = 0; k < n + 1; k++) out.put(k < ex.length() ? ex.getString(k) : "Example " + (k + 1) + " with [[" + term + "]].");
-            senses.put(new JSONObject().put("d", def.equals("(none)") ? s.getString("d") : def).put("ex", out));
+            senses.put(new JSONObject().put("d", def.equals("(none)") ? s.getString("d") : def)
+                    .put("u", def.equals("(none)") ? "How people use “" + term + "”." : "").put("ex", out));
             if (!def.equals("(none)")) break;
         }
         return new JSONObject().put("ok", true).put("why", "none").put("note", "").put("senses", senses);
@@ -340,6 +341,9 @@ final class FakeOpenAi implements OpenAi.Http {
             }
             // O formato em inglês não tem tradução
             if (!pt) out.remove("tr");
+        } else if (name.equals("examples_check")) {
+            // A conferência das definições: nada a corrigir
+            out = new JSONObject().put("fix", new JSONArray()).put("ex", new JSONArray());
         } else if (name.equals("examples")) {
             out = examples(input);
         } else if (name.equals("meaning")) {

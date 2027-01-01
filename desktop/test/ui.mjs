@@ -767,6 +767,34 @@ try {
     await page.evaluate(() => window.rf.setSettings({ translateEnabled: false }));
   });
 
+  await step("Anki: gera os áudios que faltam e abre o pacote com as frases traduzidas", async () => {
+    const before = await state();
+    const active = before.phrases.filter((p) => p.status === 0);
+    const ready = active.filter((p) => p.tr);
+    assert.ok(ready.length > 1);
+    const btn = page.locator(".anki-btn");
+    assert.ok(await btn.locator("img").evaluate((e) => e.complete && e.naturalWidth > 0), "o ícone do Anki carregou");
+    // Um áudio apagado da pasta: é gerado de novo antes do envio
+    const gone = path.join(AUDIO_DEFAULT, audioFileName(before.settings.ttsVoiceId, ready[0].plain));
+    fs.rmSync(gone, { force: true });
+    await btn.click();
+    const dlg = page.locator(".dialog");
+    assert.match(await dlg.innerText(), /vão virar cards[\s\S]*gerado/);
+    await shot("enviar_ao_anki");
+    await dlg.locator('button:text-is("Enviar")').click();
+    await page.waitForSelector(`.pill:has-text("${ready.length} cards no Anki")`, { timeout: 8000 });
+    assert.ok(fs.existsSync(gone));
+    const file = (await opened()).filter((f) => f.endsWith(".apkg")).at(-1);
+    const bytes = fs.readFileSync(file);
+    assert.equal(bytes.toString("latin1", 0, 2), "PK");
+    assert.equal(Object.keys((await state()).settings.ankiSent).length, ready.length);
+    if (process.env.ANKI_OUT) fs.copyFileSync(file, process.env.ANKI_OUT);
+    // Uma frase só, pelo menu: com o áudio pronto, vai direto
+    await page.locator(".card").first().click({ button: "right" });
+    await page.click('.menu button:has-text("Enviar ao Anki")');
+    await page.waitForSelector('.pill:has-text("1 card no Anki")');
+  });
+
   await step("Gerador de exemplos de uso: configurações, botão ao lado da contagem e só os exemplos", async () => {
     const btn = page.locator(".list-head .ex-btn");
     assert.equal(await btn.isVisible(), false, "desligado: sem botão");
@@ -805,10 +833,11 @@ try {
 
     // O botão fica entre a contagem (e os ícones) e a busca
     await btn.waitFor();
-    assert.equal(await btn.innerText(), "Exemplos de uso");
+    assert.equal(await btn.innerText(), "", "só o ícone: o nome aparece ao passar o mouse");
+    assert.equal(await btn.getAttribute("title"), "Gerador de exemplos de uso");
     const order = await page.locator(".list-head > *").evaluateAll((els) => els.filter((e) => !e.hidden).map((e) => e.className || e.tagName));
     const at = (c) => order.findIndex((x) => String(x).includes(c));
-    assert.ok(at("list-count") < at("ex-btn") && at("ex-btn") < at("search-wrap"), order.join(", "));
+    assert.ok(at("list-count") < at("ex-btn") && at("ex-btn") + 1 === at("anki-btn") && at("anki-btn") < at("search-wrap"), order.join(", "));
     await btn.click();
     const dlg = page.locator(".ex-dialog");
     await dlg.waitFor();
@@ -914,11 +943,12 @@ try {
     assert.equal(await dlg.locator(".ex-num").innerText(), "3");
     await dlg.locator(".ex-go").click();
     await dlg.locator(".ex-sense").first().waitFor();
-    assert.deepEqual(await dlg.locator(".ex-sense").allInnerTexts(), [
+    assert.deepEqual(await dlg.locator(".ex-sense-d").allInnerTexts(), [
       "To choose someone or something from a group.",
       "To take or remove something with your fingers.",
       "To harvest fruit or crops by hand.",
     ]);
+    assert.match(await dlg.locator(".ex-sense").first().innerText(), /^MEANING 1\n[\s\S]*How to use it: How people use “pick”\.$/i);
     assert.deepEqual(await dlg.locator(".ex-ol").evaluateAll((ols) => ols.map((o) => o.children.length)), [3, 3, 3]);
     assert.equal(await dlg.locator(".ex-ol").nth(1).locator(".ex-item").first().textContent(), "1 - He picked a flower.");
     const u = dlg.locator(".ex-m").first();

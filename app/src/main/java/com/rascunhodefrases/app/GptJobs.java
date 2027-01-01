@@ -377,7 +377,7 @@ public final class GptJobs {
             String error = null;
             boolean keyProblem = false;
             try {
-                got = Gpt.examples(key, term, def, n, usage(null));
+                got = Gpt.examples(key, term, def, n, Prefs.get(app).level(), usage(null));
             } catch (OpenAi.AiException e) {
                 error = e.getMessage();
                 keyProblem = e.keyProblem;

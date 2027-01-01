@@ -561,22 +561,24 @@ test("tradução em HTML: as expressões marcadas para o Identificador sublinhar
 // ---------- Gerador de exemplos de uso ----------
 
 /** Resumo das instruções do gerador de exemplos (o mesmo no teste do Android). */
-const EXAMPLES_PROMPT_HASH = "7bff660537df4e2d";
+const EXAMPLES_PROMPT_HASH = "1262ec1cab25acdc";
+const EXAMPLES_CHECK_HASH = "2e06b1d83111d2d7";
 
 test("Gerador de exemplos: instruções em inglês iguais às do Android; pedido curto e limite justo", () => {
   const hash = crypto.createHash("sha256").update(ai.EXAMPLES_PROMPT).digest("hex").slice(0, 16);
   assert.equal(hash, EXAMPLES_PROMPT_HASH);
+  assert.equal(crypto.createHash("sha256").update(ai.EXAMPLES_CHECK_PROMPT).digest("hex").slice(0, 16), EXAMPLES_CHECK_HASH);
   // Definição errada, termo que não existe ou definição em português: nenhum exemplo
   assert.match(ai.EXAMPLES_PROMPT, /never write examples when there is a problem/);
   assert.match(ai.EXAMPLES_PROMPT, /wrong_definition/);
   assert.match(ai.EXAMPLES_PROMPT, /from short and easy to long and hard/);
   assert.match(ai.EXAMPLES_PROMPT, /wrap the term between \[\[ and \]\]/);
   assert.doesNotMatch(ai.EXAMPLES_PROMPT, /[áéíóúãõç]/i, "as instruções vão em inglês");
-  assert.equal(ai.examplesInput("  back   away ", "", 5), "Term: back away\nDefinition: (none)\nExamples per meaning: 5");
+  assert.equal(ai.examplesInput("  back   away ", "", 5), "Term: back away\nDefinition: (none)\nExamples per meaning: 5\nLevel: A1");
   assert.equal(ai.examplesInput("pick", "to choose", 99), "Term: pick\nDefinition: to choose\nExamples per meaning: 20");
-  assert.equal(ai.examplesInput("pick", "", 0), "Term: pick\nDefinition: (none)\nExamples per meaning: 5");
+  assert.equal(ai.examplesInput("pick", "", 0, "B2"), "Term: pick\nDefinition: (none)\nExamples per meaning: 5\nLevel: B2");
   assert.equal(ai.examplesLimit(5, true), 600);
-  assert.equal(ai.examplesLimit(20, false), 7500);
+  assert.equal(ai.examplesLimit(20, false), 8220);
   assert.deepEqual(ai.EXAMPLES_SCHEMA.required, ["ok", "why", "note", "senses"]);
 });
 
@@ -594,10 +596,61 @@ test("Gerador de exemplos: com definição, sem definição (por significado) e 
   assert.equal(body.input, "Term: back away\nDefinition: to move backwards because you are afraid\nExamples per meaning: 3");
   assert.equal(body.max_output_tokens, 300 + 3 * 60);
   // Sem definição: um grupo para cada significado, cada um com a quantidade pedida
-  const many = await ai.examples(FAKE_KEY, "pick", "", 2, opts());
+  calls.length = 0;
+  const many = await ai.examples(FAKE_KEY, "pick", "", 2, opts({ level: "B1" }));
   assert.deepEqual(many.senses.map((s) => s.d), ["To choose someone or something from a group.", "To take or remove something with your fingers.", "To harvest fruit or crops by hand."]);
   assert.ok(many.senses.every((s) => s.ex.length === 2));
-  assert.equal(calls.at(-1).body.max_output_tokens, 300 + 6 * 2 * 60);
+  // É o ChatGPT que ensina o significado: pensa antes, diz como usar e outro pedido confere
+  assert.ok(many.senses.every((s) => s.u === "How people use “pick”."));
+  assert.equal(one.senses[0].u, "");
+  assert.deepEqual(calls.map((c) => c.body.text.format.name), ["examples", "examples_check"]);
+  assert.equal(calls[0].body.reasoning.effort, "medium");
+  assert.equal(calls[0].body.max_output_tokens, 300 + 6 * (2 * 60 + 120) + 6000);
+  assert.match(calls[1].body.input, /^Term: pick\nLevel: B1\n\nMeaning 1\nd: To choose someone or something from a group\.\nu: How people use “pick”\.\n1\. You can \[\[pick\]\] any seat you like\.\n2\. /);
+});
+
+test("Gerador de exemplos: a conferência troca a definição e o exemplo errados e tira o significado que não existe", async () => {
+  const sense = (d) => ({ d, u: "uso", ex: ["I [[pick]] it.", "We [[pick]] it."] });
+  const { fetchImpl } = scripted([
+    { ok: true, why: "none", note: "", senses: [sense("um"), sense("dois"), sense("três")] },
+    { fix: [{ k: 1, drop: false, d: "To choose.", u: "" }, { k: 2, drop: true, d: "", u: "" }, { k: 9, drop: true, d: "x", u: "x" }], ex: [{ k: 3, n: 2, s: "They [[picked]] apples." }, { k: 3, n: 7, s: "x" }, { k: 1, n: 1, s: " " }] },
+  ]);
+  const got = await ai.examples(FAKE_KEY, "pick", "", 2, { fetchImpl });
+  assert.deepEqual(got.senses, [
+    { d: "To choose.", u: "uso", ex: ["I [[pick]] it.", "We [[pick]] it."] },
+    { d: "três", u: "uso", ex: ["I [[pick]] it.", "They [[picked]] apples."] },
+  ]);
+});
+
+test("tradução: o que passa sozinho é pedido de novo, a resposta que não coube volta com mais espaço; chave errada não repete", async () => {
+  const hi = { l: [{ i: 7, t: "Oi.", c: [w2("Hi.", "Oi.")], n: [{ w: "Hi", p: "oi", d: "Cumprimento." }] }] };
+  const reply = (o) => new Response(JSON.stringify(o), { status: 200 });
+  const good = (o) => reply({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(o) }] }] });
+  const run = async (...first) => {
+    const limits = [];
+    const fetchImpl = async (_u, init) => {
+      const b = JSON.parse(init.body);
+      if (b.text.format.name === "gloss_check") return good({ ok: true, why: "", fix: [] });
+      limits.push(b.max_output_tokens);
+      const f = first[limits.length - 1];
+      return f ? f() : good(hi);
+    };
+    return { limits, got: await ai.translateLines(FAKE_KEY, ["Hi."], { fetchImpl, waits: [0, 0] }).catch((e) => e) };
+  };
+  const busy = () => new Response("{}", { status: 429 });
+  const down = () => { throw new Error("offline"); };
+  let r = await run(busy, down);
+  assert.equal(r.limits.length, 3);
+  assert.equal(r.got[0].c.at(-1).t, "Oi.", "uma linha só: vale mesmo com outro número");
+  r = await run(() => reply({ status: "incomplete", incomplete_details: { reason: "max_output_tokens" }, output: [] }));
+  assert.equal(r.limits[1] - r.limits[0], 6000);
+  assert.equal(r.got[0].c.at(-1).t, "Oi.");
+  r = await run(() => new Response(JSON.stringify({ error: { code: "invalid_api_key" } }), { status: 401 }));
+  assert.equal(r.limits.length, 1);
+  assert.equal(r.got.keyProblem, true);
+  r = await run(busy, busy, busy);
+  assert.equal(r.limits.length, 3);
+  assert.match(r.got.message, /Muitos pedidos/);
 });
 
 test("Gerador de exemplos: definição errada, em português ou termo que não existe não geram nada", async () => {
@@ -770,26 +823,32 @@ test("conferência do sentido: troca a explicação errada e pede de novo a fras
 
 test("uma frase com erro não atrapalha as outras; sem nenhuma, o erro vale", async () => {
   const hi = { l: [{ i: 1, t: "Oi.", c: [w2("Hi.", "Oi.")], n: [] }] };
-  const got = await ai.translateLines(FAKE_KEY, ["Hi.", "Hi."], { level: "B2", fetchImpl: scripted([new Error("offline"), hi]).fetchImpl });
+  const got = await ai.translateLines(FAKE_KEY, ["Hi.", "Hi."], { level: "B2", waits: [], fetchImpl: scripted([new Error("offline"), hi]).fetchImpl });
   assert.deepEqual(got.map((g) => g && g.c), [null, [w2("Hi.", "Oi."), { t: "Oi." }]]);
-  await assert.rejects(ai.translateLines(FAKE_KEY, ["Hi.", "Hi."], { fetchImpl: scripted([new Error("offline")]).fetchImpl }), /Sem conexão/);
+  await assert.rejects(ai.translateLines(FAKE_KEY, ["Hi.", "Hi."], { waits: [], fetchImpl: scripted([new Error("offline")]).fetchImpl }), /Sem conexão/);
 });
 
 test("tradução que continua cortada: fica sem tradução (meia tradução ensina errado)", async () => {
   const cut = { l: [{ i: 1, t: "Eles estão prestes a morrer.", c: dieBlocks.slice(0, 2), n: [] }] };
-  const s = scripted([cut, cut, cut]);
+  const s = scripted([cut, cut, cut], [{ ok: false, why: "it stops at die.", fix: [] }]);
   const got = await ai.translateLines(FAKE_KEY, [DIE], { level: "B2", fetchImpl: s.fetchImpl });
   assert.equal(s.asked.length, 1 + ai.TRANSLATE_RETRIES);
   assert.equal(got[0], null);
+  assert.equal(s.checked.length, 1, "só a última vai para a conferência");
+  // Parecia cortada (bem mais curta), mas a conferência diz que a frase natural diz tudo: fica
+  const short = { l: [{ i: 1, t: "Ei, vamos!", c: [w2("Hey, hey.", "Ei,")], n: [] }] };
+  const s3 = scripted([short, short, short], [{ ok: true, why: "", fix: [] }]);
+  const [kept] = await ai.translateLines(FAKE_KEY, ["Hey, hey. Come on, everybody. Let's get going."], { level: "B2", fetchImpl: s3.fetchImpl });
+  assert.equal(kept.c.at(-1).t, "Ei, vamos!");
   // Na segunda tentativa a internet caiu: fica o melhor que já veio
   const half = { l: [{ i: 1, t: "Eles estão prestes a morrer.", c: dieBlocks, n: [] }] };
   const s2 = scripted([half, new Error("offline")]);
-  const got2 = await ai.translateLines(FAKE_KEY, [DIE], { level: "B2", fetchImpl: s2.fetchImpl });
+  const got2 = await ai.translateLines(FAKE_KEY, [DIE], { level: "B2", waits: [], fetchImpl: s2.fetchImpl });
   assert.equal(s2.asked.length, 2);
   // Os blocos cobrem tudo, mas a frase natural parou no meio: ficam só os blocos
   assert.deepEqual(got2[0].c, dieBlocks);
   // No primeiro pedido, o erro vale
-  await assert.rejects(ai.translateLines(FAKE_KEY, [DIE], { fetchImpl: scripted([new Error("offline")]).fetchImpl }), /Sem conexão/);
+  await assert.rejects(ai.translateLines(FAKE_KEY, [DIE], { waits: [], fetchImpl: scripted([new Error("offline")]).fetchImpl }), /Sem conexão/);
 });
 
 test("blocos que não formam a frase natural: pede de novo; se continuar, fica como veio", async () => {

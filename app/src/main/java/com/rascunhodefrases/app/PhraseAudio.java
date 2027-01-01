@@ -133,6 +133,11 @@ public final class PhraseAudio {
         return !prefs.ttsVoiceId().isEmpty() && names.contains(fileName(text));
     }
 
+    /** O mp3 da frase, com a voz de agora (lê o arquivo: chame fora da thread principal). */
+    byte[] bytes(String text) throws IOException {
+        return store.read(fileName(text));
+    }
+
     /** Os áudios estão dentro do app (nenhuma pasta escolhida)? */
     public boolean inApp() {
         return store instanceof AudioStore.Files;

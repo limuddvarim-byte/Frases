@@ -485,9 +485,13 @@ function buildMain() {
   // Gerador de exemplos de uso (só com ele ligado nas configurações)
   ui.exBtn = h(
     "button",
-    { class: "ex-btn", type: "button", hidden: true, title: "Gerador de exemplos de uso", "aria-label": "Gerador de exemplos de uso", onclick: () => examplesDialog() },
-    ic("examples", 16),
-    h("span", { text: "Exemplos de uso" }),
+    { class: "icon-btn ex-btn", type: "button", hidden: true, title: "Gerador de exemplos de uso", "aria-label": "Gerador de exemplos de uso", onclick: () => examplesDialog() },
+    ic("examples", 20),
+  );
+  ui.ankiBtn = h(
+    "button",
+    { class: "icon-btn anki-btn", type: "button", title: "Enviar as frases traduzidas ao Anki", "aria-label": "Enviar as frases traduzidas ao Anki", onclick: () => sendToAnki() },
+    ankiIcon(),
   );
   ui.list = h("div", { class: "list", role: "list" });
   watchSelection();
@@ -505,6 +509,7 @@ function buildMain() {
       ui.ttsBtn,
       ui.ttsProg,
       ui.exBtn,
+      ui.ankiBtn,
       h("span", { class: "spacer" }),
       h("div", { class: "search-wrap" }, ic("search", 16), ui.search),
     ),
@@ -1032,6 +1037,7 @@ function phraseMenu(p, card, x, y) {
     trOn() && p.tr ? { label: "Tirar a tradução linha a linha", icon: "close", action: () => clearExtra(p, "tr") } : null,
     marked ? { label: p.mn ? "Meaning de novo" : "Meaning (em inglês)", icon: "book", action: () => askMeaning(p, card) } : null,
     p.mn ? { label: "Tirar o meaning", icon: "close", action: () => clearExtra(p, "mn") } : null,
+    p.tr ? { label: "Enviar ao Anki", icon: "send", action: () => sendToAnki(p) } : null,
     "sep",
     aiGroup("Revisar gramática e pontuação", "sparkle", reviewPrompt(rt)),
     boldParts(rt).length ? aiGroup("Significado do negrito", "book", meaningPrompt(rt)) : null,
@@ -1331,7 +1337,7 @@ function examplesDialog() {
     { class: "ex-form" },
     h("div", { class: "ex-head" }, ic("examples", 20), h("h3", { text: "Gerador de exemplos de uso" }), h("span", { class: "spacer" }), closeBtn()),
     h("label", { class: "ex-field" }, h("span", { text: "Palavra / Expressão / Phrasal verb" }), term),
-    h("label", { class: "ex-field" }, h("span", {}, "Definição ", h("i", { text: "(em inglês, opcional)" })), def),
+    h("label", { class: "ex-field" }, h("span", {}, "Definição ", h("i", { text: "(em inglês, opcional: sem ela, o app ensina os significados)" })), def),
     h("div", { class: "ex-field" }, h("span", { text: "Quantidade de exemplos" }), h("div", { class: "ex-count" }, minus, num, plus, hint)),
     err,
     h("div", { class: "ex-actions" }, go),
@@ -1352,8 +1358,19 @@ function examplesDialog() {
     const list = h("div", { class: "ex-list" });
     list.style.setProperty("--ex-color", themed(fromHex(exColor(S.settings.examplesColor)[2])));
     for (const s of senses) {
-      // Sem definição: os exemplos separados por significado
-      if (!hasDef && s.d) list.append(h("p", { class: "ex-sense", lang: "en", text: s.d }));
+      // Sem definição: os exemplos separados por significado, cada um com a definição e como usar
+      if (!hasDef && s.d) {
+        const many = senses.length > 1;
+        list.append(
+          h(
+            "div",
+            { class: "ex-sense", lang: "en" },
+            h("span", { class: "ex-sense-k", text: many ? `Meaning ${senses.indexOf(s) + 1}` : "Meaning" }),
+            h("p", { class: "ex-sense-d", text: s.d }),
+            s.u ? h("p", { class: "ex-sense-u" }, h("b", { text: "How to use it: " }), s.u) : null,
+          ),
+        );
+      }
       list.append(h("ol", { class: "ex-ol" }, ...s.ex.map((e, i) => exampleLine(e, t, i, mark))));
     }
     results.replaceChildren(
@@ -1540,6 +1557,70 @@ async function clearExtra(p, which) {
   const def = isDef(p);
   await rf.gptClear(p.id, which);
   pill(which === "tr" ? def ? "Definição em inglês tirada" : "Tradução linha a linha tirada" : "Meaning tirado", "check");
+}
+
+// ---------- Anki ----------
+
+const ankiIcon = () => h("img", { class: "anki-ic", src: "anki.png", alt: "", draggable: "false" });
+let ankiBusy = false;
+
+/**
+ * Envia ao Anki as frases que têm tradução (ou só uma): gera os áudios que faltam e abre o pacote no Anki.
+ * Enviar de novo não duplica: cada frase é sempre o mesmo card.
+ */
+async function sendToAnki(one = null) {
+  if (ankiBusy) return;
+  const all = one ? [one] : activeList(S.phrases);
+  const list = all.filter((p) => p.tr);
+  if (!all.length) return pill("Nenhuma frase na lista", "send");
+  if (!list.length) return pill("Só vão para o Anki as frases com tradução. Traduza as frases primeiro.", "translate");
+  ankiBusy = true;
+  try {
+    const texts = list.map((p) => p.plain);
+    const audio = ttsOn();
+    const missing = audio ? (await rf.ttsCached(texts)).filter((x) => !x).length : 0;
+    const n = list.length, left = all.length - n;
+    const lines = [
+      n === 1 ? "1 frase vai virar card: a frase na frente e a tradução atrás." : `${n} frases vão virar cards: a frase na frente e a tradução atrás.`,
+      left ? `${left === 1 ? "1 frase sem tradução fica" : `${left} frases sem tradução ficam`} de fora.` : "",
+      !audio ? "O áudio das frases está desligado: os cards vão sem áudio." : missing ? `${missing === 1 ? "1 áudio ainda não existe e vai ser gerado" : `${missing} áudios ainda não existem e vão ser gerados`} no ElevenLabs (gasta créditos).` : "",
+    ];
+    // Uma frase só, com tudo pronto: vai direto
+    if (!one || !audio || missing) {
+      const go = await ask({
+        title: "Enviar ao Anki",
+        text: lines.filter(Boolean).join(" "),
+        buttons: [
+          { label: "Cancelar", value: "", cls: "ghost" },
+          ...(audio ? [] : [{ label: "Ligar o áudio", value: "tts", cls: "ghost" }]),
+          { label: audio ? "Enviar" : "Enviar sem áudio", value: "go", cls: "primary" },
+        ],
+      });
+      if (go === "tts") return openSettings("tts");
+      if (go !== "go") return;
+    }
+    if (missing) {
+      if (ttsProgress) return pill("Espere terminar de baixar os áudios e envie de novo", "speaker");
+      ttsProgress = { done: 0, total: 0 };
+      renderTts();
+      const r = await rf.ttsAll(texts);
+      ttsProgress = null;
+      if (r?.busy) return pill("Espere terminar de baixar os áudios e envie de novo", "speaker");
+      renderTts(true);
+      if (r?.error) {
+        pill(r.error, "speaker");
+        if (r.keyProblem || r.folderProblem) openSettings("tts");
+        return;
+      }
+      if (r?.cancelled) return pill("Envio ao Anki parado", "send");
+    }
+    const r = await rf.ankiSend(list.map((p) => p.id), audio);
+    if (r?.error) return pill(r.error, "send");
+    const what = `${r.sent === 1 ? "1 card" : `${r.sent} cards`}${audio && r.silent ? ` (${r.silent} sem áudio)` : ""}`;
+    pill(r.noAnki ? `O Anki não abriu: instale o Anki e abra o arquivo da pasta (${what})` : `${what} no Anki: confirme a importação na janela dele`, "send");
+  } finally {
+    ankiBusy = false;
+  }
 }
 
 // ---------- Áudio das frases (ElevenLabs) ----------

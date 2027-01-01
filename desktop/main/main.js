@@ -17,6 +17,7 @@ import { timesFromAlignment } from "../renderer/lib/training.mjs";
 import { applyStartAtLogin, openedAtLogin } from "./startup.js";
 import { cleanSent } from "../renderer/lib/textjoin.mjs";
 import { RichText } from "../renderer/lib/richtext.mjs";
+import { fullTranslation } from "../renderer/lib/gloss.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, "..");
@@ -783,6 +784,51 @@ function handlers() {
     if (ttsBatch) ttsBatch.cancel = true;
     return true;
   });
+
+  // ---------- Anki ----------
+
+  // Um card por frase traduzida, num pacote .apkg que o Anki abre e importa. Os áudios que faltam já foram
+  // gerados antes (tts:all); withAudio = false: a pessoa quis enviar sem áudio
+  ipcMain.handle("anki:send", async (_e, rawIds, withAudio) => {
+    const voice = store.settings.ttsVoiceId;
+    const list = (Array.isArray(rawIds) ? rawIds : []).map((id) => store.find(String(id))).filter((p) => p && p.status === ACTIVE && fullTranslation(p.tr));
+    if (!list.length) return { error: "Nenhuma frase com tradução para enviar ao Anki." };
+    try {
+      const anki = await import("./anki.js");
+      const media = new Map();
+      let silent = 0;
+      const cards = list.map((p) => {
+        const bytes = withAudio && voice ? audioCache.read(voice, p.plain) : null;
+        if (!bytes) {
+          silent++;
+          return anki.cardOf(p);
+        }
+        const name = `rascunho-${tts.audioKey(voice, p.plain)}.mp3`;
+        media.set(name, bytes);
+        return anki.cardOf(p, name);
+      });
+      const r = anki.stampCards(cards, store.settings.ankiSent, Math.floor(Date.now() / 1000));
+      const dir = path.join(app.getPath("userData"), "anki");
+      // O pacote do envio anterior já foi importado
+      fs.rmSync(dir, { recursive: true, force: true });
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, `Rascunho de Frases ${Date.now()}.apkg`);
+      fs.writeFileSync(file, anki.buildPackage(r.cards, media, dir));
+      store.saveAnkiSent(r.sent);
+      const out = { ok: true, sent: cards.length, silent, file };
+      if (process.env.RF_NO_EXTERNAL) {
+        (globalThis.__rfOpened ||= []).push(file);
+        return out;
+      }
+      if (!(await shell.openPath(file))) return out;
+      // Sem o Anki instalado: mostra o arquivo, para importar depois
+      shell.showItemInFolder(file);
+      return { ...out, noAnki: true };
+    } catch (e) {
+      return { error: `Não deu para montar os cards do Anki (${e?.code || e?.message || e}).` };
+    }
+  });
+
   ipcMain.handle("tts:chooseFolder", async () => {
     // RF_PICK_FOLDER: só nos testes automáticos, no lugar da janela de escolher pasta
     let dir = process.env.RF_PICK_FOLDER;

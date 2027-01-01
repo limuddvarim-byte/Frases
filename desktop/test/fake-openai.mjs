@@ -96,7 +96,7 @@ function examples(input) {
     const ex = [...s.ex];
     for (let k = ex.length; k < n + 1; k++) ex.push(`Example ${k + 1} with [[${term}]].`);
     // Um exemplo a mais do que o pedido: o app corta
-    return { d: s.d, ex: ex.slice(0, n + 1) };
+    return { d: s.d, u: def === "(none)" ? `How people use “${term}”.` : "", ex: ex.slice(0, n + 1) };
   };
   const senses = (EXAMPLES[t] || [{ d: `A meaning of “${term}”.`, ex: [] }]).map(fill);
   return { ok: true, why: "none", note: "", senses: def === "(none)" ? senses : [{ ...senses[0], d: def }] };
@@ -168,6 +168,9 @@ function respond(body) {
         : { f, tr: `tradução de “${sel}”`, d: pt ? `Explicação em português de “${sel}” nesta frase.` : `“${sel}” explained in simple English.`, ex: `An example with “${sel}”.` };
     // O formato em inglês não tem tradução
     if (!pt) delete out.tr;
+  } else if (name === "examples_check") {
+    // A conferência das definições: nada a corrigir
+    out = { fix: [], ex: [] };
   } else if (name === "examples") {
     out = examples(input);
   } else if (name === "meaning") {

@@ -46,7 +46,7 @@ public class GptTest {
     /** Identificador de expressões e Selecionador de contexto: o mesmo valor do teste do computador. */
     private static final String CONTEXT_PROMPTS_HASH = "840a04585eea43ee";
     /** Resumo das instruções do gerador de exemplos (o mesmo no teste do computador). */
-    private static final String EXAMPLES_PROMPT_HASH = "7bff660537df4e2d";
+    private static final String EXAMPLES_PROMPT_HASH = "1262ec1cab25acdc", EXAMPLES_CHECK_HASH = "2e06b1d83111d2d7";
 
     private Context ctx;
     private Prefs prefs;
@@ -67,6 +67,8 @@ public class GptTest {
         fake = new FakeOpenAi();
         real = OpenAi.http;
         OpenAi.http = fake;
+        // As novas tentativas vêm na hora
+        Gpt.tryWaits = new long[]{0, 0};
         prefs.resetGptUsage(0);
         prefs.setGptBalance(0);
     }
@@ -76,6 +78,7 @@ public class GptTest {
         PhraseDb db = PhraseDb.get(ctx);
         for (long id : made) db.setStatus(id, Phrase.DELETED, System.currentTimeMillis());
         OpenAi.http = real;
+        Gpt.tryWaits = new long[]{1500, 5000};
         prefs.setExprEnabled(false);
         prefs.setCtxEnabled(false);
         prefs.setCtxLang("pt");
@@ -134,6 +137,8 @@ public class GptTest {
         assertEquals("medium", Gpt.contextCheckAsk("pt").effort);
         assertEquals("low", Gpt.MEANING.effort);
         assertEquals("none", Gpt.EXAMPLES.effort);
+        assertEquals("medium", Gpt.EXAMPLES_TEACH.effort);
+        assertEquals("medium", Gpt.EXAMPLES_CHECK.effort);
         assertEquals(100 + OpenAi.REASONING_ROOM, OpenAi.buildRequest(Gpt.TRANSLATE, "x", 100, "medium").getInt("max_output_tokens"));
     }
 
@@ -373,8 +378,8 @@ public class GptTest {
         } catch (OpenAi.AiException e) {
             assertTrue(e.retry);
         }
-        // Mesmo cortadas, as respostas gastaram tokens
-        assertEquals(2, used.size());
+        // Mesmo cortadas, as respostas gastaram tokens (três tentativas de cada linha)
+        assertEquals(6, used.size());
     }
 
     @Test
@@ -655,8 +660,8 @@ public class GptTest {
         assertEquals(0, result[0]);
         assertEquals(5, result[1]);
         for (Phrase p : list) assertNull(db.find(p.id).tr);
-        // Uma vez cada frase, sem repetir os mesmos pedidos; os tokens das respostas cortadas também contam
-        assertEquals(5, fake.count("/v1/responses"));
+        // Três tentativas de cada frase, com mais espaço a cada vez; os tokens das respostas cortadas também contam
+        assertEquals(15, fake.count("/v1/responses"));
         assertTrue(prefs.gptUsage().calls >= 5);
     }
 
@@ -983,22 +988,23 @@ public class GptTest {
     @Test
     public void examplesPromptMatchesTheComputerAndAsksLittle() throws Exception {
         assertEquals(EXAMPLES_PROMPT_HASH, sha16(Gpt.EXAMPLES_PROMPT));
+        assertEquals(EXAMPLES_CHECK_HASH, sha16(Gpt.EXAMPLES_CHECK_PROMPT));
         // Definição errada, termo que não existe ou definição em português: nenhum exemplo
         assertTrue(Gpt.EXAMPLES_PROMPT.contains("never write examples when there is a problem"));
         assertTrue(Gpt.EXAMPLES_PROMPT.contains("wrong_definition"));
         assertTrue(Gpt.EXAMPLES_PROMPT.contains("from short and easy to long and hard"));
         assertFalse("as instruções vão em inglês", java.util.regex.Pattern.compile("[áéíóúãõç]").matcher(Gpt.EXAMPLES_PROMPT).find());
-        assertEquals("Term: back away\nDefinition: (none)\nExamples per meaning: 5", Gpt.examplesInput("  back   away ", "", 5));
-        assertEquals("Term: pick\nDefinition: to choose\nExamples per meaning: 20", Gpt.examplesInput("pick", "to choose", 99));
-        assertEquals("Term: pick\nDefinition: (none)\nExamples per meaning: 5", Gpt.examplesInput("pick", "", 0));
+        assertEquals("Term: back away\nDefinition: (none)\nExamples per meaning: 5\nLevel: A1", Gpt.examplesInput("  back   away ", "", 5, null));
+        assertEquals("Term: pick\nDefinition: to choose\nExamples per meaning: 20", Gpt.examplesInput("pick", "to choose", 99, "B2"));
+        assertEquals("Term: pick\nDefinition: (none)\nExamples per meaning: 5\nLevel: B2", Gpt.examplesInput("pick", "", 0, "B2"));
         assertEquals(600, Gpt.examplesLimit(5, true));
-        assertEquals(7500, Gpt.examplesLimit(20, false));
+        assertEquals(8220, Gpt.examplesLimit(20, false));
         assertEquals("[\"ok\",\"why\",\"note\",\"senses\"]", Gpt.examplesSchema().getJSONArray("required").toString());
     }
 
     @Test
     public void examplesWithAndWithoutDefinitionComeCutToTheAskedCount() throws Exception {
-        Examples.Result one = Gpt.examples(FakeOpenAi.KEY, "back away", "to move backwards because you are afraid", 3, usage);
+        Examples.Result one = Gpt.examples(FakeOpenAi.KEY, "back away", "to move backwards because you are afraid", 3, "B1", usage);
         assertTrue(one.ok);
         assertEquals(1, one.senses.size());
         assertEquals("a resposta trouxe 4: o app mostra só os 3 pedidos", 3, one.senses.get(0).ex.size());
@@ -1009,33 +1015,100 @@ public class GptTest {
         assertEquals(300 + 3 * 60, body.getInt("max_output_tokens"));
         assertFalse(used.isEmpty());
         // Sem definição: um grupo para cada significado, cada um com a quantidade pedida
-        Examples.Result many = Gpt.examples(FakeOpenAi.KEY, "pick", "", 2, usage);
+        Examples.Result many = Gpt.examples(FakeOpenAi.KEY, "pick", "", 2, "B1", usage);
         assertEquals(3, many.senses.size());
         assertEquals("To choose someone or something from a group.", many.senses.get(0).d);
         assertEquals("To harvest fruit or crops by hand.", many.senses.get(2).d);
         for (Examples.Sense s : many.senses) assertEquals(2, s.ex.size());
-        assertEquals(300 + 6 * 2 * 60, fake.last().body.getInt("max_output_tokens"));
+        // É o ChatGPT que ensina o significado: pensa antes, diz como usar e outro pedido confere
+        for (Examples.Sense s : many.senses) assertEquals("How people use “pick”.", s.u);
+        assertEquals("", one.senses.get(0).u);
+        assertEquals("medium", fake.last().body.getJSONObject("reasoning").getString("effort"));
+        assertEquals(300 + 6 * (2 * 60 + 120) + OpenAi.REASONING_ROOM, fake.last().body.getInt("max_output_tokens"));
+        FakeOpenAi.Call check = fake.calls.get(fake.calls.size() - 1);
+        assertTrue(FakeOpenAi.isCheck(check));
+        assertTrue(check.body.getString("input").startsWith("Term: pick\nLevel: B1\n\nMeaning 1\nd: To choose someone or something from a group.\nu: How people use “pick”.\n1. You can [[pick]] any seat you like.\n2. "));
+    }
+
+    private static Examples.Sense sense(String d) {
+        return new Examples.Sense(d, "uso", Arrays.asList("I [[pick]] it.", "We [[pick]] it."));
+    }
+
+    @Test
+    public void definitionCheckFixesWrongTextsAndDropsMeaningsThatDoNotExist() throws Exception {
+        List<Examples.Sense> got = Examples.fixSenses(Arrays.asList(sense("um"), sense("dois"), sense("três")), new JSONObject(
+                "{\"fix\":[{\"k\":1,\"drop\":false,\"d\":\"To choose.\",\"u\":\"\"},{\"k\":2,\"drop\":true,\"d\":\"\",\"u\":\"\"},{\"k\":9,\"drop\":true,\"d\":\"x\",\"u\":\"x\"}],"
+                        + "\"ex\":[{\"k\":3,\"n\":2,\"s\":\"They [[picked]] apples.\"},{\"k\":3,\"n\":7,\"s\":\"x\"},{\"k\":1,\"n\":1,\"s\":\" \"}]}"));
+        assertEquals(2, got.size());
+        assertEquals("To choose.", got.get(0).d);
+        assertEquals("uso", got.get(0).u);
+        assertEquals("I [[pick]] it.", got.get(0).ex.get(0));
+        assertEquals("três", got.get(1).d);
+        assertEquals(Arrays.asList("I [[pick]] it.", "They [[picked]] apples."), got.get(1).ex);
+        // Nunca fica sem nenhum significado
+        assertEquals(1, Examples.fixSenses(Arrays.asList(sense("um")), new JSONObject("{\"fix\":[{\"k\":1,\"drop\":true,\"d\":\"\",\"u\":\"\"}]}")).size());
+    }
+
+    /** O que passa sozinho é pedido de novo; a resposta que não coube volta com mais espaço; chave errada não repete. */
+    @Test
+    public void translationThatFailedForAWhileIsAskedAgain() throws Exception {
+        JSONObject oi = new JSONObject("{\"l\":[{\"i\":7,\"t\":\"Oi.\",\"c\":[{\"e\":\"Hi.\",\"p\":\"Oi.\",\"x\":0}],\"n\":[]}]}");
+        Scripted good = new Scripted(oi);
+        List<Integer> limits = new ArrayList<>();
+        ElevenLabs.Reply[] first = new ElevenLabs.Reply[3];
+        OpenAi.http = (method, url, key, json) -> {
+            try {
+                JSONObject b = new JSONObject(json);
+                if (b.getJSONObject("text").getJSONObject("format").getString("name").equals("gloss")) {
+                    limits.add(b.getInt("max_output_tokens"));
+                    int k = limits.size() - 1;
+                    if (k < first.length && first[k] != null) return first[k];
+                }
+            } catch (org.json.JSONException e) {
+                throw new IllegalStateException(e);
+            }
+            return good.send(method, url, key, json);
+        };
+        ElevenLabs.Reply busy = new ElevenLabs.Reply(429, "{}".getBytes(StandardCharsets.UTF_8));
+        first[0] = first[1] = busy;
+        // Uma linha só: vale mesmo com outro número
+        assertEquals("Oi.", Gloss.wholeTranslation(Gpt.translateLines(FakeOpenAi.KEY, Arrays.asList("Hi."), null, "B2", null).get(0).c));
+        assertEquals(3, limits.size());
+        limits.clear();
+        first[0] = new ElevenLabs.Reply(200, "{\"status\":\"incomplete\",\"incomplete_details\":{\"reason\":\"max_output_tokens\"},\"output\":[]}".getBytes(StandardCharsets.UTF_8));
+        first[1] = null;
+        assertNotNull(Gpt.translateLines(FakeOpenAi.KEY, Arrays.asList("Hi."), null, "B2", null).get(0));
+        assertEquals(OpenAi.REASONING_ROOM, limits.get(1) - limits.get(0));
+        limits.clear();
+        first[0] = new ElevenLabs.Reply(401, "{\"error\":{\"code\":\"invalid_api_key\"}}".getBytes(StandardCharsets.UTF_8));
+        try {
+            Gpt.translateLines(FakeOpenAi.KEY, Arrays.asList("Hi."), null, "B2", null);
+            fail();
+        } catch (OpenAi.AiException e) {
+            assertTrue(e.keyProblem);
+        }
+        assertEquals(1, limits.size());
     }
 
     @Test
     public void wrongOrPortugueseDefinitionOrUnknownTermGiveNoExamples() throws Exception {
-        Examples.Result wrong = Gpt.examples(FakeOpenAi.KEY, "pick", "to cook food in an oven", 3, usage);
+        Examples.Result wrong = Gpt.examples(FakeOpenAi.KEY, "pick", "to cook food in an oven", 3, "B1", usage);
         assertFalse(wrong.ok);
         assertEquals("wrong_definition", wrong.why);
         assertTrue(wrong.senses.isEmpty());
         assertEquals("Essa definição não está certa para “pick”. Os exemplos não foram gerados, para você não aprender errado.", wrong.error);
         assertEquals("“Pick” means to choose or select, not to cook food in an oven.", wrong.note);
-        Examples.Result pt = Gpt.examples(FakeOpenAi.KEY, "back away", "se afastar de algo com medo", 3, usage);
+        Examples.Result pt = Gpt.examples(FakeOpenAi.KEY, "back away", "se afastar de algo com medo", 3, "B1", usage);
         assertEquals("not_english", pt.why);
         assertTrue(pt.error.startsWith("Escreva em inglês"));
-        Examples.Result unknown = Gpt.examples(FakeOpenAi.KEY, "blorfing", "", 3, usage);
+        Examples.Result unknown = Gpt.examples(FakeOpenAi.KEY, "blorfing", "", 3, "B1", usage);
         assertEquals("unknown_term", unknown.why);
         assertTrue(unknown.error.startsWith("“blorfing” não parece uma palavra"));
         // Antes de pedir: termo vazio ou grande demais (nada vai para a OpenAI)
         int before = fake.count("/v1/responses");
-        assertThrowsMessage("Escreva uma palavra", () -> Gpt.examples(FakeOpenAi.KEY, "   ", "", 3, usage));
-        assertThrowsMessage("até 80 letras", () -> Gpt.examples(FakeOpenAi.KEY, new String(new char[81]).replace('\0', 'x'), "", 3, usage));
-        assertThrowsMessage("até 300 letras", () -> Gpt.examples(FakeOpenAi.KEY, "pick", new String(new char[301]).replace('\0', 'y'), 3, usage));
+        assertThrowsMessage("Escreva uma palavra", () -> Gpt.examples(FakeOpenAi.KEY, "   ", "", 3, "B1", usage));
+        assertThrowsMessage("até 80 letras", () -> Gpt.examples(FakeOpenAi.KEY, new String(new char[81]).replace('\0', 'x'), "", 3, "B1", usage));
+        assertThrowsMessage("até 300 letras", () -> Gpt.examples(FakeOpenAi.KEY, "pick", new String(new char[301]).replace('\0', 'y'), 3, "B1", usage));
         assertEquals(before, fake.count("/v1/responses"));
     }
 
@@ -1147,6 +1220,8 @@ public class GptTest {
     /** OpenAI de mentira que devolve, a cada pedido de tradução, a próxima resposta da lista (null = sem internet). */
     private static final class Scripted implements OpenAi.Http {
         final List<JSONObject> answers;
+        /** O que a conferência do sentido diz. */
+        boolean fine = true;
         final List<String> asked = new ArrayList<>(), checked = new ArrayList<>();
 
         Scripted(JSONObject... answers) {
@@ -1160,7 +1235,7 @@ public class GptTest {
                 // A conferência do sentido: está tudo certo
                 boolean check = body.getJSONObject("text").getJSONObject("format").getString("name").equals("gloss_check");
                 (check ? checked : asked).add(body.getString("input"));
-                JSONObject next = check ? new JSONObject().put("ok", true).put("why", "").put("fix", new JSONArray())
+                JSONObject next = check ? new JSONObject().put("ok", fine).put("why", fine ? "" : "it stops at die.").put("fix", new JSONArray())
                         : answers.get(Math.min(asked.size() - 1, answers.size() - 1));
                 if (next == null) throw new java.io.IOException("offline");
                 JSONObject resp = new JSONObject().put("status", "completed")
@@ -1261,6 +1336,7 @@ public class GptTest {
 
     @Test
     public void onePhraseWithErrorDoesNotStopTheOthers() throws Exception {
+        Gpt.tryWaits = new long[0];
         OpenAi.http = new Scripted(null, answer("Oi.", blocks("Hi.", "Oi.")));
         List<Gpt.Translated> got = Gpt.translateLines(FakeOpenAi.KEY, Arrays.asList("Hi.", "Hi."), null, "B2", null);
         // As duas vão ao mesmo tempo: uma (qualquer uma) falhou
@@ -1270,10 +1346,16 @@ public class GptTest {
     @Test
     public void translationStillCutStaysUntranslated() throws Exception {
         JSONObject cut = answer("Eles estão prestes a morrer.", dieBlocks(2));
+        Gpt.tryWaits = new long[0];
         Scripted s = new Scripted(cut);
+        s.fine = false;
         OpenAi.http = s;
         assertNull(Gpt.translateLines(FakeOpenAi.KEY, Arrays.asList(DIE), null, "B2", null).get(0));
         assertEquals(1 + Gpt.TRANSLATE_RETRIES, s.asked.size());
+        assertEquals("só a última vai para a conferência", 1, s.checked.size());
+        // Parecia cortada (bem mais curta), mas a conferência diz que a frase natural diz tudo: fica
+        OpenAi.http = new Scripted(answer("Ei, vamos!", blocks("Hey, hey.", "Ei,")));
+        assertEquals("Ei, vamos!", Gloss.wholeTranslation(Gpt.translateLines(FakeOpenAi.KEY, Arrays.asList("Hey, hey. Come on, everybody. Let's get going."), null, "B2", null).get(0).c));
         // Na segunda tentativa a internet caiu: fica o melhor que já veio (os blocos, sem a frase natural cortada)
         Scripted s2 = new Scripted(answer("Eles estão prestes a morrer.", dieBlocks(4)), null);
         OpenAi.http = s2;

@@ -328,6 +328,19 @@ public final class Prefs {
         s.edit().putString("auto_queue", sb.toString()).apply();
     }
 
+    /** Último envio ao Anki: uid da frase → [resumo do card, hora]. */
+    org.json.JSONObject ankiSent() {
+        try {
+            return new org.json.JSONObject(s.getString("anki_sent", "{}"));
+        } catch (org.json.JSONException e) {
+            return new org.json.JSONObject();
+        }
+    }
+
+    void setAnkiSent(org.json.JSONObject o) {
+        s.edit().putString("anki_sent", o.toString()).apply();
+    }
+
     public boolean translateOn() {
         return translateEnabled() && hasGptKey();
     }

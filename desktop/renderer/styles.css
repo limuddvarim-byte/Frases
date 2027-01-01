@@ -957,19 +957,12 @@ body.ctx-on .card .gp, body.ctx-on .card .glit, body.ctx-on .card .gl-full, body
 .ctx-dialog .actions-row { margin-top: 12px; }
 
 /* ---------- Gerador de exemplos de uso ---------- */
-.list-head .ex-btn {
-  align-self: center; display: inline-flex; align-items: center; gap: 6px; flex: none;
-  height: 30px; padding: 0 12px 0 10px; border: 0; border-radius: 99px; cursor: pointer;
-  background: var(--blue-tint); color: var(--blue); font-size: 12.5px; font-weight: 600; white-space: nowrap;
-  transition: background-color 0.2s, transform 0.15s var(--ease);
-}
-.list-head .ex-btn:hover { background: var(--blue-sel); }
-.list-head .ex-btn:active { transform: scale(0.97); }
+.list-head .ex-btn, .list-head .anki-btn { width: 30px; height: 30px; border-radius: 9px; align-self: center; margin-left: -4px; flex: none; }
+.list-head .ex-btn { color: var(--blue); }
+.list-head .ex-btn .ic { width: 19px; height: 19px; }
+.list-head .ex-btn:hover, .list-head .anki-btn:hover { background: var(--blue-tint); color: var(--blue); }
 .list-head .ex-btn:not([hidden]) { animation: popIn 0.22s var(--ease) both; }
-@media (max-width: 1080px) {
-  .list-head .ex-btn { width: 30px; padding: 0; justify-content: center; }
-  .list-head .ex-btn span { display: none; }
-}
+.anki-ic { width: 22px; height: 22px; display: block; }
 .dialog.ex-dialog { width: min(520px, 100%); padding: 20px 22px 22px; display: flex; flex-direction: column; }
 .dialog.ex-dialog.showing { width: min(640px, 100%); max-height: min(680px, calc(100vh - 48px)); overflow: hidden; }
 .ex-dialog .ex-head { display: flex; align-items: center; gap: 8px; color: var(--blue); margin: -4px -6px 14px 0; }
@@ -999,8 +992,12 @@ body.ctx-on .card .gp, body.ctx-on .card .glit, body.ctx-on .card .gl-full, body
 .ex-back { gap: 4px; padding: 0 10px 0 6px; }
 .ex-term { color: var(--ink); font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ex-list { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 4px 6px 0; }
-.ex-sense { margin: 14px 0 6px !important; color: var(--muted) !important; font-size: 12.5px; font-weight: 600; line-height: 1.4 !important; }
-.ex-sense:first-child { margin-top: 2px !important; }
+.ex-sense { margin: 20px 0 8px; padding: 10px 12px; border-radius: 12px; background: var(--surface); }
+.ex-sense:first-child { margin-top: 2px; }
+.ex-sense p { margin: 0; }
+.ex-sense-k { color: var(--muted); font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.ex-sense .ex-sense-d { margin-top: 2px; color: var(--ink); font-size: 15px; font-weight: 600; line-height: 1.45; }
+.ex-sense .ex-sense-u { margin-top: 4px; color: var(--ink2); font-size: 13.5px; line-height: 1.5; }
 .ex-ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .ex-item { display: flex; gap: 4px; padding: 7px 10px; border-radius: 10px; cursor: pointer; line-height: 1.55; font-size: 15.5px; transition: background-color 0.15s; }
 .ex-item:hover, .ex-item:focus-visible { background: var(--surface); outline: none; }

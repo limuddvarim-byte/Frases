@@ -68,7 +68,7 @@ public class ExamplesActivity extends AppCompatActivity {
         resultsList = findViewById(R.id.resultsList);
 
         // "Definição (em inglês, opcional)": o que está entre parênteses mais fraco
-        SpannableStringBuilder def = new SpannableStringBuilder("Definição (em inglês, opcional)");
+        SpannableStringBuilder def = new SpannableStringBuilder("Definição (em inglês, opcional: sem ela, o app ensina os significados)");
         def.setSpan(new ForegroundColorSpan(Ui.color(this, R.color.muted)), 10, def.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         def.setSpan(new StyleSpan(android.graphics.Typeface.ITALIC), 10, def.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         ((TextView) findViewById(R.id.defLabel)).setText(def);
@@ -202,7 +202,27 @@ public class ExamplesActivity extends AppCompatActivity {
         termInput.setSelection(termInput.getText().length());
     }
 
-    /** Só os exemplos. Sem definição: o significado (em inglês, curto) em cima de cada grupo. */
+    /** "Meaning 1", a definição em destaque e como usar. */
+    private CharSequence senseText(String label, Examples.Sense s) {
+        SpannableStringBuilder b = new SpannableStringBuilder(label.toUpperCase(java.util.Locale.ROOT));
+        b.setSpan(new ForegroundColorSpan(Ui.color(this, R.color.muted)), 0, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setSpan(new android.text.style.RelativeSizeSpan(0.8f), 0, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setSpan(new StyleSpan(android.graphics.Typeface.BOLD), 0, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        int a = b.append('\n').length();
+        b.append(s.d);
+        b.setSpan(new ForegroundColorSpan(Ui.color(this, R.color.ink)), a, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setSpan(new android.text.style.RelativeSizeSpan(1.1f), a, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setSpan(new StyleSpan(android.graphics.Typeface.BOLD), a, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (!s.u.isEmpty()) {
+            a = b.append('\n').length();
+            b.append("How to use it: ");
+            b.setSpan(new StyleSpan(android.graphics.Typeface.BOLD), a, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            b.append(s.u);
+        }
+        return b;
+    }
+
+    /** Só os exemplos. Sem definição: em cima de cada grupo, o significado ensinado (em inglês) e como usar. */
     private void showResults(String term, boolean hasDef, Examples.Result got) {
         showing = true;
         resultsList.removeAllViews();
@@ -213,13 +233,18 @@ public class ExamplesActivity extends AppCompatActivity {
         for (Examples.Sense s : got.senses) {
             if (!hasDef && !s.d.isEmpty()) {
                 TextView h = new TextView(this);
-                h.setText(s.d);
-                h.setTextColor(muted);
-                h.setTextSize(13);
-                h.setTypeface(androidx.core.content.res.ResourcesCompat.getFont(this, R.font.inter_semibold));
-                h.setPadding(Ui.dp(this, 10), Ui.dp(this, first ? 4 : 18), Ui.dp(this, 10), Ui.dp(this, 4));
+                h.setText(senseText(got.senses.size() > 1 ? "Meaning " + (got.senses.indexOf(s) + 1) : "Meaning", s));
+                h.setTextColor(Ui.color(this, R.color.ink2));
+                h.setTextSize(14);
+                h.setLineSpacing(0, 1.2f);
+                h.setTypeface(androidx.core.content.res.ResourcesCompat.getFont(this, R.font.inter));
+                h.setBackgroundResource(R.drawable.bg_note);
+                h.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
                 h.setTag("sense");
-                resultsList.addView(h);
+                LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                hp.topMargin = Ui.dp(this, first ? 4 : 20);
+                hp.bottomMargin = Ui.dp(this, 4);
+                resultsList.addView(h, hp);
             }
             first = false;
             for (int i = 0; i < s.ex.size(); i++) resultsList.addView(exampleRow(i + 1, s.ex.get(i), term, mark, color, muted));
