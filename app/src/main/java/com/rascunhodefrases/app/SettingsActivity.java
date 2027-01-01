@@ -56,7 +56,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
     private TextView exMarkValue, exColorValue, exPreview;
     private View exColorDot;
     private TextView goalValue, lockAfterValue, apiKeyValue, ctxLangValue, levelValue, levelSub, fixerValue, fixerSub, gptUsedSub, gptBalanceValue, gptLeftSub, bioSub, versionText, updateSub, elevenKeyValue, voiceValue, audioFolderValue;
-    private MaterialSwitch switchLock, switchBio, switchTranslate, switchTranslateAuto, switchDefine, switchExpr, switchCtx, switchExamples, switchMerge, switchAnim, switchTts, switchWordHighlight;
+    private MaterialSwitch switchLock, switchBio, switchTranslate, switchTranslateAuto, switchDefine, switchParts, switchExpr, switchCtx, switchExamples, switchMerge, switchAnim, switchTts, switchWordHighlight;
     private PhraseAudio audio;
     /** Ligando o áudio: a chave e a voz ainda estão sendo pedidas, o botão fica ligado enquanto isso. */
     private boolean ttsSetup;
@@ -93,6 +93,7 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         gptLeftSub = findViewById(R.id.gptLeftSub);
         switchTranslate = findViewById(R.id.switchTranslate);
         switchDefine = findViewById(R.id.switchDefine);
+        switchParts = findViewById(R.id.switchParts);
         switchTranslateAuto = findViewById(R.id.switchTranslateAuto);
         switchExpr = findViewById(R.id.switchExpr);
         switchCtx = findViewById(R.id.switchCtx);
@@ -218,6 +219,15 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
                 return;
             }
             setDefine(on);
+        });
+        rowToggles(R.id.rowParts, switchParts);
+        switchParts.setOnCheckedChangeListener((b, on) -> {
+            if (binding) return;
+            if (on && !prefs.hasGptKey()) {
+                showApiKeyDialog(() -> setParts(true));
+                return;
+            }
+            setParts(on);
         });
         rowToggles(R.id.rowTranslateAuto, switchTranslateAuto);
         switchTranslateAuto.setOnCheckedChangeListener((b, on) -> {
@@ -377,8 +387,10 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
         switchTranslate.setChecked(prefs.translateOn());
         switchTranslateAuto.setChecked(prefs.translateAuto());
         switchDefine.setChecked(prefs.defineOn());
+        switchParts.setChecked(prefs.partsOn());
         StringBuilder learn = new StringBuilder("Nível ").append(prefs.level());
         if (prefs.defineOn()) learn.append(" · definição em inglês");
+        if (prefs.partsOn()) learn.append(" · estrutura em partes");
         if (prefs.translateOn()) learn.append(prefs.translateAuto() ? " · tradução automática" : " · tradução");
         if (prefs.exprOn()) learn.append(" · identificador");
         if (prefs.ctxOn()) learn.append(" · selecionador");
@@ -799,18 +811,29 @@ public class SettingsActivity extends AppCompatActivity implements SyncManager.L
     }
 
     private void setDefine(boolean on) {
-        boolean hadAuto = prefs.translateAuto();
+        boolean hadAuto = prefs.translateAuto(), hadParts = prefs.partsOn();
         prefs.setDefineEnabled(on);
         Ui.pill(this, !prefs.defineOn() ? "Definição em inglês desligada"
                 : hadAuto ? "Definição em inglês ligada · a tradução automática foi desligada"
+                : hadParts ? "Definição em inglês ligada · a estrutura em partes (inglês) foi desligada"
                 : "Definição em inglês ligada · as frases novas vêm explicadas em inglês", R.drawable.ic_book);
         bind();
     }
 
+    private void setParts(boolean on) {
+        boolean hadAuto = prefs.translateAuto(), hadDef = prefs.defineOn();
+        prefs.setPartsEnabled(on);
+        Ui.pill(this, !prefs.partsOn() ? "Estrutura em partes (inglês) desligada"
+                : hadAuto ? "Estrutura em partes (inglês) ligada · a tradução automática foi desligada"
+                : hadDef ? "Estrutura em partes (inglês) ligada · a definição em inglês foi desligada"
+                : "Estrutura em partes (inglês) ligada · as frases novas vêm explicadas em inglês", R.drawable.ic_layers);
+        bind();
+    }
+
     private void setTranslateAuto(boolean on) {
-        boolean hadDef = prefs.defineOn();
+        boolean hadDef = prefs.defineOn(), hadParts = prefs.partsOn();
         prefs.setTranslateAuto(on);
-        Ui.pill(this, prefs.translateAuto() && hadDef ? "Tradução automática ligada · a definição em inglês foi desligada" : prefs.translateAuto() ? "Tradução automática ligada · toda frase nova já vem com a tradução linha a linha" : "Tradução automática desligada", R.drawable.ic_translate);
+        Ui.pill(this, prefs.translateAuto() && hadDef ? "Tradução automática ligada · a definição em inglês foi desligada" : prefs.translateAuto() && hadParts ? "Tradução automática ligada · a estrutura em partes (inglês) foi desligada" : prefs.translateAuto() ? "Tradução automática ligada · toda frase nova já vem com a tradução linha a linha" : "Tradução automática desligada", R.drawable.ic_translate);
         bind();
     }
 

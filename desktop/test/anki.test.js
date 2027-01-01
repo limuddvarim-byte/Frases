@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
-import { cardOf, exampleCard, cleanDeck, deckId, installedDecks, frontHtml, stampCards, buildPackage, collectionJson, DECK, DECK_ID, MODEL_ID } from "../main/anki.js";
+import { backHtml, cardOf, exampleCard, cleanDeck, deckId, installedDecks, frontHtml, stampCards, buildPackage, collectionJson, DECK, DECK_ID, MODEL_ID } from "../main/anki.js";
 
 const TEXT = "I gotta take off <now>,\nsee ya!";
 const at = (w) => [TEXT.indexOf(w), TEXT.indexOf(w) + w.length];
@@ -40,14 +40,30 @@ test("card: a formatação da frase, o áudio no fim e só a tradução atrás",
   assert.equal(cardOf(PHRASE).front, HTML);
 });
 
+// Os mesmos cards no celular (AnkiLogicTest.expressionsAreStrongOnBothSides)
+test("card: as expressões da tradução ficam em negrito e sublinhadas nos dois lados", () => {
+  const text = "You gotta turn it down, pal!";
+  const tr = [{ e: "You gotta", p: "Você tem que", x: 0 }, { e: "turn it down,", p: "recusar", x: 1 }, { e: "pal!", p: "amigo", x: 0 }, { t: "Amigo, você tem que recusar & já!" }];
+  const p = { id: "u", content: JSON.stringify({ t: text, s: [["i", 10, 14]] }), plain: text, tr };
+  assert.deepEqual(cardOf(p, "a.mp3"), {
+    guid: "u",
+    front: "You gotta <b><i><u>turn</u></i></b><b><u> it down</u></b>, pal! [sound:a.mp3]",
+    back: "Amigo, você tem que <b><u>recusar</u></b> &amp; já!",
+  });
+  // Tradução antiga, sem a frase natural
+  assert.equal(backHtml(tr.slice(0, 3)), "Você tem que <b><u>recusar</u></b> amigo");
+  // O português em pedaços separados: cada um destacado
+  assert.equal(backHtml([{ e: "let down", p: "deixou … na mão", x: 1 }, { e: "me", p: "me", x: 0 }, { t: "Deixou-me na mão." }]), "<b><u>Deixou</u></b>-me <b><u>na mão</u></b>.");
+});
+
 // O mesmo card no celular (AnkiLogicTest.exampleCardHasTheDefinitionWithThePronunciation)
 test("exemplo de uso: a expressão destacada e o áudio na frente; a pronúncia e a definição atrás", () => {
-  const e = { term: "back away", ex: "He [[backed away]] from the <snake>.", p: "/ˌbæk əˈweɪ/", d: "To move backward & go." };
+  const e = { term: "back away", ex: "He [[backed away]] from the <snake>.", c: "phrasal verb", p: "/ˌbæk əˈweɪ/", d: "To move backward & go." };
   const c = exampleCard(e, "u", "a.mp3");
   assert.deepEqual(c, {
     guid: "ex-46994b811c8011816ea5",
     front: "He <u>backed away</u> from the &lt;snake&gt;. [sound:a.mp3]",
-    back: '<div><b>back away</b> <span style="color: rgb(120, 126, 138)">/ˌbæk əˈweɪ/</span></div><div style="margin-top: 10px">To move backward &amp; go.</div>',
+    back: '<div><b>back away</b> <span style="color: rgb(120, 126, 138)">/ˌbæk əˈweɪ/</span> <i style="color: rgb(120, 126, 138)">phrasal verb</i></div><div style="margin-top: 10px">To move backward &amp; go.</div>',
   });
   assert.match(exampleCard(e, "b", "a.mp3").front, /^He <b>backed away<\/b> from/);
 });

@@ -88,6 +88,11 @@ final class AnkiPackage {
 
     /** A frase em HTML, com a formatação do app (negrito, itálico, sublinhado, riscado, cores e tamanho). */
     static String frontHtml(String content) {
+        return frontHtml(content, new ArrayList<>());
+    }
+
+    /** marks = {a, b}: o que também vai em negrito e sublinhado. */
+    private static String frontHtml(String content, List<int[]> marks) {
         String text = SpanCodec.plain(content);
         int n = text.length();
         Style[] st = new Style[n];
@@ -117,6 +122,7 @@ final class AnkiPackage {
                 }
             }
         }
+        for (int[] m : marks) for (int k = Math.max(0, m[0]); k < Math.min(n, m[1]); k++) st[k].b = st[k].u = true;
         StringBuilder html = new StringBuilder();
         for (int a = 0; a < n; ) {
             int b = a + 1;
@@ -142,14 +148,63 @@ final class AnkiPackage {
         return p.tr == null ? "" : Gloss.fullTranslation(Gpt.chunksFrom(p.tr));
     }
 
+    /** Onde ficam as expressões na frase em inglês: {a, b}, sem a pontuação das pontas. */
+    private static List<int[]> expressionMarks(String content, List<Gpt.Chunk> chunks) {
+        String text = SpanCodec.plain(content);
+        List<int[]> out = new ArrayList<>();
+        List<Gloss.Part> parts = Gloss.align(text, chunks);
+        if (parts == null) return out;
+        for (Gloss.Part s : parts) {
+            if (!s.x) continue;
+            int a = s.start, b = s.end;
+            while (a < b && !Character.isLetterOrDigit(text.charAt(a))) a++;
+            while (b > a && !Character.isLetterOrDigit(text.charAt(b - 1))) b--;
+            if (a < b) out.add(new int[]{a, b});
+        }
+        return out;
+    }
+
+    private static String strong(String t) {
+        return "<b><u>" + escape(t) + "</u></b>";
+    }
+
+    /** A tradução em HTML, com o português de cada expressão também em negrito e sublinhado. */
+    static String backHtml(List<Gpt.Chunk> chunks) {
+        if (chunks == null) return "";
+        List<Gpt.Chunk> blocks = new ArrayList<>();
+        for (Gpt.Chunk c : chunks) if (!c.whole) blocks.add(c);
+        String t = Gloss.wholeTranslation(chunks);
+        if (t.isEmpty()) {
+            // Traduções antigas, sem a frase natural: o português de cada bloco
+            List<String> ps = new ArrayList<>();
+            for (Gpt.Chunk c : blocks) {
+                String p = c.p.trim();
+                if (!p.isEmpty()) ps.add(c.x && !Gloss.isDash(p) ? strong(p) : escape(p));
+            }
+            return String.join(" ", ps);
+        }
+        List<int[]> spans = new ArrayList<>();
+        Gloss.Placed placed = Gloss.placePieces(chunks);
+        for (int i = 0; placed != null && i < placed.blocks.size(); i++) if (blocks.get(i).x) spans.addAll(placed.blocks.get(i).spans);
+        spans.sort((x, y) -> x[0] - y[0]);
+        StringBuilder html = new StringBuilder();
+        int cur = 0;
+        for (int[] s : spans) {
+            html.append(escape(t.substring(cur, s[0]))).append(strong(t.substring(s[0], s[1])));
+            cur = s[1];
+        }
+        return html.append(escape(t.substring(cur))).toString();
+    }
+
     /** O card de uma frase traduzida. audio = o nome do mp3 no Anki ("" = sem áudio). */
     static Card cardOf(Phrase p, String audio) {
-        return new Card(p.uid, frontHtml(p.content) + (audio.isEmpty() ? "" : " [sound:" + audio + "]"), escape(translation(p)));
+        List<Gpt.Chunk> tr = p.tr == null ? null : Gpt.chunksFrom(p.tr);
+        return new Card(p.uid, frontHtml(p.content, expressionMarks(p.content, tr)) + (audio.isEmpty() ? "" : " [sound:" + audio + "]"), backHtml(tr));
     }
 
     /**
      * O card de um exemplo de uso: na frente, o exemplo com a expressão em negrito ou sublinhada e o áudio; atrás,
-     * a expressão com a transcrição fonética e, embaixo, a definição em inglês.
+     * a expressão com a transcrição fonética e a classe ("adjective") e, embaixo, a definição em inglês.
      */
     static Card exampleCard(String term, String ex, Examples.Sense s, String mark, String audio) {
         String tag = "b".equals(mark) ? "b" : "u";
@@ -157,7 +212,8 @@ final class AnkiPackage {
         for (Examples.Seg g : Examples.segments(ex, term)) {
             front.append(g.m ? "<" + tag + ">" + escape(g.t) + "</" + tag + ">" : escape(g.t));
         }
-        String back = "<div><b>" + escape(term) + "</b>" + (s.p.isEmpty() ? "" : " <span style=\"color: rgb(120, 126, 138)\">" + escape(s.p) + "</span>") + "</div>"
+        String back = "<div><b>" + escape(term) + "</b>" + (s.p.isEmpty() ? "" : " <span style=\"color: rgb(120, 126, 138)\">" + escape(s.p) + "</span>")
+                + (s.c.isEmpty() ? "" : " <i style=\"color: rgb(120, 126, 138)\">" + escape(s.c) + "</i>") + "</div>"
                 + "<div style=\"margin-top: 10px\">" + escape(s.d) + "</div>";
         // O mesmo exemplo é sempre o mesmo card, nos dois apps
         String guid = "ex-" + sha1(term.toLowerCase(Locale.ROOT) + "\u001f" + Examples.plain(ex)).substring(0, 20);

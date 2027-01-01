@@ -258,7 +258,7 @@ final class FakeOpenAi implements OpenAi.Http {
             JSONArray out = new JSONArray();
             // Um exemplo a mais do que o pedido: o app corta
             for (int k = 0; k < n + 1; k++) out.put(k < ex.length() ? ex.getString(k) : "Example " + (k + 1) + " with [[" + term + "]].");
-            senses.put(new JSONObject().put("d", def.equals("(none)") ? s.getString("d") : def)
+            senses.put(new JSONObject().put("c", t.contains(" ") ? "phrasal verb" : "verb").put("d", def.equals("(none)") ? s.getString("d") : def)
                     .put("p", t.equals("pick") ? "/pɪk/" : t.equals("back away") ? "/ˌbæk əˈweɪ/" : "[tɜrm]")
                     .put("u", def.equals("(none)") ? "How people use “" + term + "”." : "").put("ex", out));
             if (!def.equals("(none)")) break;
@@ -305,7 +305,14 @@ final class FakeOpenAi implements OpenAi.Http {
             Matcher w = Pattern.compile("[\\p{L}\\p{N}'’]+").matcher(line);
             while (w.find()) n.put(new JSONObject().put("w", w.group()).put("d", "Definition of " + w.group() + "."));
             out = new JSONObject().put("s", "").put("m", "Easier: " + line).put("n", n);
-        } else if (name.equals("define_check")) {
+        } else if (name.equals("parts")) {
+            // Estrutura em partes: "take off" é uma parte só; o resto, palavra por palavra
+            Matcher l = Pattern.compile("(?m)^Line: (.*)$").matcher(input);
+            Matcher w = Pattern.compile("take off|[\\p{L}\\p{N}'’]+").matcher(l.find() ? l.group(1).replace("**", "") : "");
+            JSONArray n = new JSONArray();
+            while (w.find()) n.put(new JSONObject().put("w", w.group()).put("k", w.group().equals("take off") ? "phrasal verb" : "word").put("d", "About " + w.group() + "."));
+            out = new JSONObject().put("s", "").put("n", n);
+        } else if (name.equals("define_check") || name.equals("parts_check")) {
             out = new JSONObject().put("ok", true).put("why", "").put("fix", new JSONArray());
         } else if (name.equals("grammar")) {
             Matcher m = Pattern.compile("(?m)^Marked: (.*)$").matcher(input);

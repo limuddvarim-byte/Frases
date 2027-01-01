@@ -38,6 +38,8 @@ const DEFAULT_SETTINGS = {
   ttsAudioDir: "",
   // Aba de treino: frases escondidas (só os áudios) e quantas vezes tocar cada frase (id → 2 a 10)
   trainHideText: false,
+  // Os contadores e a meta do dia escondidos (fica só a barra que mostra de novo)
+  statsHidden: false,
   trainRepeats: {},
   // Função de teste: na aba de treino, destaca a palavra que o áudio está falando
   wordHighlight: false,
@@ -47,6 +49,8 @@ const DEFAULT_SETTINGS = {
   translateAuto: false,
   // Definição em inglês: as frases novas vêm com as definições em inglês, no lugar da tradução em português
   defineEnabled: false,
+  // Explicar estrutura em partes: as frases novas vêm com cada termo, expressão e colocação explicados em inglês
+  partsEnabled: false,
   // As frases novas que ainda esperam a tradução automática (só o autoqueue.js mexe)
   translateQueue: [],
   // Último envio ao Anki: id da frase → [resumo do card, hora] (só o main.js mexe)
@@ -317,7 +321,7 @@ export class Store {
       else if (k === "copyMode") s.copyMode = v === "rich" ? "rich" : "chat";
       else if (OWN.has(k)) continue; // só pelos próprios métodos
       else if (k === "ttsEnabled") s.ttsEnabled = !!v && !!s.ttsVoiceId;
-      else if (k === "trainHideText" || k === "wordHighlight") s[k] = !!v;
+      else if (k === "trainHideText" || k === "statsHidden" || k === "wordHighlight") s[k] = !!v;
       else if (k === "trainRepeats") s.trainRepeats = cleanRepeats(v);
       else if (k === "ctxLang") s.ctxLang = explainLang(v);
       else if (k === "level") s.level = cleanLevel(v);
@@ -347,11 +351,16 @@ export class Store {
         if (s.translateAuto) {
           s.translateEnabled = true;
           s.defineEnabled = false;
+          s.partsEnabled = false;
         }
       } else if (k === "defineEnabled") {
         s.defineEnabled = !!v;
         // As frases novas vêm em inglês: a tradução automática para o português para
-        if (s.defineEnabled) s.translateAuto = false;
+        if (s.defineEnabled) s.translateAuto = s.partsEnabled = false;
+      } else if (k === "partsEnabled") {
+        s.partsEnabled = !!v;
+        // Só um jeito de explicar as frases novas de cada vez
+        if (s.partsEnabled) s.translateAuto = s.defineEnabled = false;
       }
       else s[k] = v;
     }

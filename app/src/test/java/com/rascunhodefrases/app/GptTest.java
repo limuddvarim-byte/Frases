@@ -46,7 +46,7 @@ public class GptTest {
     /** Identificador de expressões e Selecionador de contexto: o mesmo valor do teste do computador. */
     private static final String CONTEXT_PROMPTS_HASH = "840a04585eea43ee";
     /** Resumo das instruções do gerador de exemplos (o mesmo no teste do computador). */
-    private static final String EXAMPLES_PROMPT_HASH = "7fc1895ff24f1894", EXAMPLES_CHECK_HASH = "64b142fb68bbc609";
+    private static final String EXAMPLES_PROMPT_HASH = "83bd2810933cb400", EXAMPLES_CHECK_HASH = "3e81714ff59bf679";
 
     private Context ctx;
     private Prefs prefs;
@@ -778,6 +778,22 @@ public class GptTest {
     }
 
     @Test
+    public void partsComeWithTheirKindAndThePromptsMatchTheComputer() throws Exception {
+        assertEquals("2cee7011dae48104", sha16(Gpt.PARTS_PROMPT + "\n---\n" + Gpt.PARTS_CHECK_PROMPT));
+        List<Gpt.Note> n = Gpt.partsLines(FakeOpenAi.KEY, java.util.Collections.singletonList("We take off soon."), "A1", usage).get(0).n;
+        assertEquals(3, n.size());
+        assertEquals("take off", n.get(1).w);
+        assertEquals("phrasal verb", n.get(1).k);
+        String json = Gpt.notesJson(n).toString();
+        assertTrue(Gpt.isDefinition(json));
+        assertTrue(Gpt.isParts(json));
+        assertEquals("continua depois da sincronização", json, Gpt.notesJson(Gpt.notesFrom(json)).toString());
+        assertFalse(Gpt.isParts("[{\"w\":\"a\",\"d\":\"b\",\"en\":1}]"));
+        assertEquals("STRUCTURE IN PARTS\nWe (word): About We.\ntake off (phrasal verb): About take off.\nsoon (word): About soon.", Gloss.notesText(n).toString());
+        assertEquals("phrasal verb", Gpt.cleanKind(" (Phrasal  verb). "));
+    }
+
+    @Test
     public void contextPromptsMatchTheComputerAndTranslateOnlyInPortuguese() throws Exception {
         assertEquals(CONTEXT_PROMPTS_HASH, sha16(String.join("\n---\n", Gpt.contextPrompt("pt"), Gpt.contextPrompt("en"), Gpt.contextCheckPrompt("pt"), Gpt.contextCheckPrompt("en"))));
         // Inglês: sem tradução, tudo em inglês
@@ -1028,19 +1044,21 @@ public class GptTest {
         assertEquals(300 + 6 * (2 * 60 + 160) + OpenAi.REASONING_ROOM, fake.last().body.getInt("max_output_tokens"));
         FakeOpenAi.Call check = fake.calls.get(fake.calls.size() - 1);
         assertTrue(FakeOpenAi.isCheck(check));
-        assertTrue(check.body.getString("input").startsWith("Term: pick\nLevel: B1\n\nMeaning 1\nd: To choose someone or something from a group.\np: /pɪk/\nu: How people use “pick”.\n1. You can [[pick]] any seat you like.\n2. "));
+        assertTrue(check.body.getString("input").startsWith("Term: pick\nLevel: B1\n\nMeaning 1\nc: verb\nd: To choose someone or something from a group.\np: /pɪk/\nu: How people use “pick”.\n1. You can [[pick]] any seat you like.\n2. "));
     }
 
     private static Examples.Sense sense(String d) {
-        return new Examples.Sense(d, "/pik/", "uso", Arrays.asList("I [[pick]] it.", "We [[pick]] it."));
+        return new Examples.Sense("noun", d, "/pik/", "uso", Arrays.asList("I [[pick]] it.", "We [[pick]] it."));
     }
 
     @Test
     public void definitionCheckFixesWrongTextsAndDropsMeaningsThatDoNotExist() throws Exception {
         List<Examples.Sense> got = Examples.fixSenses(Arrays.asList(sense("um"), sense("dois"), sense("três")), new JSONObject(
-                "{\"fix\":[{\"k\":1,\"drop\":false,\"d\":\"To choose.\",\"p\":\"[pɪk]\",\"u\":\"\"},{\"k\":2,\"drop\":true,\"d\":\"\",\"u\":\"\"},{\"k\":9,\"drop\":true,\"d\":\"x\",\"u\":\"x\"}],"
+                "{\"fix\":[{\"k\":1,\"drop\":false,\"c\":\"Verb.\",\"d\":\"To choose.\",\"p\":\"[pɪk]\",\"u\":\"\"},{\"k\":2,\"drop\":true,\"d\":\"\",\"u\":\"\"},{\"k\":9,\"drop\":true,\"d\":\"x\",\"u\":\"x\"}],"
                         + "\"ex\":[{\"k\":3,\"n\":2,\"s\":\"They [[picked]] apples.\"},{\"k\":3,\"n\":7,\"s\":\"x\"},{\"k\":1,\"n\":1,\"s\":\" \"}]}"));
         assertEquals(2, got.size());
+        assertEquals("verb", got.get(0).c);
+        assertEquals("noun", got.get(1).c);
         assertEquals("To choose.", got.get(0).d);
         assertEquals("/pɪk/", got.get(0).p);
         assertEquals("/pik/", got.get(1).p);

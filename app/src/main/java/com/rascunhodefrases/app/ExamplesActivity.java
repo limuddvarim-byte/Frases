@@ -214,12 +214,17 @@ public class ExamplesActivity extends AppCompatActivity {
         termInput.setSelection(termInput.getText().length());
     }
 
-    /** "Meaning 1", a definição em destaque e como usar. */
+    /** "Meaning 1", o que a palavra é, a pronúncia, a definição em destaque e como usar. */
     private CharSequence senseText(String label, Examples.Sense s) {
         SpannableStringBuilder b = new SpannableStringBuilder(label.toUpperCase(java.util.Locale.ROOT));
         b.setSpan(new ForegroundColorSpan(Ui.color(this, R.color.muted)), 0, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         b.setSpan(new android.text.style.RelativeSizeSpan(0.8f), 0, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         b.setSpan(new StyleSpan(android.graphics.Typeface.BOLD), 0, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (!s.c.isEmpty()) {
+            int c = b.append("   ").length();
+            b.append(s.c);
+            b.setSpan(new StyleSpan(android.graphics.Typeface.ITALIC), c, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
         if (!s.p.isEmpty()) {
             int p = b.append("   ").length();
             b.append(s.p);
@@ -492,7 +497,7 @@ public class ExamplesActivity extends AppCompatActivity {
         b.setTag("anki");
         b.setOnClickListener(v -> {
             if (ankiBusy || needAudio()) return;
-            AnkiDeckDialog.show(this, "O exemplo vai na frente, com o áudio; a definição em inglês e a pronúncia vão atrás.", "Enviar", deck -> {
+            AnkiDeckDialog.show(this, "O exemplo vai na frente, com o áudio; a classe da palavra, a pronúncia e a definição em inglês vão atrás.", "Enviar", deck -> {
                 if (ankiBusy) return;
                 ankiBusy = true;
                 b.setAlpha(0.4f);

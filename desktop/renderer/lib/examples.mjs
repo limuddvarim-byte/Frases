@@ -125,8 +125,11 @@ export function cleanIpa(v) {
   return t ? `/${t}/` : "";
 }
 
+/** O que o termo é naquele significado: "adjective", "phrasal verb"... ("" quando não veio). */
+export const cleanClass = (v) => oneLine(String(v ?? "").replace(/[()[\]/."]/g, " ")).slice(0, 40).trim().toLowerCase();
+
 /**
- * A resposta do ChatGPT já limpa: {ok: true, senses: [{d, p, u, ex}]} (p = a pronúncia) ou {ok: false, why, note}.
+ * A resposta do ChatGPT já limpa: {ok: true, senses: [{c, d, p, u, ex}]} (c = a classe, p = a pronúncia) ou {ok: false, why, note}.
  * Corta em `n` exemplos por significado (e em 1 significado quando há definição).
  */
 export function parseExamples(data, n, hasDef) {
@@ -138,6 +141,7 @@ export function parseExamples(data, n, hasDef) {
   const senses = list
     .slice(0, hasDef ? 1 : EX_SENSES)
     .map((s) => ({
+      c: cleanClass(s?.c),
       d: oneLine(s?.d).slice(0, 400),
       p: cleanIpa(s?.p),
       // Como usar: só vem quando a definição também é do ChatGPT
@@ -149,7 +153,7 @@ export function parseExamples(data, n, hasDef) {
 }
 
 /**
- * Os significados depois da conferência: troca a definição, a pronúncia, o uso e os exemplos errados (k e n contam a partir
+ * Os significados depois da conferência: troca a classe, a definição, a pronúncia, o uso e os exemplos errados (k e n contam a partir
  * de 1) e tira o significado que o termo não tem (menos quando não sobraria nenhum).
  */
 export function fixSenses(senses, check) {
@@ -159,6 +163,7 @@ export function fixSenses(senses, check) {
     const s = out[Number(f?.k) - 1];
     if (!s) continue;
     if (f.drop === true) drop.add(s);
+    s.c = cleanClass(f.c) || s.c;
     s.d = oneLine(f.d).slice(0, 400) || s.d;
     s.p = cleanIpa(f.p) || s.p;
     s.u = oneLine(f.u).slice(0, 500) || s.u;

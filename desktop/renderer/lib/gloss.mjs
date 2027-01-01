@@ -97,7 +97,7 @@ export function wholeLine(chunks) {
 
 /** HTML do "como entender" das partes difíceis (cinza-claro e itálico, embaixo da tradução). */
 export function notesHtml(nt) {
-  return (nt || []).map((n) => `<div class="nt-item"><b class="nt-w">${escapeHtml(n.w)}</b>: ${escapeHtml(n.d)}</div>`).join("");
+  return (nt || []).map((n) => `<div class="nt-item"><b class="nt-w">${escapeHtml(n.w)}</b>${n.k ? ` <span class="nt-k">(${escapeHtml(n.k)})</span>` : ""}: ${escapeHtml(n.d)}</div>`).join("");
 }
 
 /** "(pergunta)", "(passado)": a palavra não tem tradução e o português diz o papel dela. */

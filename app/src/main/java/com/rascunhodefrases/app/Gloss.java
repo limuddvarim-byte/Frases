@@ -169,7 +169,7 @@ public final class Gloss {
     public static CharSequence notesText(List<Gpt.Note> nt) {
         SpannableStringBuilder sb = new SpannableStringBuilder();
         if (nt == null || nt.isEmpty()) return sb;
-        sb.append(nt.get(0).en ? "HOW TO UNDERSTAND" : "COMO ENTENDER");
+        sb.append(!nt.get(0).k.isEmpty() && nt.get(0).en ? "STRUCTURE IN PARTS" : nt.get(0).en ? "HOW TO UNDERSTAND" : "COMO ENTENDER");
         sb.setSpan(new StyleSpan(Typeface.BOLD), 0, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         sb.setSpan(new android.text.style.RelativeSizeSpan(0.82f), 0, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         int body = sb.length() + 1;
@@ -178,6 +178,7 @@ public final class Gloss {
             int a = sb.length();
             sb.append(n.w);
             sb.setSpan(new StyleSpan(Typeface.BOLD), a, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            if (!n.k.isEmpty()) sb.append(" (").append(n.k).append(")");
             sb.append(": ").append(n.d);
         }
         sb.setSpan(new StyleSpan(Typeface.ITALIC), body, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
