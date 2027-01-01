@@ -49,6 +49,10 @@ const DEFAULT_SETTINGS = {
   defineEnabled: false,
   // As frases novas que ainda esperam a tradução automática (só o autoqueue.js mexe)
   translateQueue: [],
+  // Último envio ao Anki: id da frase → [resumo do card, hora] (só o main.js mexe)
+  ankiSent: {},
+  /** Baralhos do Anki já usados aqui: o primeiro é o do último envio. */
+  ankiDecks: [],
   // Identificador de expressões (sublinha as expressões na frase e na tradução linha a linha) e
   // Selecionador de contexto ("Entender significado" ao selecionar parte da frase): só um dos dois
   // fica ligado. Idioma do "Entender significado": "pt" (tradução e explicação em português do
@@ -90,7 +94,7 @@ export function emptyUsage(since = 0) {
 }
 
 // Só mudam pelos próprios métodos (não por setSettings)
-const OWN = new Set(["translateQueue", "ttsVoiceId", "ttsVoiceName", "ttsAudioDir", "gptUsage", "gptBalance", "gptBalanceUsed", "gptBalanceAt"]);
+const OWN = new Set(["translateQueue", "ankiSent", "ankiDecks", "ttsVoiceId", "ttsVoiceName", "ttsAudioDir", "gptUsage", "gptBalance", "gptBalanceUsed", "gptBalanceAt"]);
 
 /** A frase já tem a tradução linha a linha ou a definição em inglês. */
 export const explained = (p) => !!p.tr || isDefinition(p.nt);
@@ -262,6 +266,15 @@ export class Store {
   saveTranslateQueue(list) {
     if (JSON.stringify(list) === JSON.stringify(this.data.settings.translateQueue)) return;
     this.data.settings.translateQueue = list;
+    this.scheduleSave();
+  }
+
+  /** Guarda o último envio ao Anki (sem as frases que já saíram do app; dos exemplos, os 1000 últimos) e o baralho dele. */
+  saveAnkiSent(sent, deck) {
+    const all = Object.entries(sent);
+    const ex = new Set(all.filter(([id]) => id.startsWith("ex-")).sort((a, b) => b[1][1] - a[1][1]).slice(0, 1000).map(([id]) => id));
+    this.data.settings.ankiSent = Object.fromEntries(all.filter(([id]) => ex.has(id) || this.find(id)));
+    this.data.settings.ankiDecks = [deck, ...(this.data.settings.ankiDecks || []).filter((d) => d !== deck)].slice(0, 12);
     this.scheduleSave();
   }
 

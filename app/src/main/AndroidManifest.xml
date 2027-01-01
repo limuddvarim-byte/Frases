@@ -6,7 +6,12 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- Ler os nomes dos baralhos do AnkiDroid (só se a pessoa permitir), para escolher sem digitar -->
+    <uses-permission android:name="com.ichi2.anki.permission.READ_WRITE_DATABASE" />
+
     <queries>
+        <!-- Enviar as frases ao Anki -->
+        <package android:name="com.ichi2.anki" />
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />
         </intent>

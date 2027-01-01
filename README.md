@@ -47,7 +47,8 @@ A chave de assinatura está no repositório, mas criptografada (`signing/release
   - **Conferência da resposta:** cada tradução é conferida duas vezes antes de aparecer.
     - **A montagem**, pelo próprio app: os blocos cobrem a frase inteira, juntos formam a frase natural, nenhum "não" se perdeu e, do A1 ao B1, toda palavra tem explicação.
     - **O sentido**, por um segundo pedido ao ChatGPT, que relê a frase em inglês, corrige as explicações erradas e diz se a tradução não quer dizer a mesma coisa.
-    - Com um problema, a frase vai de novo, com o aviso do que veio errado, até 2 vezes. Se continuar faltando um pedaço, ela fica sem tradução (meia tradução ensina errado) e dá para tentar de novo. A conferência diminui muito os erros, mas o ChatGPT ainda pode errar: se algo não fizer sentido, use **Refazer**.
+    - Com um problema, a frase vai de novo, com o aviso do que veio errado, até 2 vezes. Se continuar faltando um pedaço, ela fica sem tradução (meia tradução ensina errado) e dá para tentar de novo. Uma tradução bem mais curta que o inglês só fica de fora quando a conferência diz que falta mesmo alguma coisa.
+    - Uma falha que passa sozinha (a internet caiu, a OpenAI está ocupada, a resposta não coube) não deixa mais a frase sem tradução: o app pede de novo até 2 vezes antes de avisar. A conferência diminui muito os erros, mas o ChatGPT ainda pode errar: se algo não fizer sentido, use **Refazer**.
   - **Como entender** aparece em cinza e itálico, embaixo da frase natural.
   - Frases traduzidas por outras versões continuam como estavam; para traduzir de novo, use **Refazer a tradução linha a linha**. Tocar de novo no botão enquanto traduz para; com todas já traduzidas, o botão oferece **Refazer a tradução linha a linha de todas**. Para refazer uma frase só ou tirar a tradução, segure a frase.
   - **Refazer a tradução linha a linha** numa frase já traduzida pede **outra tradução possível**: o ChatGPT recebe a tradução que não fez sentido e procura outro sentido (uma palavra com outro significado, uma expressão lida de outro jeito) ou, se não houver outro, explica do mesmo jeito com um português mais claro. O **Refazer de todas** continua traduzindo do zero.
@@ -63,14 +64,16 @@ A chave de assinatura está no repositório, mas criptografada (`signing/release
   - **Se a parte marcada for só um pedaço** de uma estrutura maior (como "take" de "take off"), o pop-up mostra primeiro a estrutura completa, e a explicação ajuda a reconhecê-la e entender o que ela quer dizer.
   - No celular, segure o texto para selecionar e arraste as alças; tocar na frase continua copiando.
 - **Só um dos dois de cada vez**: o Identificador de expressões e o Selecionador de contexto não ficam ligados juntos. Ligar um desliga o outro.
-- **Gerador de exemplos de uso** (ChatGPT, opcional): ligado em **Configurações → Auxílio de aprendizado → Gerador de exemplos de uso**, aparece o botão **Exemplos de uso** ao lado de **Frases** (no celular) ou da contagem de frases (no computador). Na tela do gerador:
+- **Gerador de exemplos de uso** (ChatGPT, opcional): ligado em **Configurações → Auxílio de aprendizado → Gerador de exemplos de uso**, aparece o ícone do gerador (só o ícone, para não ocupar espaço) ao lado de **Frases** (no celular) ou da contagem de frases (no computador). Na tela do gerador:
   - **Palavra / Expressão / Phrasal verb**: por exemplo "pick", "back away" ou "get off your high horse".
   - **Definição** (opcional, em inglês): os exemplos ficam todos dentro dessa definição. Se ela estiver errada para a palavra, não estiver em inglês ou a palavra não existir, nenhum exemplo é gerado e o app mostra o porquê, para o estudante não aprender errado.
+  - **Sem definição, o app ensina:** cada significado comum da palavra vem num cartão, em inglês e no seu nível, com a transcrição fonética, a definição completa e **How to use it** (as preposições que vão junto, se é informal, se o phrasal verb se separa, um erro comum). O ChatGPT pensa antes de responder, e um segundo pedido relê as definições e os exemplos, corrige o que estiver errado e tira um significado que a palavra não tem.
   - **Quantidade de exemplos** (1 a 20): com definição, é o total; sem definição, os exemplos vêm separados por significado (até 6) e a quantidade vale para cada um.
   - Depois de gerar, a tela mostra só os exemplos, numerados ("1 - …", "2 - …"), em itálico, do mais curto e fácil ao mais longo e difícil. A palavra ou expressão pedida fica sublinhada ou em negrito, e os exemplos vêm na cor escolhida (em **Destaque da expressão nos exemplos** e **Cor dos exemplos**). Tocar num exemplo copia o texto; **Nova busca** volta aos campos.
+  - **▶** em cada exemplo: ouve o exemplo com a voz do ElevenLabs (gasta créditos só na primeira vez). O **ícone do Anki** ao lado faz um card do exemplo: veja [Anki](#anki).
   - **Ícone de tradução** em cada exemplo: pede a tradução linha a linha daquele exemplo ao ChatGPT. O exemplo fica dividido em blocos, cada um com o português logo embaixo (a expressão pedida em laranja), com o ao pé da letra como nas frases da lista. A frase natural aparece embaixo quando a ordem muda, e depois vem o "como entender". Tocar num bloco destaca o pedaço dele na frase natural. Tocar de novo esconde; tocar mais uma vez mostra de novo sem gastar tokens. A tradução não fica guardada: some ao fazer uma nova busca. Cada exemplo traduzido custa em torno de US$ 0,001.
   - **Cor dos exemplos**: as sete cores prontas, uma **paleta** com 60 cores (12 tons, do mais claro ao mais escuro) ou qualquer outra cor (no computador, em **Outra cor**; no celular, pelo **Código da cor**, como 0E7490). Uma prévia mostra como fica, e uma cor clara demais avisa que pode ficar difícil de ler no fundo branco.
-  - Tudo vai e volta em inglês. Cada busca custa em torno de US$ 0,0001 a 0,0005 (medido com a API de verdade); com 20 exemplos para cada significado, chega perto de US$ 0,002.
+  - Tudo vai e volta em inglês. Cada busca custa em torno de US$ 0,0001 a 0,0005 (medido com a API de verdade); com 20 exemplos para cada significado, chega perto de US$ 0,002. Sem definição, a busca gasta mais, porque o ChatGPT pensa antes e as definições são conferidas; o gasto aparece no consumo do ChatGPT.
 - **Contadores do dia**: total, aprendidas e taxa de aprendizado, comparados com a meta diária (10 por padrão, muda em Configurações).
 - **Zerar contagem**: em **Configurações → Contadores**, o botão **Zerar** de **Hoje** zera os números do dia e o de **Todos os tempos** zera tudo (e o dia junto). Nenhuma frase é apagada: os números só voltam a contar a partir daquele momento. Com a sincronização ligada, zera no computador também.
 - **Apagar frases**: em **Configurações → Apagar frases**:
@@ -89,6 +92,7 @@ A chave de assinatura está no repositório, mas criptografada (`signing/release
 
   Com o app da IA instalado no celular, a frase vai direto para ele. Sem o app, abre o site (ChatGPT e Claude já abrem com o pedido escrito). O pedido também fica copiado: se o app ou o site não preencher sozinho (o Gemini não preenche), é só colar e enviar.
 - **Áudio das frases** (ElevenLabs): ligado em **Configurações → Áudio das frases**, aparece um alto-falante ao lado da contagem de frases. Tocar nele baixa o áudio de todas as frases da lista (tocar de novo enquanto baixa para). Para ouvir uma frase, segure-a e escolha **Escutar áudio**. A voz é escolhida nas configurações. Cada frase vira um arquivo mp3 com o texto no nome, na pasta escolhida em **Configurações → Áudio das frases → Pasta dos áudios**. Desligado, o alto-falante some.
+- **Enviar ao Anki** (ícone do Anki, ao lado do gerador de exemplos): transforma em cards todas as frases da lista que têm **tradução linha a linha**. Para enviar uma só, use **Enviar ao Anki** no menu da frase. Veja [Anki](#anki).
 - **Treino** (fone ao lado da câmera; no computador, Ctrl+T): todas as frases da lista que já têm áudio, sem tradução nem explicação, na mesma ordem da lista (a mais nova em cima). O play no meio, embaixo, toca todas, de cima para baixo; o ▶ de cada frase toca só ela. A frase que está tocando fica com o contorno azul, e a lista acompanha sozinha. Ver [Treino](#treino).
 - **Tema** (no celular e no computador, em **Configurações → Aparência → Tema**): **Claro**; **Preto AMOLED**, com o fundo preto de verdade (#000000), que poupa bateria em tela AMOLED; ou **Automático**, que segue o sistema (Preto AMOLED no modo escuro). No preto, as cores escolhidas para o texto aparecem mais claras e o marca-texto mais escuro, só na tela: a cor guardada na frase não muda. Cada aparelho tem o seu tema.
 - **Bloqueio** com PIN de 4 dígitos e, se quiser, biometria (Configurações → Segurança → Bloquear o app).
@@ -194,6 +198,38 @@ O fone no topo (ao lado da câmera) abre o Treino, com as frases da lista que j�
 - **Destacar a palavra falada (teste)**: em **Configurações → Áudio das frases**, liga um teste que marca, em cada frase do Treino, a palavra que o áudio está falando. Os áudios gerados com o teste ligado guardam o tempo de cada palavra (o ElevenLabs manda junto com o áudio). Nos áudios gerados antes, o tempo é estimado pelo tamanho das palavras, então a marca pode adiantar ou atrasar um pouco.
 
 No celular, a tela fica acesa enquanto o Treino toca, e o áudio para ao sair da tela.
+
+## Anki
+
+O ícone do Anki envia as frases traduzidas da lista para o **baralho que você escolher**. Cada frase é um card com dois campos, sem tags e sem mais nada:
+
+- **Front**: a frase, com a mesma formatação do app (negrito, itálico, sublinhado, riscado, cores e tamanho), e no fim dela o áudio do ElevenLabs.
+- **Back**: a tradução da frase.
+
+### Escolher o baralho
+
+Antes de enviar, o app pergunta o baralho: escolha um da lista ou escreva o nome de um novo (`Inglês::Phrasal verbs` cria um sub-baralho). O último usado já vem escolhido; na primeira vez é **Rascunho de Frases**.
+
+- **No computador**, a lista traz os baralhos do Anki instalado (o app lê só uma cópia da coleção e não muda nada nela).
+- **No celular**, toque em **Mostrar os meus baralhos do AnkiDroid** e permita o acesso. Sem permitir, dá para escrever o nome.
+
+Um card que já está no Anki continua no baralho em que está, mesmo que você envie de novo para outro (para mudar, mova o card no próprio Anki).
+
+### Exemplos de uso
+
+Cada exemplo do gerador tem o próprio ícone do Anki:
+
+- **Front**: o exemplo, com a palavra ou expressão em negrito ou sublinhada (como em **Destaque da expressão nos exemplos**), e o áudio dele no fim. O card vai **sempre com o áudio**: se você ainda não ouviu, ele é gerado na hora.
+- **Back**: a palavra ou expressão com a **transcrição fonética** (inglês americano) e, embaixo, a definição em inglês daquele exemplo.
+
+### Áudio e importação
+
+O app gera antes os áudios que faltam (e avisa, porque gasta créditos). Com o áudio das frases desligado, os cards vão sem áudio. Frases sem tradução ficam de fora.
+
+- **No celular**, abre o [AnkiDroid](https://play.google.com/store/apps/details?id=com.ichi2.anki), que pergunta se é para importar. Sem ele, dá para compartilhar o arquivo.
+- **No computador**, abre o [Anki](https://apps.ankiweb.net) com a tela de importação. Sem ele, o app mostra o arquivo `.apkg` na pasta.
+
+Enviar de novo não duplica: cada frase é sempre o mesmo card, no celular e no computador. O card só muda no Anki se a frase, a tradução ou o áudio mudarem, e o progresso das revisões continua. Apagar a frase no app não apaga o card.
 
 ## Dica: legendas de streaming
 

@@ -219,13 +219,15 @@ public final class Examples {
         return t + " não parece uma palavra, expressão ou phrasal verb do inglês. Confira como está escrito.";
     }
 
-    /** Um significado e os exemplos dele (com as marcas [[ ]]). */
+    /** Um significado: a definição, a pronúncia (p), como usar (só quando a definição é do ChatGPT) e os exemplos (com as marcas [[ ]]). */
     public static final class Sense {
-        public final String d;
+        public final String d, p, u;
         public final List<String> ex;
 
-        Sense(String d, List<String> ex) {
+        Sense(String d, String p, String u, List<String> ex) {
             this.d = d;
+            this.p = p;
+            this.u = u;
             this.ex = Collections.unmodifiableList(ex);
         }
     }
@@ -243,6 +245,57 @@ public final class Examples {
             this.error = error;
             this.senses = Collections.unmodifiableList(senses);
         }
+
+        /** A mesma resposta com outros significados (os conferidos). */
+        Result with(List<Sense> s) {
+            return new Result(ok, why, note, error, s);
+        }
+    }
+
+    /** A transcrição fonética, sempre entre barras ("" quando não veio). */
+    static String ipa(JSONObject o) {
+        String t = AiPrompts.oneLine((o.isNull("p") ? "" : o.optString("p", "")).replaceAll("[/\\[\\]]", " "));
+        if (t.length() > 120) t = t.substring(0, 120);
+        return t.isEmpty() ? "" : "/" + t + "/";
+    }
+
+    private static String field(JSONObject o, String k, int max) {
+        String v = o.isNull(k) ? "" : AiPrompts.oneLine(o.optString(k, ""));
+        return v.length() > max ? v.substring(0, max) : v;
+    }
+
+    /**
+     * Os significados depois da conferência: troca a definição, a pronúncia, o uso e os exemplos errados (k e n contam a
+     * partir de 1) e tira o significado que o termo não tem (menos quando não sobraria nenhum).
+     */
+    static List<Sense> fixSenses(List<Sense> senses, JSONObject check) {
+        List<Sense> out = new ArrayList<>(senses);
+        java.util.Set<Integer> drop = new java.util.HashSet<>();
+        JSONArray fix = check == null ? null : check.optJSONArray("fix");
+        for (int i = 0; fix != null && i < fix.length(); i++) {
+            JSONObject f = fix.optJSONObject(i);
+            int k = f == null ? -1 : f.optInt("k", 0) - 1;
+            if (k < 0 || k >= out.size()) continue;
+            if (f.optBoolean("drop", false)) drop.add(k);
+            Sense s = out.get(k);
+            String d = field(f, "d", 400), p = ipa(f), u = field(f, "u", 500);
+            out.set(k, new Sense(d.isEmpty() ? s.d : d, p.isEmpty() ? s.p : p, u.isEmpty() ? s.u : u, s.ex));
+        }
+        JSONArray bad = check == null ? null : check.optJSONArray("ex");
+        for (int i = 0; bad != null && i < bad.length(); i++) {
+            JSONObject f = bad.optJSONObject(i);
+            int k = f == null ? -1 : f.optInt("k", 0) - 1, n = f == null ? -1 : f.optInt("n", 0) - 1;
+            if (k < 0 || k >= out.size() || n < 0 || n >= out.get(k).ex.size()) continue;
+            String e = AiPrompts.oneLine(f.optString("s", ""));
+            if (plain(e).trim().isEmpty()) continue;
+            Sense s = out.get(k);
+            List<String> ex = new ArrayList<>(s.ex);
+            ex.set(n, e);
+            out.set(k, new Sense(s.d, s.p, s.u, ex));
+        }
+        List<Sense> kept = new ArrayList<>();
+        for (int k = 0; k < out.size(); k++) if (!drop.contains(k)) kept.add(out.get(k));
+        return kept.isEmpty() ? out : kept;
     }
 
     /** A resposta já limpa: corta em n exemplos por significado (e em 1 significado quando há definição). */
@@ -261,15 +314,14 @@ public final class Examples {
         for (int i = 0; list != null && i < list.length() && i < max; i++) {
             JSONObject s = list.optJSONObject(i);
             if (s == null) continue;
-            String d = AiPrompts.oneLine(s.optString("d", ""));
-            if (d.length() > 200) d = d.substring(0, 200);
+            String d = field(s, "d", 400), u = hasDef ? "" : field(s, "u", 500);
             List<String> ex = new ArrayList<>();
             JSONArray a = s.optJSONArray("ex");
             for (int k = 0; a != null && k < a.length() && ex.size() < want; k++) {
                 String e = AiPrompts.oneLine(a.optString(k, ""));
                 if (!plain(e).trim().isEmpty()) ex.add(e);
             }
-            if (!ex.isEmpty()) senses.add(new Sense(d, ex));
+            if (!ex.isEmpty()) senses.add(new Sense(d, ipa(s), u, ex));
         }
         return new Result(true, "none", "", "", senses);
     }

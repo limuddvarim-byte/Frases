@@ -17,6 +17,8 @@ import { timesFromAlignment } from "../renderer/lib/training.mjs";
 import { applyStartAtLogin, openedAtLogin } from "./startup.js";
 import { cleanSent } from "../renderer/lib/textjoin.mjs";
 import { RichText } from "../renderer/lib/richtext.mjs";
+import { fullTranslation } from "../renderer/lib/gloss.mjs";
+import { plainExample } from "../renderer/lib/examples.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, "..");
@@ -730,7 +732,14 @@ function handlers() {
     const voice = store.settings.ttsVoiceId;
     return (Array.isArray(texts) ? texts : []).map((t) => !!voice && audioCache.has(voice, String(t)));
   });
-  const audioFor = async (text) => {
+  // O mesmo áudio pedido duas vezes ao mesmo tempo (ouvir e enviar ao Anki) é gerado, e pago, uma vez só
+  const making = new Map();
+  const audioFor = (text) => {
+    const k = `${store.settings.ttsVoiceId}|${text}`;
+    if (!making.has(k)) making.set(k, makeAudio(text).finally(() => making.delete(k)));
+    return making.get(k);
+  };
+  const makeAudio = async (text) => {
     const voice = store.settings.ttsVoiceId;
     if (!voice) throw new tts.TtsError("Escolha uma voz nas configurações.");
     const cached = audioCache.read(voice, text);
@@ -783,6 +792,93 @@ function handlers() {
     if (ttsBatch) ttsBatch.cancel = true;
     return true;
   });
+
+  // ---------- Anki ----------
+
+  // Um card por frase traduzida, num pacote .apkg que o Anki abre e importa. Os áudios que faltam já foram
+  // gerados antes (tts:all); withAudio = false: a pessoa quis enviar sem áudio
+  const ankiModule = () => import("./anki.js");
+  /** Monta o pacote e abre no Anki, que pede para confirmar a importação. */
+  const openInAnki = async (anki, rawCards, media, rawDeck) => {
+    const deck = anki.cleanDeck(rawDeck);
+    const r = anki.stampCards(rawCards, store.settings.ankiSent, Math.floor(Date.now() / 1000));
+    const dir = path.join(app.getPath("userData"), "anki");
+    fs.mkdirSync(dir, { recursive: true });
+    // Os pacotes antigos já foram importados (os de agora há pouco podem estar na janela do Anki)
+    for (const f of fs.readdirSync(dir)) {
+      const old = path.join(dir, f);
+      try {
+        if (f.endsWith(".apkg") && Date.now() - fs.statSync(old).mtimeMs > 3600e3) fs.rmSync(old, { force: true });
+      } catch {
+        // em uso: sai na próxima vez
+      }
+    }
+    const file = path.join(dir, `Rascunho de Frases ${Date.now()}.apkg`);
+    fs.writeFileSync(file, anki.buildPackage(r.cards, media, dir, Date.now(), deck));
+    store.saveAnkiSent(r.sent, deck);
+    const out = { ok: true, sent: rawCards.length, file, deck, decks: store.settings.ankiDecks };
+    if (process.env.RF_NO_EXTERNAL) {
+      (globalThis.__rfOpened ||= []).push(file);
+      return out;
+    }
+    if (!(await shell.openPath(file))) return out;
+    // Sem o Anki instalado: mostra o arquivo, para importar depois
+    shell.showItemInFolder(file);
+    return { ...out, noAnki: true };
+  };
+  const ankiFail = (e) => ({ error: `Não deu para montar os cards do Anki (${e?.code || e?.message || e}).` });
+  const ankiMedia = (voice, text) => `rascunho-${tts.audioKey(voice, text)}.mp3`;
+
+  ipcMain.handle("anki:decks", async () => {
+    try {
+      return await (await ankiModule()).installedDecks(app.getPath("temp"));
+    } catch {
+      return [];
+    }
+  });
+  ipcMain.handle("anki:send", async (_e, rawIds, withAudio, deck) => {
+    const voice = store.settings.ttsVoiceId;
+    const list = (Array.isArray(rawIds) ? rawIds : []).map((id) => store.find(String(id))).filter((p) => p && p.status === ACTIVE && fullTranslation(p.tr));
+    if (!list.length) return { error: "Nenhuma frase com tradução para enviar ao Anki." };
+    try {
+      const anki = await ankiModule();
+      const media = new Map();
+      let silent = 0;
+      const cards = list.map((p) => {
+        const bytes = withAudio && voice ? audioCache.read(voice, p.plain) : null;
+        if (!bytes) {
+          silent++;
+          return anki.cardOf(p);
+        }
+        const name = ankiMedia(voice, p.plain);
+        media.set(name, bytes);
+        return anki.cardOf(p, name);
+      });
+      return { ...(await openInAnki(anki, cards, media, deck)), silent };
+    } catch (e) {
+      return ankiFail(e);
+    }
+  });
+  // Um exemplo do gerador: vai sempre com o áudio (gerado agora, se a pessoa ainda não ouviu)
+  ipcMain.handle("anki:example", async (_e, raw, deck) => {
+    const e = Object.fromEntries(["term", "ex", "p", "d"].map((k) => [k, String(raw?.[k] ?? "").replace(/\s+/g, " ").trim().slice(0, 1000)]));
+    const plain = plainExample(e.ex);
+    if (!plain || !e.d) return { error: "Esse exemplo não tem definição para enviar ao Anki." };
+    let bytes;
+    try {
+      ({ bytes } = await audioFor(plain));
+    } catch (x) {
+      return fail(x);
+    }
+    try {
+      const anki = await ankiModule();
+      const name = ankiMedia(store.settings.ttsVoiceId, plain);
+      return await openInAnki(anki, [anki.exampleCard(e, store.settings.examplesMark, name)], new Map([[name, bytes]]), deck);
+    } catch (x) {
+      return ankiFail(x);
+    }
+  });
+
   ipcMain.handle("tts:chooseFolder", async () => {
     // RF_PICK_FOLDER: só nos testes automáticos, no lugar da janela de escolher pasta
     let dir = process.env.RF_PICK_FOLDER;

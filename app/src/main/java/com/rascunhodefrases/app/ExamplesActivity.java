@@ -33,6 +33,10 @@ import java.util.List;
  */
 public class ExamplesActivity extends AppCompatActivity {
     private Prefs prefs;
+    private PhraseAudio audio;
+    private boolean ankiBusy;
+    /** Volta o ▶ do último exemplo tocado ao normal (outro pode ser tocado enquanto ele ainda é gerado). */
+    private Runnable playReset = () -> { };
     private TextView title, btnNew, countText, countHint, errorMsg, errorNote;
     private EditText termInput, defInput;
     private ImageButton btnMinus, btnPlus;
@@ -51,6 +55,7 @@ public class ExamplesActivity extends AppCompatActivity {
         setContentView(R.layout.activity_examples);
         Ui.edgeToEdge(this, findViewById(R.id.root));
         prefs = Prefs.get(this);
+        audio = PhraseAudio.get(this);
         title = findViewById(R.id.title);
         btnNew = findViewById(R.id.btnNew);
         termInput = findViewById(R.id.termInput);
@@ -68,7 +73,7 @@ public class ExamplesActivity extends AppCompatActivity {
         resultsList = findViewById(R.id.resultsList);
 
         // "Definição (em inglês, opcional)": o que está entre parênteses mais fraco
-        SpannableStringBuilder def = new SpannableStringBuilder("Definição (em inglês, opcional)");
+        SpannableStringBuilder def = new SpannableStringBuilder("Definição (em inglês, opcional: sem ela, o app ensina os significados)");
         def.setSpan(new ForegroundColorSpan(Ui.color(this, R.color.muted)), 10, def.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         def.setSpan(new StyleSpan(android.graphics.Typeface.ITALIC), 10, def.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         ((TextView) findViewById(R.id.defLabel)).setText(def);
@@ -122,6 +127,12 @@ public class ExamplesActivity extends AppCompatActivity {
     protected void onDestroy() {
         request++;
         super.onDestroy();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        audio.stop();
     }
 
     /** Nos exemplos, voltar leva aos campos; nos campos, fecha. */
@@ -193,6 +204,7 @@ public class ExamplesActivity extends AppCompatActivity {
 
     private void showForm() {
         showing = false;
+        audio.stop();
         resultsScroll.setVisibility(View.GONE);
         resultsList.removeAllViews();
         formScroll.setVisibility(View.VISIBLE);
@@ -202,7 +214,32 @@ public class ExamplesActivity extends AppCompatActivity {
         termInput.setSelection(termInput.getText().length());
     }
 
-    /** Só os exemplos. Sem definição: o significado (em inglês, curto) em cima de cada grupo. */
+    /** "Meaning 1", a definição em destaque e como usar. */
+    private CharSequence senseText(String label, Examples.Sense s) {
+        SpannableStringBuilder b = new SpannableStringBuilder(label.toUpperCase(java.util.Locale.ROOT));
+        b.setSpan(new ForegroundColorSpan(Ui.color(this, R.color.muted)), 0, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setSpan(new android.text.style.RelativeSizeSpan(0.8f), 0, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setSpan(new StyleSpan(android.graphics.Typeface.BOLD), 0, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (!s.p.isEmpty()) {
+            int p = b.append("   ").length();
+            b.append(s.p);
+            b.setSpan(new ForegroundColorSpan(Ui.color(this, R.color.muted)), p, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        int a = b.append('\n').length();
+        b.append(s.d);
+        b.setSpan(new ForegroundColorSpan(Ui.color(this, R.color.ink)), a, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setSpan(new android.text.style.RelativeSizeSpan(1.1f), a, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setSpan(new StyleSpan(android.graphics.Typeface.BOLD), a, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (!s.u.isEmpty()) {
+            a = b.append('\n').length();
+            b.append("How to use it: ");
+            b.setSpan(new StyleSpan(android.graphics.Typeface.BOLD), a, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            b.append(s.u);
+        }
+        return b;
+    }
+
+    /** Só os exemplos. Sem definição: em cima de cada grupo, o significado ensinado (em inglês) e como usar. */
     private void showResults(String term, boolean hasDef, Examples.Result got) {
         showing = true;
         resultsList.removeAllViews();
@@ -213,16 +250,21 @@ public class ExamplesActivity extends AppCompatActivity {
         for (Examples.Sense s : got.senses) {
             if (!hasDef && !s.d.isEmpty()) {
                 TextView h = new TextView(this);
-                h.setText(s.d);
-                h.setTextColor(muted);
-                h.setTextSize(13);
-                h.setTypeface(androidx.core.content.res.ResourcesCompat.getFont(this, R.font.inter_semibold));
-                h.setPadding(Ui.dp(this, 10), Ui.dp(this, first ? 4 : 18), Ui.dp(this, 10), Ui.dp(this, 4));
+                h.setText(senseText(got.senses.size() > 1 ? "Meaning " + (got.senses.indexOf(s) + 1) : "Meaning", s));
+                h.setTextColor(Ui.color(this, R.color.ink2));
+                h.setTextSize(14);
+                h.setLineSpacing(0, 1.2f);
+                h.setTypeface(androidx.core.content.res.ResourcesCompat.getFont(this, R.font.inter));
+                h.setBackgroundResource(R.drawable.bg_note);
+                h.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
                 h.setTag("sense");
-                resultsList.addView(h);
+                LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                hp.topMargin = Ui.dp(this, first ? 4 : 20);
+                hp.bottomMargin = Ui.dp(this, 4);
+                resultsList.addView(h, hp);
             }
             first = false;
-            for (int i = 0; i < s.ex.size(); i++) resultsList.addView(exampleRow(i + 1, s.ex.get(i), term, mark, color, muted));
+            for (int i = 0; i < s.ex.size(); i++) resultsList.addView(exampleRow(i + 1, s.ex.get(i), term, s, mark, color, muted));
         }
         title.setText(term);
         formScroll.setVisibility(View.GONE);
@@ -237,11 +279,12 @@ public class ExamplesActivity extends AppCompatActivity {
     }
 
     /**
-     * Um exemplo: o número, o exemplo (tocar copia) e o ícone de tradução. O ícone pede a tradução linha
+     * Um exemplo: o número, o exemplo (tocar copia) e, embaixo, os ícones: ouvir (ElevenLabs), tradução e Anki
+     * (um card com o áudio na frente e a definição com a pronúncia atrás). O ícone de tradução pede a tradução linha
      * a linha ao ChatGPT e mostra o português embaixo de cada bloco do exemplo, a frase natural e o
      * "como entender"; tocar de novo volta ao exemplo sozinho (a tradução fica guardada na tela).
      */
-    private View exampleRow(int number, String ex, String term, String mark, int color, int muted) {
+    private View exampleRow(int number, String ex, String term, Examples.Sense sense, String mark, int color, int muted) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 2), Ui.dp(this, 8));
@@ -314,10 +357,16 @@ public class ExamplesActivity extends AppCompatActivity {
         int sp = Ui.dp(this, 20);
         android.widget.FrameLayout.LayoutParams spl = new android.widget.FrameLayout.LayoutParams(sp, sp, android.view.Gravity.CENTER);
         trBox.addView(spin, spl);
-        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(box, box);
-        tl.topMargin = -Ui.dp(this, 4);
-        tl.leftMargin = Ui.dp(this, 4);
-        row.addView(trBox, tl);
+        LinearLayout tools = new LinearLayout(this);
+        tools.setOrientation(LinearLayout.HORIZONTAL);
+        tools.addView(playButton(plain, muted), new LinearLayout.LayoutParams(box, box));
+        tools.addView(trBox, new LinearLayout.LayoutParams(box, box));
+        tools.addView(ankiButton(term, ex, sense), new LinearLayout.LayoutParams(box, box));
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, box);
+        tl.topMargin = Ui.dp(this, 2);
+        // O desenho do primeiro ícone começa na coluna do texto
+        tl.leftMargin = -Ui.dp(this, 10);
+        body.addView(tools, tl);
 
         Gpt.Translated[] got = {null};
         boolean[] busy = {false};
@@ -381,6 +430,92 @@ public class ExamplesActivity extends AppCompatActivity {
             });
         });
         return row;
+    }
+
+    /** O ▶ do exemplo: gera o áudio na primeira vez e toca; tocar de novo para. */
+    private ImageButton playButton(String plain, int muted) {
+        ImageButton b = new ImageButton(this);
+        b.setBackgroundResource(R.drawable.bg_icon_button);
+        b.setTag("play");
+        String tag = "ex:" + plain;
+        java.util.function.Consumer<Boolean> icon = on -> {
+            b.setImageResource(on ? R.drawable.ic_stop : R.drawable.ic_play);
+            b.setImageTintList(android.content.res.ColorStateList.valueOf(on ? Ui.color(this, R.color.teal) : muted));
+            b.setContentDescription(on ? "Parar" : "Ouvir o exemplo");
+            b.setAlpha(1f);
+        };
+        icon.accept(false);
+        b.setOnClickListener(v -> {
+            if (audio.isPlaying(tag)) {
+                audio.stop();
+                return;
+            }
+            if (needAudio()) return;
+            playReset.run();
+            playReset = () -> icon.accept(false);
+            audio.play(plain, tag, new PhraseAudio.PlayListener() {
+                @Override
+                public void onLoading() {
+                    b.setAlpha(0.4f);
+                    Ui.pill(ExamplesActivity.this, "Gerando o áudio…", R.drawable.ic_speaker);
+                }
+
+                @Override
+                public void onStart() {
+                    icon.accept(true);
+                }
+
+                @Override
+                public void onStop() {
+                    icon.accept(false);
+                }
+
+                @Override
+                public void onError(String error) {
+                    icon.accept(false);
+                    if (!isFinishing() && !isDestroyed()) Ui.pill(ExamplesActivity.this, error, R.drawable.ic_speaker);
+                }
+            });
+        });
+        return b;
+    }
+
+    /** O ícone do Anki do exemplo: escolhe o baralho e manda o card, sempre com o áudio. */
+    private ImageButton ankiButton(String term, String ex, Examples.Sense sense) {
+        ImageButton b = new ImageButton(this);
+        b.setImageResource(R.drawable.ic_anki);
+        b.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        int pad = Ui.dp(this, 8);
+        b.setPadding(pad, pad, pad, pad);
+        b.setBackgroundResource(R.drawable.bg_icon_button);
+        b.setContentDescription("Enviar este exemplo ao Anki");
+        b.setTag("anki");
+        b.setOnClickListener(v -> {
+            if (ankiBusy || needAudio()) return;
+            AnkiDeckDialog.show(this, "O exemplo vai na frente, com o áudio; a definição em inglês e a pronúncia vão atrás.", "Enviar", deck -> {
+                if (ankiBusy) return;
+                ankiBusy = true;
+                b.setAlpha(0.4f);
+                AnkiSender.buildExample(this, term, ex, sense, deck, (file, cards, silent, error) -> {
+                    ankiBusy = false;
+                    b.setAlpha(1f);
+                    AnkiSender.finish(this, file, cards, silent, error);
+                });
+            }, null);
+        });
+        return b;
+    }
+
+    /** Sem a voz do ElevenLabs: explica e leva às configurações. */
+    private boolean needAudio() {
+        if (audio.on()) return false;
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle("Ligar o áudio")
+                .setMessage("O áudio dos exemplos usa as vozes do ElevenLabs. Coloque a chave e escolha a voz em Configurações → Áudio das frases.")
+                .setNegativeButton("Agora não", null)
+                .setPositiveButton("Ligar o áudio", (d, w) -> startActivity(new android.content.Intent(this, SettingsActivity.class).putExtra(SettingsActivity.EXTRA_OPEN_ELEVEN_KEY, true)))
+                .show();
+        return true;
     }
 
     private void copy(String text) {

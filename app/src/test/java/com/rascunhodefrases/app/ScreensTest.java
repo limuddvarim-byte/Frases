@@ -2196,11 +2196,13 @@ public class ScreensTest {
             // O botão fica logo depois de "Frases" e abre o gerador
             try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
                 sc.onActivity(a -> {
-                    TextView chip = a.findViewById(R.id.btnExamples);
+                    android.widget.ImageButton chip = a.findViewById(R.id.btnExamples);
                     assertEquals(View.VISIBLE, chip.getVisibility());
-                    assertEquals("Exemplos de uso", chip.getText().toString());
+                    // Só o ícone: o nome inteiro fica para o leitor de tela
+                    assertEquals("Gerador de exemplos de uso", chip.getContentDescription().toString());
                     android.view.ViewGroup row = (android.view.ViewGroup) chip.getParent();
                     assertEquals("Frases", ((TextView) row.getChildAt(row.indexOfChild(chip) - 1)).getText().toString());
+                    assertEquals("o Anki fica ao lado", row.indexOfChild(chip) + 1, row.indexOfChild(a.findViewById(R.id.btnAnki)));
                     assertTrue(row.indexOfChild(chip) < row.indexOfChild(a.findViewById(R.id.listCount)));
                     chip.performClick();
                     android.content.Intent next = Shadows.shadowOf(a).getNextStartedActivity();
@@ -2291,7 +2293,9 @@ public class ScreensTest {
                         if ("sense".equals(t.getTag())) senses.add(((TextView) t).getText().toString());
                         else examples++;
                     }
-                    assertEquals(java.util.Arrays.asList("To choose someone or something from a group.", "To take or remove something with your fingers.", "To harvest fruit or crops by hand."), senses);
+                    assertEquals(java.util.Arrays.asList("MEANING 1   /pɪk/\nTo choose someone or something from a group.\nHow to use it: How people use “pick”.",
+                            "MEANING 2   /pɪk/\nTo take or remove something with your fingers.\nHow to use it: How people use “pick”.",
+                            "MEANING 3   /pɪk/\nTo harvest fruit or crops by hand.\nHow to use it: How people use “pick”."), senses);
                     assertEquals(9, examples);
                     assertEquals("1 - He picked a flower.", exampleText(list.getChildAt(5)));
                     assertEquals(3, prefs.examplesCount());

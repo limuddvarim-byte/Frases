@@ -133,6 +133,11 @@ public final class PhraseAudio {
         return !prefs.ttsVoiceId().isEmpty() && names.contains(fileName(text));
     }
 
+    /** O mp3 da frase, com a voz de agora (lê o arquivo: chame fora da thread principal). */
+    byte[] bytes(String text) throws IOException {
+        return store.read(fileName(text));
+    }
+
     /** Os áudios estão dentro do app (nenhuma pasta escolhida)? */
     public boolean inApp() {
         return store instanceof AudioStore.Files;
@@ -374,6 +379,25 @@ public final class PhraseAudio {
             } catch (IOException e) {
                 String msg = folderError();
                 main.post(() -> l.onError(msg));
+            }
+        });
+    }
+
+    /** Deixa o áudio pronto sem tocar (para ir ao Anki): se ainda não existe, é gerado agora. */
+    void prepare(String text, Done<Boolean> cb) {
+        String voice = prefs.ttsVoiceId();
+        String key = prefs.elevenKey();
+        String name = ElevenLabs.audioFileName(voice, text);
+        AudioStore s = store;
+        worker.execute(() -> {
+            try {
+                ensure(s, key, voice, text, name, null);
+                main.post(() -> cb.done(true, null, false));
+            } catch (ElevenLabs.TtsException e) {
+                main.post(() -> cb.done(null, e.getMessage(), e.keyProblem));
+            } catch (IOException e) {
+                String msg = folderError();
+                main.post(() -> cb.done(null, msg, false));
             }
         });
     }
