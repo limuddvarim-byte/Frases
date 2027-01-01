@@ -255,7 +255,7 @@ public final class Prefs {
     public boolean setGptKey(String key) {
         if (key == null || key.trim().isEmpty()) {
             secure.edit().remove("openai_key").remove("api_key").apply();
-            s.edit().putBoolean("translate_enabled", false).putBoolean("define_enabled", false).apply();
+            s.edit().putBoolean("translate_enabled", false).putBoolean("define_enabled", false).putBoolean("parts_enabled", false).apply();
             return true;
         }
         String enc = SecretStore.encrypt(key.trim());
@@ -286,7 +286,7 @@ public final class Prefs {
     public void setTranslateAuto(boolean v) {
         boolean on = v && hasGptKey();
         android.content.SharedPreferences.Editor e = s.edit().putBoolean("translate_auto", on);
-        if (on) e.putBoolean("translate_enabled", true).putBoolean("define_enabled", false);
+        if (on) e.putBoolean("translate_enabled", true).putBoolean("define_enabled", false).putBoolean("parts_enabled", false);
         e.apply();
     }
 
@@ -299,13 +299,31 @@ public final class Prefs {
     public void setDefineEnabled(boolean v) {
         boolean on = v && hasGptKey();
         android.content.SharedPreferences.Editor e = s.edit().putBoolean("define_enabled", on);
-        if (on) e.putBoolean("translate_auto", false);
+        if (on) e.putBoolean("translate_auto", false).putBoolean("parts_enabled", false);
         e.apply();
     }
 
-    /** As frases novas vão sozinhas para o ChatGPT: com a tradução ou com a definição em inglês. */
+    /** Explicar estrutura em partes: as frases novas vêm com cada termo, expressão e colocação explicados em inglês. */
+    public boolean partsOn() {
+        return s.getBoolean("parts_enabled", false) && hasGptKey();
+    }
+
+    /** Só um jeito de explicar as frases novas de cada vez. */
+    public void setPartsEnabled(boolean v) {
+        boolean on = v && hasGptKey();
+        android.content.SharedPreferences.Editor e = s.edit().putBoolean("parts_enabled", on);
+        if (on) e.putBoolean("translate_auto", false).putBoolean("define_enabled", false);
+        e.apply();
+    }
+
+    /** O jeito de explicar que está ligado para as frases sem nada: GptJobs.PARTS, DEF ou TR. */
+    public int explainKind() {
+        return partsOn() ? GptJobs.PARTS : defineOn() ? GptJobs.DEF : GptJobs.TR;
+    }
+
+    /** As frases novas vão sozinhas para o ChatGPT: com a tradução, a definição em inglês ou a estrutura em partes. */
     public boolean explainNew() {
-        return translateAuto() || defineOn();
+        return translateAuto() || explainKind() != GptJobs.TR;
     }
 
     /** As frases novas que ainda esperam a tradução automática: número da frase → respostas erradas. */

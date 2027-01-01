@@ -421,12 +421,23 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
 
     // ---------- ChatGPT: tradução embaixo das partes e meaning ----------
 
+    /** Os nomes de cada jeito de explicar (GptJobs.TR, DEF e PARTS): no botão, no menu da frase e nos avisos. */
+    private static final String[] KIND_NAMES = {"Tradução linha a linha", "Definição em inglês", "Estrutura em partes (inglês)"};
+    private static final String[] KIND_THE = {"a tradução linha a linha", "a definição em inglês", "a estrutura em partes (inglês)"};
+    private static final String[] KIND_BY = {"pela tradução linha a linha", "pela definição em inglês", "pela estrutura em partes (inglês)"};
+    private static final String[] KIND_GONE = {"Tradução linha a linha tirada", "Definição em inglês tirada", "Estrutura em partes tirada"};
+
+    /** O que a frase tem: PARTS, DEF ou TR (também sem nada). */
+    private static int kindOf(Phrase p) {
+        return p.parts() ? GptJobs.PARTS : p.defined() ? GptJobs.DEF : GptJobs.TR;
+    }
+
     /** Botão Traduzir entre a contagem de frases e o alto-falante: só com a tradução ligada. */
     private void bindTranslate() {
         if (btnTranslate == null) return;
-        boolean def = prefs.defineOn();
+        boolean def = prefs.explainKind() != GptJobs.TR;
         boolean on = prefs.translateOn() || def;
-        String what = def ? "Definição em inglês" : "Tradução linha a linha";
+        String what = KIND_NAMES[prefs.explainKind()];
         btnTranslate.setVisibility(on ? View.VISIBLE : View.GONE);
         boolean busy = on && gpt.translating();
         trProgress.setVisibility(busy ? View.VISIBLE : View.GONE);
@@ -444,7 +455,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         trProgress.setText(busy && gpt.total() > 0 ? gpt.done() + "/" + gpt.total() : "…");
         btnTranslate.setContentDescription(busy ? what + ": " + gpt.done() + " de " + gpt.total() + ". Toque para parar"
                 : missing > 0 ? (missing == 1 ? what + " da frase que ainda não tem" : what + " das " + missing + " frases que ainda não têm")
-                : "Todas as frases já têm " + (def ? "tradução ou definição" : "tradução linha a linha") + ". Toque para refazer todas");
+                : "Todas as frases já têm " + (def ? "tradução ou explicação em inglês" : "tradução linha a linha") + ". Toque para refazer todas");
     }
 
     private void onTranslateAll() {
@@ -463,8 +474,8 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
             // Todas já têm tradução: pergunta antes de gastar tokens de novo
             int n = items.size();
             new MaterialAlertDialogBuilder(this)
-                    .setTitle(prefs.defineOn() ? "Refazer as explicações de todas?" : "Refazer a tradução linha a linha de todas?")
-                    .setMessage(prefs.defineOn() ? "Todas as frases já têm a tradução ou a definição em inglês. Cada uma refaz a que tem (gasta tokens). Para uma frase só: segure a frase."
+                    .setTitle(prefs.explainKind() != GptJobs.TR ? "Refazer as explicações de todas?" : "Refazer a tradução linha a linha de todas?")
+                    .setMessage(prefs.explainKind() != GptJobs.TR ? "Todas as frases já têm a tradução ou uma explicação em inglês. Cada uma refaz a que tem (gasta tokens). Para uma frase só: segure a frase."
                             : (n == 1 ? "A frase já tem tradução linha a linha" : "As " + n + " frases já têm tradução linha a linha")
                             + ". Refazer troca as traduções (gasta tokens). Para uma frase só: segure a frase → Refazer a tradução linha a linha.")
                     .setPositiveButton("Refazer", (d, w) -> {
@@ -484,18 +495,18 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         bindTranslate();
     }
 
-    private void translateOne(Phrase p, boolean def) {
+    private void translateOne(Phrase p, int kind) {
         if (gpt.translating()) {
             Ui.pill(this, "Espere terminar a tradução linha a linha que está andando", R.drawable.ic_translate);
             return;
         }
-        if (def) {
-            gpt.explainOne(p, true);
+        if (kind != GptJobs.TR) {
+            gpt.explainOne(p, kind);
         } else if (p.tr != null) {
             // Refazer: pede outra tradução possível, mandando a que não fez sentido
             gpt.translateAgain(p);
         } else {
-            gpt.explainOne(p, false);
+            gpt.explainOne(p, GptJobs.TR);
         }
         bindTranslate();
     }
@@ -506,14 +517,14 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
     }
 
     private void clearExtra(Phrase p, String which) {
-        boolean def = p.defined();
+        int kind = kindOf(p);
         db.setExtra(p.id, which, null, System.currentTimeMillis());
         // As explicações do Identificador de expressões saem junto com a tradução
         if ("tr".equals(which)) db.setExtra(p.id, "nt", null, System.currentTimeMillis());
         sync.request(0);
         adapter.replaceAll(db.active());
         bindTranslate();
-        Ui.pill(this, "tr".equals(which) ? def ? "Definição em inglês tirada" : "Tradução linha a linha tirada" : "Meaning tirado", R.drawable.ic_check);
+        Ui.pill(this, "tr".equals(which) ? KIND_GONE[kind] : "Meaning tirado", R.drawable.ic_check);
     }
 
     /** Selecionador de contexto: pop-up quadrado com a explicação da parte selecionada. */
@@ -613,20 +624,22 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
     public void onTranslateFinished(int made, int failed, int total, boolean cancelled, String error, boolean keyProblem) {
         adapter.replaceAll(db.active());
         bindTranslate();
+        boolean en = prefs.explainKind() != GptJobs.TR;
         if (gpt.lastAuto()) {
             // Automática: só avisa quando algo deu errado, e uma vez só enquanto ela tenta de novo sozinha
             if (gpt.autoWaiting() && !keyProblem) {
-                if (gpt.autoFirst() && error != null) Ui.pill(this, prefs.defineOn() ? "A frase nova ainda não tem a definição · o app tenta de novo sozinho" : "A frase nova ainda não foi traduzida · o app tenta de novo sozinho", R.drawable.ic_translate);
+                if (gpt.autoFirst() && error != null) Ui.pill(this, en ? "A frase nova ainda não tem a explicação em inglês · o app tenta de novo sozinho" : "A frase nova ainda não foi traduzida · o app tenta de novo sozinho", R.drawable.ic_translate);
             } else if (gpt.autoWaiting() && !gpt.autoFirst()) {
                 return;
-            } else if (error != null) gptError(prefs.defineOn() ? "Definição em inglês" : "Tradução linha a linha", error, keyProblem);
-            else if (!cancelled && failed > 0) Ui.pill(this, prefs.defineOn() ? "A definição da frase nova não veio · segure a frase → Definição em inglês" : "A tradução linha a linha da frase nova não veio · segure a frase → Tradução linha a linha", R.drawable.ic_translate);
+            } else if (error != null) gptError(KIND_NAMES[prefs.explainKind()], error, keyProblem);
+            else if (!cancelled && failed > 0) Ui.pill(this, en ? "A explicação da frase nova não veio · segure a frase → " + KIND_NAMES[prefs.explainKind()] : "A tradução linha a linha da frase nova não veio · segure a frase → Tradução linha a linha", R.drawable.ic_translate);
             return;
         }
-        if (gpt.lastDef()) {
-            if (error != null) gptError("Definição em inglês", error, keyProblem);
-            else if (made == 0 && !cancelled) Ui.pill(this, "O ChatGPT não mandou a definição. Tente de novo.", R.drawable.ic_book);
-            else if (total == 1) Ui.pill(this, "Definição em inglês embaixo da frase", R.drawable.ic_book);
+        int last = gpt.lastKind();
+        if (last != GptJobs.TR) {
+            if (error != null) gptError(KIND_NAMES[last], error, keyProblem);
+            else if (made == 0 && !cancelled) Ui.pill(this, "O ChatGPT não mandou " + KIND_THE[last] + ". Tente de novo.", R.drawable.ic_book);
+            else if (total == 1) Ui.pill(this, KIND_NAMES[last] + " embaixo da frase", R.drawable.ic_book);
             else Ui.pill(this, (made == 1 ? "1 frase explicada" : made + " frases explicadas") + (failed > 0 && !cancelled ? " · " + failed + " sem resposta, toque no botão de novo" : ""), R.drawable.ic_book);
             return;
         }
@@ -1243,13 +1256,19 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         TextView menuMeaning = v.findViewById(R.id.menuMeaning);
         menuTranslate.setVisibility(tr ? View.VISIBLE : View.GONE);
         menuTranslate.setText(p.tr != null ? "Refazer a tradução linha a linha" : "Tradução linha a linha");
-        menuTranslate.setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> translateOne(p, false)));
-        // Definição em inglês: com ela ligada, ou para refazer e tirar a que a frase já tem
-        boolean defined = p.defined(), canDefine = defined || prefs.defineOn();
-        TextView menuDefine = v.findViewById(R.id.menuDefine);
-        menuDefine.setVisibility(canDefine ? View.VISIBLE : View.GONE);
-        menuDefine.setText(defined ? "Refazer a definição em inglês" : p.tr != null ? "Trocar pela definição em inglês" : "Definição em inglês");
-        menuDefine.setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> translateOne(p, true)));
+        menuTranslate.setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> translateOne(p, GptJobs.TR)));
+        // Definição em inglês e estrutura em partes: a que está ligada, ou a que a frase já tem (para refazer e tirar)
+        boolean defined = p.defined(), canDefine = defined || prefs.explainKind() != GptJobs.TR;
+        int[] kindIds = {0, R.id.menuDefine, R.id.menuParts};
+        for (int k = GptJobs.DEF; k <= GptJobs.PARTS; k++) {
+            int kind = k;
+            boolean has = kindOf(p) == kind;
+            TextView item = v.findViewById(kindIds[kind]);
+            item.setVisibility(has || prefs.explainKind() == kind ? View.VISIBLE : View.GONE);
+            item.setText(has ? "Refazer " + KIND_THE[kind] : p.explained() ? "Trocar " + KIND_BY[kind] : KIND_NAMES[kind]);
+            item.setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> translateOne(p, kind)));
+        }
+        ((TextView) v.findViewById(R.id.menuClearDef)).setText("Tirar " + KIND_THE[kindOf(p)]);
         v.findViewById(R.id.menuClearDef).setVisibility(defined ? View.VISIBLE : View.GONE);
         v.findViewById(R.id.menuClearDef).setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> clearExtra(p, "tr")));
         v.findViewById(R.id.menuClearTr).setVisibility(tr && p.tr != null ? View.VISIBLE : View.GONE);

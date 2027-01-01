@@ -8,7 +8,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
 import { RichText, css, escapeHtml } from "../renderer/lib/richtext.mjs";
-import { fullTranslation } from "../renderer/lib/gloss.mjs";
+import { alignChunks, placePieces, wholeTranslation } from "../renderer/lib/gloss.mjs";
 import { markSegments, plainExample } from "../renderer/lib/examples.mjs";
 
 // Sempre os mesmos (e iguais aos do Android): enviar de novo atualiza os cards em vez de duplicar
@@ -19,10 +19,15 @@ export const MODEL_ID = 1735700400002;
 const INK = "rgb(22, 24, 29)";
 export const CARD_CSS = ".card {\n  font-family: arial;\n  font-size: 20px;\n  text-align: center;\n  color: black;\n  background-color: white;\n}\n";
 
-/** A frase em HTML, com a formatação do app (negrito, itálico, sublinhado, riscado, cores e tamanho). */
-export function frontHtml(content) {
+/** A frase em HTML, com a formatação do app (negrito, itálico, sublinhado, riscado, cores e tamanho); marks = [[a, b]]: o que também vai destacado. */
+export function frontHtml(content, marks = []) {
+  const rt = RichText.decode(content);
+  for (const [a, b] of marks) {
+    rt.setAttr("b", a, b, true);
+    rt.setAttr("u", a, b, true);
+  }
   let html = "";
-  for (const r of RichText.decode(content).runs()) {
+  for (const r of rt.runs()) {
     const s = r.style;
     let t = escapeHtml(r.text).replace(/\n/g, "<br>");
     if (s.x) t = `<s>${t}</s>`;
@@ -38,21 +43,52 @@ export function frontHtml(content) {
   return html.trim();
 }
 
+/** Onde ficam as expressões na frase em inglês: [[a, b]], sem a pontuação das pontas. */
+export function expressionMarks(content, chunks) {
+  const text = RichText.decode(content).text;
+  const out = [];
+  for (const s of alignChunks(text, chunks) || []) {
+    if (!s.x) continue;
+    let { start: a, end: b } = s;
+    while (a < b && !/[\p{L}\p{N}]/u.test(text[a])) a++;
+    while (b > a && !/[\p{L}\p{N}]/u.test(text[b - 1])) b--;
+    if (a < b) out.push([a, b]);
+  }
+  return out;
+}
+
+const strong = (t) => `<b><u>${escapeHtml(t)}</u></b>`;
+
+/** A tradução em HTML, com o português de cada expressão também em negrito e sublinhado. */
+export function backHtml(chunks) {
+  const blocks = (chunks || []).filter((c) => c && c.t === undefined);
+  const t = wholeTranslation(chunks);
+  // Traduções antigas, sem a frase natural: o português de cada bloco
+  if (!t) return blocks.map((c) => [String(c.p || "").trim(), c.x]).filter(([p]) => p).map(([p, x]) => (x && /[\p{L}\p{N}]/u.test(p) ? strong(p) : escapeHtml(p))).join(" ");
+  const spans = (placePieces(chunks)?.blocks || []).flatMap((b, i) => (blocks[i].x ? b.spans : [])).sort((x, y) => x.a - y.a);
+  let html = "", cur = 0;
+  for (const s of spans) {
+    html += escapeHtml(t.slice(cur, s.a)) + strong(t.slice(s.a, s.b));
+    cur = s.b;
+  }
+  return html + escapeHtml(t.slice(cur));
+}
+
 /** O card de uma frase traduzida: {guid, front, back}. audio = o nome do mp3 no Anki ("" = sem áudio). */
 export function cardOf(p, audio = "") {
-  return { guid: p.id, front: frontHtml(p.content) + (audio ? ` [sound:${audio}]` : ""), back: escapeHtml(fullTranslation(p.tr)) };
+  return { guid: p.id, front: frontHtml(p.content, expressionMarks(p.content, p.tr)) + (audio ? ` [sound:${audio}]` : ""), back: backHtml(p.tr) };
 }
 
 const sha1 = (s) => crypto.createHash("sha1").update(s).digest("hex");
 
 /**
  * O card de um exemplo de uso: na frente, o exemplo com a expressão em negrito ou sublinhada e o áudio; atrás,
- * a expressão com a transcrição fonética e, embaixo, a definição em inglês. e = {term, ex, p, d}; mark = "b" ou "u".
+ * a expressão com a transcrição fonética e a classe ("adjective") e, embaixo, a definição em inglês. e = {term, ex, c, p, d}; mark = "b" ou "u".
  */
 export function exampleCard(e, mark, audio) {
   const tag = mark === "b" ? "b" : "u";
   const front = markSegments(e.ex, e.term).map((s) => (s.m ? `<${tag}>${escapeHtml(s.t)}</${tag}>` : escapeHtml(s.t))).join("");
-  const head = `<div><b>${escapeHtml(e.term)}</b>${e.p ? ` <span style="color: rgb(120, 126, 138)">${escapeHtml(e.p)}</span>` : ""}</div>`;
+  const head = `<div><b>${escapeHtml(e.term)}</b>${e.p ? ` <span style="color: rgb(120, 126, 138)">${escapeHtml(e.p)}</span>` : ""}${e.c ? ` <i style="color: rgb(120, 126, 138)">${escapeHtml(e.c)}</i>` : ""}</div>`;
   return {
     // O mesmo exemplo é sempre o mesmo card, nos dois apps
     guid: `ex-${sha1(`${e.term.toLowerCase()}\x1f${plainExample(e.ex)}`).slice(0, 20)}`,

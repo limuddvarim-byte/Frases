@@ -88,6 +88,23 @@
                 android:visibility="gone"
                 android:drawableStart="@drawable/ic_book" />
             <TextView
+                android:id="@+id/menuParts"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:background="@drawable/bg_menu_item"
+                android:clickable="true"
+                android:drawablePadding="12dp"
+                android:drawableTint="@color/translation"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:text="Estrutura em partes (inglês)"
+                android:textColor="@color/ink"
+                android:textSize="15sp"
+                android:visibility="gone"
+                android:drawableStart="@drawable/ic_layers" />
+            <TextView
                 android:id="@+id/menuClearDef"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"

@@ -990,7 +990,7 @@ try {
       "To take or remove something with your fingers.",
       "To harvest fruit or crops by hand.",
     ]);
-    assert.match(await dlg.locator(".ex-sense").first().innerText(), /^MEANING 1\s*\/pɪk\/\n[\s\S]*How to use it: How people use “pick”\.$/i);
+    assert.match(await dlg.locator(".ex-sense").first().innerText(), /^MEANING 1\s*verb\s*\/pɪk\/\n[\s\S]*How to use it: How people use “pick”\.$/i);
     assert.deepEqual(await dlg.locator(".ex-ol").evaluateAll((ols) => ols.map((o) => o.children.length)), [3, 3, 3]);
     assert.equal(await dlg.locator(".ex-ol").nth(1).locator(".ex-item").first().textContent(), "1 - He picked a flower.");
     const u = dlg.locator(".ex-m").first();
@@ -1275,6 +1275,36 @@ try {
     assert.deepEqual((await page.locator(".menu button").allInnerTexts()).filter((t) => /definição/.test(t)), ["Refazer a definição em inglês", "Tirar a definição em inglês"]);
     await page.click('.menu button:has-text("Tirar a definição em inglês")');
     await page.waitForSelector('.pill:has-text("Definição em inglês tirada")');
+    await card.locator(".notes").waitFor({ state: "hidden" });
+  });
+  await step("Explicar estrutura em partes (Inglês): sem tradução, com o que cada parte é", async () => {
+    await page.click('.icon-btn[aria-label^="Configurações"]');
+    await page.locator('.s-row:has(b:text-is("Auxílio de aprendizado"))').click();
+    const row = page.locator('.s-row:has(b:text-is("Explicar estrutura em partes (Inglês)"))');
+    await row.scrollIntoViewIfNeeded();
+    await row.locator(".switch").click();
+    await page.waitForSelector('.pill:has-text("a definição em inglês foi desligada")');
+    let st = await state();
+    assert.deepEqual([st.settings.partsEnabled, st.settings.defineEnabled, st.settings.translateAuto], [true, false, false]);
+    await shot("estrutura_em_partes_ligada");
+    await page.locator('.drawer-head .icon-btn[aria-label="Voltar"]').click();
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".drawer", { state: "detached" });
+    await page.click(".textbox");
+    await page.keyboard.press("Control+A");
+    await page.keyboard.press("Delete");
+    await page.keyboard.type("We take off soon.");
+    await page.keyboard.press("Control+Enter");
+    const card = page.locator('.card:has-text("We take off soon.")');
+    await card.locator(".nt-title").waitFor({ timeout: 8000 });
+    assert.equal(await card.locator(".nt-title").evaluate((e) => e.textContent), "Structure in parts");
+    assert.match(await card.locator(".notes").innerText(), /We \(word\): About We\.\s+take off \(phrasal verb\): About take off\./);
+    assert.equal(await card.locator(".gp").count(), 0, "sem tradução");
+    await shot("estrutura_em_partes");
+    await card.click({ button: "right" });
+    assert.deepEqual((await page.locator(".menu button").allInnerTexts()).filter((t) => /estrutura|definição/.test(t)), ["Refazer a estrutura em partes (inglês)", "Tirar a estrutura em partes (inglês)"]);
+    await page.click('.menu button:has-text("Tirar a estrutura em partes")');
+    await page.waitForSelector('.pill:has-text("Estrutura em partes tirada")');
     await card.locator(".notes").waitFor({ state: "hidden" });
   });
 

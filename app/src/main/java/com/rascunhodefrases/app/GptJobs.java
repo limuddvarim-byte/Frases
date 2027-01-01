@@ -40,7 +40,10 @@ public final class GptJobs {
     /** A tradução andando é a automática (de frases novas); lastAuto: a que acabou de terminar. */
     private volatile boolean auto, lastAuto;
     /** A última tradução foi o pedido de outra tradução (Refazer numa frase já traduzida). */
-    private volatile boolean lastAlt, lastDef;
+    private volatile boolean lastAlt;
+    private volatile int lastKind;
+    /** Os jeitos de explicar uma frase: a tradução, a definição em inglês ou a estrutura em partes (em inglês). */
+    public static final int TR = 0, DEF = 1, PARTS = 2;
     /** Espera antes de cada nova tentativa da automática; depois da última, repete ela. */
     static final long[] AUTO_WAITS = {5_000, 30_000, 120_000, 600_000};
     /** Respostas erradas que a mesma frase aguenta (falta de internet não conta). */
@@ -196,14 +199,14 @@ public final class GptJobs {
         return translate(one, true, false, true);
     }
 
-    /** Uma frase só, do jeito que a pessoa pediu: a definição em inglês (def) ou a tradução. */
-    public boolean explainOne(Phrase phrase, boolean def) {
-        return translate(java.util.Collections.singletonList(phrase), true, false, false, def);
+    /** Uma frase só, do jeito que a pessoa pediu: TR, DEF ou PARTS. */
+    public boolean explainOne(Phrase phrase, int kind) {
+        return translate(java.util.Collections.singletonList(phrase), true, false, false, kind);
     }
 
-    /** A última rodada foi de definições em inglês. */
-    public boolean lastDef() {
-        return lastDef;
+    /** O jeito da última rodada: TR, DEF ou PARTS. */
+    public int lastKind() {
+        return lastKind;
     }
 
     private boolean translate(List<Phrase> phrases, boolean force, boolean isAuto) {
@@ -211,14 +214,14 @@ public final class GptJobs {
     }
 
     private boolean translate(List<Phrase> phrases, boolean force, boolean isAuto, boolean alt) {
-        return translate(phrases, force, isAuto, alt, alt ? Boolean.FALSE : null);
+        return translate(phrases, force, isAuto, alt, alt ? TR : null);
     }
 
     /**
-     * kind: true = definição em inglês, false = tradução; null = cada frase refaz o que já tem, e as que não têm
+     * kind: TR, DEF ou PARTS; null = cada frase refaz o que já tem, e as que não têm
      * nada seguem a configuração.
      */
-    private boolean translate(List<Phrase> phrases, boolean force, boolean isAuto, boolean alt, Boolean kind) {
+    private boolean translate(List<Phrase> phrases, boolean force, boolean isAuto, boolean alt, Integer kind) {
         if (running) return false;
         auto = isAuto;
         List<Phrase> todo = new ArrayList<>();
@@ -235,7 +238,7 @@ public final class GptJobs {
         done = 0;
         total = todo.size();
         String key = Prefs.get(app).gptKey();
-        boolean defineOn = Prefs.get(app).defineOn();
+        int kindOn = Prefs.get(app).explainKind();
         io.execute(() -> {
             int made = 0, failed = 0;
             String error = null;
@@ -258,9 +261,10 @@ public final class GptJobs {
                 }
                 List<String> lines = new ArrayList<>();
                 List<Gpt.Previous> prev = alt ? new ArrayList<>() : null;
-                List<Boolean> defs = new ArrayList<>();
-                boolean defining = prefs.defineOn();
-                for (Phrase p : group) defs.add(kind != null ? kind : p.tr == null && (p.defined() || defining));
+                List<Integer> kinds = new ArrayList<>();
+                for (Phrase p : group) {
+                    kinds.add(kind != null ? kind : p.tr != null ? Integer.valueOf(TR) : p.defined() ? Integer.valueOf(p.parts() ? PARTS : DEF) : Integer.valueOf(prefs.explainKind()));
+                }
                 for (Phrase p : group) {
                     lines.add(Gpt.lineFor(p.content));
                     // Outra tradução: vai junto a que a pessoa já tem, para o ChatGPT não repetir
@@ -269,7 +273,7 @@ public final class GptJobs {
                 double[] cost = {0};
                 List<Gpt.Translated> got;
                 try {
-                    got = explain(key, lines, prev, defs, prefs.level(), usage(cost));
+                    got = explain(key, lines, prev, kinds, prefs.level(), usage(cost));
                 } catch (OpenAi.AiException e) {
                     // As respostas vieram cortadas: estas ficam sem tradução, e as próximas continuam
                     if (!e.retry) {
@@ -311,7 +315,7 @@ public final class GptJobs {
                 running = false;
                 lastAuto = isAuto;
                 lastAlt = alt;
-                lastDef = kind != null ? kind : defineOn;
+                lastKind = kind != null ? kind : kindOn;
                 int missed = isAuto ? settleAuto(todo, stopped, passes, kp) : f;
                 if (listener != null) listener.onTranslateFinished(m, missed, todo.size(), stopped, err, kp);
                 // Frases novas que chegaram enquanto a tradução pelo botão andava
@@ -321,12 +325,14 @@ public final class GptJobs {
         return true;
     }
 
-    /** Cada linha do seu jeito: a definição em inglês ou a tradução. Se um dos dois pedidos falhar, vale o que o outro trouxe. */
-    private static List<Gpt.Translated> explain(String key, List<String> lines, List<Gpt.Previous> prev, List<Boolean> defs, String level,
+    /** Cada linha do seu jeito: a tradução, a definição em inglês ou a estrutura em partes. Se um dos pedidos falhar, vale o que o outro trouxe. */
+    private static List<Gpt.Translated> explain(String key, List<String> lines, List<Gpt.Previous> prev, List<Integer> kinds, String level,
                                                 OpenAi.UsageListener usage) throws OpenAi.AiException {
         return Gpt.eachLine(lines, i -> {
             List<String> one = java.util.Collections.singletonList(lines.get(i));
-            return (defs.get(i) ? Gpt.defineLines(key, one, level, usage)
+            int kind = kinds.get(i);
+            return (kind == DEF ? Gpt.defineLines(key, one, level, usage)
+                    : kind == PARTS ? Gpt.partsLines(key, one, level, usage)
                     : Gpt.translateLines(key, one, prev == null ? null : java.util.Collections.singletonList(prev.get(i)), level, usage)).get(0);
         });
     }

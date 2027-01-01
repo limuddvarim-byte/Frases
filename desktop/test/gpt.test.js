@@ -561,8 +561,8 @@ test("tradução em HTML: as expressões marcadas para o Identificador sublinhar
 // ---------- Gerador de exemplos de uso ----------
 
 /** Resumo das instruções do gerador de exemplos (o mesmo no teste do Android). */
-const EXAMPLES_PROMPT_HASH = "7fc1895ff24f1894";
-const EXAMPLES_CHECK_HASH = "64b142fb68bbc609";
+const EXAMPLES_PROMPT_HASH = "83bd2810933cb400";
+const EXAMPLES_CHECK_HASH = "3e81714ff59bf679";
 
 test("Gerador de exemplos: instruções em inglês iguais às do Android; pedido curto e limite justo", () => {
   const hash = crypto.createHash("sha256").update(ai.EXAMPLES_PROMPT).digest("hex").slice(0, 16);
@@ -607,19 +607,19 @@ test("Gerador de exemplos: com definição, sem definição (por significado) e 
   assert.deepEqual(calls.map((c) => c.body.text.format.name), ["examples", "examples_check"]);
   assert.equal(calls[0].body.reasoning.effort, "medium");
   assert.equal(calls[0].body.max_output_tokens, 300 + 6 * (2 * 60 + 160) + 6000);
-  assert.match(calls[1].body.input, /^Term: pick\nLevel: B1\n\nMeaning 1\nd: To choose someone or something from a group\.\np: \/pɪk\/\nu: How people use “pick”\.\n1\. You can \[\[pick\]\] any seat you like\.\n2\. /);
+  assert.match(calls[1].body.input, /^Term: pick\nLevel: B1\n\nMeaning 1\nc: verb\nd: To choose someone or something from a group\.\np: \/pɪk\/\nu: How people use “pick”\.\n1\. You can \[\[pick\]\] any seat you like\.\n2\. /);
 });
 
 test("Gerador de exemplos: a conferência troca a definição e o exemplo errados e tira o significado que não existe", async () => {
-  const sense = (d) => ({ d, p: "/pik/", u: "uso", ex: ["I [[pick]] it.", "We [[pick]] it."] });
+  const sense = (d) => ({ c: "noun", d, p: "/pik/", u: "uso", ex: ["I [[pick]] it.", "We [[pick]] it."] });
   const { fetchImpl } = scripted([
     { ok: true, why: "none", note: "", senses: [sense("um"), sense("dois"), sense("três")] },
-    { fix: [{ k: 1, drop: false, d: "To choose.", p: "pɪk", u: "" }, { k: 2, drop: true, d: "", u: "" }, { k: 9, drop: true, d: "x", u: "x" }], ex: [{ k: 3, n: 2, s: "They [[picked]] apples." }, { k: 3, n: 7, s: "x" }, { k: 1, n: 1, s: " " }] },
+    { fix: [{ k: 1, drop: false, c: "Verb.", d: "To choose.", p: "pɪk", u: "" }, { k: 2, drop: true, d: "", u: "" }, { k: 9, drop: true, d: "x", u: "x" }], ex: [{ k: 3, n: 2, s: "They [[picked]] apples." }, { k: 3, n: 7, s: "x" }, { k: 1, n: 1, s: " " }] },
   ]);
   const got = await ai.examples(FAKE_KEY, "pick", "", 2, { fetchImpl });
   assert.deepEqual(got.senses, [
-    { d: "To choose.", p: "/pɪk/", u: "uso", ex: ["I [[pick]] it.", "We [[pick]] it."] },
-    { d: "três", p: "/pik/", u: "uso", ex: ["I [[pick]] it.", "They [[picked]] apples."] },
+    { c: "verb", d: "To choose.", p: "/pɪk/", u: "uso", ex: ["I [[pick]] it.", "We [[pick]] it."] },
+    { c: "noun", d: "três", p: "/pik/", u: "uso", ex: ["I [[pick]] it.", "They [[picked]] apples."] },
   ]);
 });
 
@@ -911,6 +911,35 @@ test("Definição em inglês: instruções iguais às do Android; a frase mais f
   assert.match(asked[2], /no item in "n": she, the, job/);
   assert.equal(ai.isDefinition(ai.cleanNotes(n)), true, "a marca continua depois da sincronização");
   assert.equal(ai.isDefinition([{ w: "a", d: "b" }]), false);
+});
+
+/** Resumo das instruções da estrutura em partes (o mesmo no teste do Android). */
+const PARTS_PROMPTS_HASH = "2cee7011dae48104";
+
+test("Estrutura em partes: instruções iguais às do Android; cada parte com o que ela é, conferida", async () => {
+  assert.equal(crypto.createHash("sha256").update([ai.PARTS_PROMPT, ai.PARTS_CHECK_PROMPT].join("\n---\n")).digest("hex").slice(0, 16), PARTS_PROMPTS_HASH);
+  const { asked, fetchImpl } = scripted([
+    { s: "", n: [{ w: "turned", k: "verb", d: "Went." }, { w: "banana", k: "noun", d: "Not in the line." }] },
+    { ok: false, why: '"turned down" was split', fix: [] },
+    { s: "", n: [{ w: "She", k: "Pronoun", d: "A woman." }, { w: "turned ... down", k: "(phrasal verb)", d: "Went down." }, { w: "the job.", k: "", d: "The work." }] },
+    { ok: true, why: "", fix: [{ k: 2, c: "", d: "Said no to something." }, { k: 3, c: "noun", d: "" }] },
+  ]);
+  const [n] = await ai.partsLines(FAKE_KEY, ["She turned the job down."], { fetchImpl, level: "A1" });
+  assert.deepEqual(n, [
+    { w: "She", k: "pronoun", d: "A woman.", en: 1 },
+    { w: "turned ... down", k: "phrasal verb", d: "Said no to something.", en: 1 },
+    { w: "the job", k: "noun", d: "The work.", en: 1 },
+  ]);
+  assert.match(asked[2], /the parts were not right: "turned down" was split/);
+  const saved = ai.cleanNotes(JSON.parse(JSON.stringify(n)));
+  assert.deepEqual([ai.isDefinition(saved), ai.isParts(saved), saved[1].k], [true, true, "phrasal verb"], "continua depois da sincronização");
+  assert.equal(ai.isParts([{ w: "a", d: "b", en: 1 }]), false);
+  const st = new Store(tmp());
+  st.setSettings({ defineEnabled: true });
+  st.setSettings({ partsEnabled: true });
+  assert.deepEqual([st.settings.partsEnabled, st.settings.defineEnabled], [true, false]);
+  st.setSettings({ translateAuto: true });
+  assert.deepEqual([st.settings.partsEnabled, st.settings.translateAuto], [false, true]);
 });
 
 test("Explicação com gramática: a estrutura, o nome, como se forma e a explicação", async () => {

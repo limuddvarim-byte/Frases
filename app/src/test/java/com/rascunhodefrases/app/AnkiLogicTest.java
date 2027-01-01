@@ -98,15 +98,34 @@ public class AnkiLogicTest {
         assertEquals(HTML, AnkiPackage.cardOf(phrase("uid-1"), "").front);
     }
 
+    /** Os mesmos cards do computador (desktop/test/anki.test.js). */
+    @Test
+    public void expressionsAreStrongOnBothSides() throws Exception {
+        Phrase p = new Phrase();
+        p.uid = "u";
+        p.plain = "You gotta turn it down, pal!";
+        p.content = new JSONObject().put("t", p.plain).put("s", new JSONArray().put(new JSONArray().put("i").put(10).put(14))).toString();
+        String blocks = "{\"e\":\"You gotta\",\"p\":\"Você tem que\",\"x\":0},{\"e\":\"turn it down,\",\"p\":\"recusar\",\"x\":1},{\"e\":\"pal!\",\"p\":\"amigo\",\"x\":0}";
+        p.tr = "[" + blocks + ",{\"t\":\"Amigo, você tem que recusar & já!\"}]";
+        AnkiPackage.Card c = AnkiPackage.cardOf(p, "a.mp3");
+        assertEquals("You gotta <b><i><u>turn</u></i></b><b><u> it down</u></b>, pal! [sound:a.mp3]", c.front);
+        assertEquals("Amigo, você tem que <b><u>recusar</u></b> &amp; já!", c.back);
+        // Tradução antiga, sem a frase natural
+        assertEquals("Você tem que <b><u>recusar</u></b> amigo", AnkiPackage.backHtml(Gpt.chunksFrom("[" + blocks + "]")));
+        // O português em pedaços separados: cada um destacado
+        assertEquals("<b><u>Deixou</u></b>-me <b><u>na mão</u></b>.", AnkiPackage.backHtml(Gpt.chunksFrom(
+                "[{\"e\":\"let down\",\"p\":\"deixou … na mão\",\"x\":1},{\"e\":\"me\",\"p\":\"me\",\"x\":0},{\"t\":\"Deixou-me na mão.\"}]")));
+    }
+
     /** O mesmo card do computador (desktop/test/anki.test.js). */
     @Test
     public void exampleCardHasTheDefinitionWithThePronunciation() {
-        Examples.Sense s = new Examples.Sense("To move backward & go.", "/ˌbæk əˈweɪ/", "", Collections.emptyList());
+        Examples.Sense s = new Examples.Sense("phrasal verb", "To move backward & go.", "/ˌbæk əˈweɪ/", "", Collections.emptyList());
         String ex = "He [[backed away]] from the <snake>.";
         AnkiPackage.Card c = AnkiPackage.exampleCard("back away", ex, s, "u", "a.mp3");
         assertEquals("ex-46994b811c8011816ea5", c.guid);
         assertEquals("He <u>backed away</u> from the &lt;snake&gt;. [sound:a.mp3]", c.front);
-        assertEquals("<div><b>back away</b> <span style=\"color: rgb(120, 126, 138)\">/ˌbæk əˈweɪ/</span></div><div style=\"margin-top: 10px\">To move backward &amp; go.</div>", c.back);
+        assertEquals("<div><b>back away</b> <span style=\"color: rgb(120, 126, 138)\">/ˌbæk əˈweɪ/</span> <i style=\"color: rgb(120, 126, 138)\">phrasal verb</i></div><div style=\"margin-top: 10px\">To move backward &amp; go.</div>", c.back);
         assertTrue(AnkiPackage.exampleCard("back away", ex, s, "b", "a.mp3").front.startsWith("He <b>backed away</b> from"));
     }
 

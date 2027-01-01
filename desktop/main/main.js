@@ -7,7 +7,7 @@ import { explained, Store, ACTIVE, LEARNED, DELETED } from "./store.js";
 import { Secure } from "./secure.js";
 import { syncOnce, newCode, normalizeUrl, codeOk, formatCode, SyncError, DEFAULT_SYNC_URL } from "./sync.js";
 import * as ai from "./ai.js";
-import { isDefinition } from "./ai.js";
+import { isDefinition, isParts } from "./ai.js";
 import * as openai from "./openai.js";
 import * as ocr from "./ocr.js";
 import { AutoQueue } from "./autoqueue.js";
@@ -382,10 +382,10 @@ function openExternal(url) {
 // ---------- IPC ----------
 
 function handlers() {
-  /** As frases novas vão sozinhas para o ChatGPT: com a tradução ou com a definição em inglês. */
+  /** As frases novas vão sozinhas para o ChatGPT: com a tradução, a definição em inglês ou a estrutura em partes. */
   const autoOn = () => {
     const st = store.settings;
-    return !!((st.defineEnabled || (st.translateAuto && st.translateEnabled)) && secure.gptKey());
+    return !!((st.defineEnabled || st.partsEnabled || (st.translateAuto && st.translateEnabled)) && secure.gptKey());
   };
   const settingsOut = () => ({ ...store.settings, window: undefined });
   ipcMain.handle("state", () => publicState());
@@ -515,10 +515,15 @@ function handlers() {
   });
   // O que ficou esperando da última vez em que o app foi usado
   setTimeout(() => autoQueue.kick(), 6000);
-  // kind: "tr" (tradução) ou "def" (definição em inglês); sem ele, cada frase refaz o que já tem, e as que
+  // kind: "tr" (tradução), "def" (definição em inglês) ou "parts" (estrutura em partes, em inglês); sem ele, cada frase refaz o que já tem, e as que
   // não têm nada seguem a configuração
   async function translateIds(rawIds, force, auto = false, alt = false, kind = "") {
-    const defines = (p) => (kind ? kind === "def" : p.tr ? false : isDefinition(p.nt) || !!store.settings.defineEnabled);
+    const kindOf = (p) => {
+      if (kind) return kind === "def" || kind === "parts" ? kind : "tr";
+      if (p.tr) return "tr";
+      if (isDefinition(p.nt)) return isParts(p.nt) ? "parts" : "def";
+      return store.settings.partsEnabled ? "parts" : store.settings.defineEnabled ? "def" : "tr";
+    };
     if (gptBatch) return { busy: true };
     const key = secure.gptKey();
     if (!key) return { error: "Coloque a chave da API da OpenAI nas configurações para traduzir.", keyProblem: true };
@@ -551,23 +556,24 @@ function handlers() {
             cost += openai.costOf(u);
             count(u);
           };
-          // Cada frase vai do seu jeito; se um dos dois pedidos falhar, vale o que o outro trouxe
-          const defs = group.map(defines);
+          // Cada frase vai do seu jeito; se um dos pedidos falhar, vale o que o outro trouxe
+          const kinds = group.map(kindOf);
           got = new Array(group.length).fill(null);
           const errors = [];
-          const part = async (def) => {
-            const at = defs.flatMap((d, i) => (d === def ? [i] : []));
+          const part = async (k) => {
+            const at = kinds.flatMap((d, i) => (d === k ? [i] : []));
             if (!at.length) return;
             try {
-              const r = def
-                ? (await ai.defineLines(key, at.map((i) => lines[i]), opts)).map((n) => n && { c: null, n })
-                : await ai.translateLines(key, at.map((i) => lines[i]), opts, alt ? at.map((i) => ai.previousOf(group[i].tr)) : []);
-              at.forEach((i, k) => (got[i] = r[k]));
+              const some = at.map((i) => lines[i]);
+              const r = k !== "tr"
+                ? (await (k === "parts" ? ai.partsLines : ai.defineLines)(key, some, opts)).map((n) => n && { c: null, n })
+                : await ai.translateLines(key, some, opts, alt ? at.map((i) => ai.previousOf(group[i].tr)) : []);
+              at.forEach((i, j) => (got[i] = r[j]));
             } catch (e) {
               errors.push(e);
             }
           };
-          await Promise.all([part(false), part(true)]);
+          await Promise.all([part("tr"), part("def"), part("parts")]);
           if (errors.length && got.every((g) => !g)) throw errors[0];
         } catch (e) {
           // As respostas vieram cortadas: estas ficam sem tradução, e as próximas continuam
@@ -861,7 +867,7 @@ function handlers() {
   });
   // Um exemplo do gerador: vai sempre com o áudio (gerado agora, se a pessoa ainda não ouviu)
   ipcMain.handle("anki:example", async (_e, raw, deck) => {
-    const e = Object.fromEntries(["term", "ex", "p", "d"].map((k) => [k, String(raw?.[k] ?? "").replace(/\s+/g, " ").trim().slice(0, 1000)]));
+    const e = Object.fromEntries(["term", "ex", "c", "p", "d"].map((k) => [k, String(raw?.[k] ?? "").replace(/\s+/g, " ").trim().slice(0, 1000)]));
     const plain = plainExample(e.ex);
     if (!plain || !e.d) return { error: "Esse exemplo não tem definição para enviar ao Anki." };
     let bytes;

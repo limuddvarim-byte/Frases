@@ -96,7 +96,7 @@ function examples(input) {
     const ex = [...s.ex];
     for (let k = ex.length; k < n + 1; k++) ex.push(`Example ${k + 1} with [[${term}]].`);
     // Um exemplo a mais do que o pedido: o app corta
-    return { d: s.d, p: t === "pick" ? "/pɪk/" : t === "back away" ? "/ˌbæk əˈweɪ/" : "[tɜrm]", u: def === "(none)" ? `How people use “${term}”.` : "", ex: ex.slice(0, n + 1) };
+    return { c: t.includes(" ") ? "phrasal verb" : "verb", d: s.d, p: t === "pick" ? "/pɪk/" : t === "back away" ? "/ˌbæk əˈweɪ/" : "[tɜrm]", u: def === "(none)" ? `How people use “${term}”.` : "", ex: ex.slice(0, n + 1) };
   };
   const senses = (EXAMPLES[t] || [{ d: `A meaning of “${term}”.`, ex: [] }]).map(fill);
   return { ok: true, why: "none", note: "", senses: def === "(none)" ? senses : [{ ...senses[0], d: def }] };
@@ -133,6 +133,12 @@ function respond(body) {
     const line = /^Line: (.*)$/m.exec(input)[1].replace(/\*\*/g, "");
     out = { s: "", m: `Easier: ${line}`, n: line.match(/[\p{L}\p{N}'’]+/gu).map((w) => ({ w, d: `Definition of ${w}.` })) };
   } else if (name === "define_check") {
+    out = { ok: true, why: "", fix: [] };
+  } else if (name === "parts") {
+    // Estrutura em partes: "take off" é uma parte só; o resto, palavra por palavra
+    const line = /^Line: (.*)$/m.exec(input)[1].replace(/\*\*/g, "");
+    out = { s: "", n: line.match(/take off|[\p{L}\p{N}'’]+/gu).map((w) => ({ w, k: w === "take off" ? "phrasal verb" : "word", d: `About ${w}.` })) };
+  } else if (name === "parts_check") {
     out = { ok: true, why: "", fix: [] };
   } else if (name === "grammar") {
     const f = /^Marked: (.*)$/m.exec(input)[1];

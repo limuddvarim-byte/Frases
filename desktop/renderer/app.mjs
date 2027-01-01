@@ -933,7 +933,7 @@ function fillCard(card, p) {
   const notes = card.querySelector(".notes");
   notes.hidden = !nt;
   notes.lang = def ? "en" : "pt-BR";
-  notes.innerHTML = nt ? `<div class="nt-title">${def ? "How to understand" : "Como entender"}</div>${notesHtml(nt)}` : "";
+  notes.innerHTML = nt ? `<div class="nt-title">${!def ? "Como entender" : enKind(p) === "parts" ? "Structure in parts" : "How to understand"}</div>${notesHtml(nt)}` : "";
   const mn = card.querySelector(".meaning");
   mn.hidden = !p.mn;
   mn.innerHTML = p.mn ? meaningHtml(p.mn) : "";
@@ -1031,8 +1031,10 @@ function phraseMenu(p, card, x, y) {
     sel && sel.card === card ? { label: "Explicação com gramática", icon: "layers", action: () => understandSel(sel, true) } : null,
     { label: "Copiar", icon: "copy", action: () => copyPhrase(p, card) },
     ttsOn() ? { label: "Escutar áudio", icon: "speaker", action: () => playPhrase(p, card) } : null,
-    defOn() || isDef(p) ? { label: isDef(p) ? "Refazer a definição em inglês" : p.tr ? "Trocar pela definição em inglês" : "Definição em inglês", icon: "book", action: () => translateOne(p, card, "def") } : null,
-    isDef(p) ? { label: "Tirar a definição em inglês", icon: "close", action: () => clearExtra(p, "tr") } : null,
+    ...Object.entries(EN_KINDS).map(([k, t]) => enOn() === k || enKind(p) === k
+      ? { label: enKind(p) === k ? `Refazer ${t.the}` : explained(p) ? `Trocar ${t.by}` : t.name, icon: k === "parts" ? "layers" : "book", action: () => translateOne(p, card, k) }
+      : null),
+    isDef(p) ? { label: `Tirar ${EN_KINDS[enKind(p)].the}`, icon: "close", action: () => clearExtra(p, "tr") } : null,
     trOn() ? { label: p.tr ? "Refazer a tradução linha a linha" : "Tradução linha a linha", icon: "translate", action: () => translateOne(p, card, "tr") } : null,
     trOn() && p.tr ? { label: "Tirar a tradução linha a linha", icon: "close", action: () => clearExtra(p, "tr") } : null,
     marked ? { label: p.mn ? "Meaning de novo" : "Meaning (em inglês)", icon: "book", action: () => askMeaning(p, card) } : null,
@@ -1297,10 +1299,10 @@ function exampleLine(text, term, i, mark, sense, d) {
     if (ankiBusy || !(await needTts(d))) return;
     ankiBusy = true;
     try {
-      const deck = await askDeck("O exemplo vai na frente, com o áudio; a definição em inglês e a pronúncia vão atrás.", true);
+      const deck = await askDeck("O exemplo vai na frente, com o áudio; a classe da palavra, a pronúncia e a definição em inglês vão atrás.", true);
       if (!deck) return;
       ankiBtn.replaceChildren(h("span", { class: "spinner tiny" }));
-      ankiDone(await rf.ankiExample({ term, ex: text, p: sense.p, d: sense.d }, deck.name));
+      ankiDone(await rf.ankiExample({ term, ex: text, c: sense.c, p: sense.p, d: sense.d }, deck.name));
     } finally {
       ankiBtn.replaceChildren(ankiIcon());
       ankiBusy = false;
@@ -1403,7 +1405,7 @@ function examplesDialog() {
           h(
             "div",
             { class: "ex-sense", lang: "en" },
-            h("div", {}, h("span", { class: "ex-sense-k", text: many ? `Meaning ${senses.indexOf(s) + 1}` : "Meaning" }), s.p ? h("span", { class: "ex-sense-p", title: "Pronúncia (inglês americano)", text: s.p }) : null),
+            h("div", {}, h("span", { class: "ex-sense-k", text: many ? `Meaning ${senses.indexOf(s) + 1}` : "Meaning" }), s.c ? h("span", { class: "ex-sense-c", title: "O que a palavra é neste significado", text: s.c }) : null, s.p ? h("span", { class: "ex-sense-p", title: "Pronúncia (inglês americano)", text: s.p }) : null),
             h("p", { class: "ex-sense-d", text: s.d }),
             s.u ? h("p", { class: "ex-sense-u" }, h("b", { text: "How to use it: " }), s.u) : null,
           ),
@@ -1480,7 +1482,18 @@ const trOn = () => !!(S.settings.translateEnabled && S.hasApiKey);
 const trAuto = () => !!(S.settings.translateAuto && trOn());
 /** Definição em inglês: as frases novas vêm com o "How to understand", no lugar da tradução em português. */
 const defOn = () => !!(S.settings.defineEnabled && S.hasApiKey);
-/** A frase tem a definição em inglês (e não a tradução). */
+/** Explicar estrutura em partes: as frases novas vêm com cada termo, expressão e colocação explicados em inglês. */
+const partsOn = () => !!(S.settings.partsEnabled && S.hasApiKey);
+/** O jeito de explicar em inglês que está ligado ("" = nenhum). */
+const enOn = () => (partsOn() ? "parts" : defOn() ? "def" : "");
+/** Os nomes de cada jeito: no botão, no menu da frase e nos avisos. */
+const EN_KINDS = {
+  def: { name: "Definição em inglês", the: "a definição em inglês", by: "pela definição em inglês", gone: "Definição em inglês tirada", short: "a definição" },
+  parts: { name: "Estrutura em partes (inglês)", the: "a estrutura em partes (inglês)", by: "pela estrutura em partes (inglês)", gone: "Estrutura em partes tirada", short: "a estrutura em partes" },
+};
+/** O que a frase tem em inglês, no lugar da tradução: "def", "parts" ou "". */
+const enKind = (p) => (!isDef(p) ? "" : p.nt[0].k ? "parts" : "def");
+/** A frase tem uma explicação em inglês (e não a tradução). */
 const isDef = (p) => !p.tr && !!p.nt?.[0]?.en;
 const explained = (p) => !!p.tr || isDef(p);
 /** Identificador de expressões: sublinha as expressões da tradução linha a linha (inglês e português). */
@@ -1492,8 +1505,8 @@ let trProgress = null;
 function renderTranslate() {
   if (!ui.trBtn) return;
   ui.exBtn.hidden = !exOn();
-  const on = trOn() || defOn();
-  const what = defOn() ? "Definição em inglês" : "Tradução linha a linha";
+  const on = trOn() || !!enOn();
+  const what = EN_KINDS[enOn()]?.name || "Tradução linha a linha";
   ui.trBtn.hidden = !on;
   ui.trProg.hidden = !on || !trProgress;
   if (!on) return;
@@ -1508,7 +1521,7 @@ function renderTranslate() {
     ? `${what}: ${trProgress.done} de ${trProgress.total} (clique para parar)`
     : missing
       ? `${what} ${missing === 1 ? "da frase que ainda não tem" : `das ${missing} frases que ainda não têm`} (ChatGPT)`
-      : `Todas as frases já têm ${defOn() ? "tradução ou definição" : "tradução linha a linha"} (clique para refazer todas)`;
+      : `Todas as frases já têm ${enOn() ? "tradução ou explicação em inglês" : "tradução linha a linha"} (clique para refazer todas)`;
   ui.trBtn.title = title;
   ui.trBtn.setAttribute("aria-label", title);
 }
@@ -1542,9 +1555,9 @@ async function onTranslateAll() {
   if (!ids.length) {
     // Todas já têm tradução: pergunta antes de gastar tokens de novo
     const again = await ask({
-      title: defOn() ? "Refazer as explicações de todas?" : "Refazer a tradução linha a linha de todas?",
-      text: defOn()
-        ? "Todas as frases já têm a tradução ou a definição em inglês. Cada uma refaz a que tem (gasta tokens). Para uma frase só: botão direito nela."
+      title: enOn() ? "Refazer as explicações de todas?" : "Refazer a tradução linha a linha de todas?",
+      text: enOn()
+        ? "Todas as frases já têm a tradução ou uma explicação em inglês. Cada uma refaz a que tem (gasta tokens). Para uma frase só: botão direito nela."
         : `${list.length === 1 ? "A frase já tem tradução linha a linha" : `As ${list.length} frases já têm tradução linha a linha`}. Refazer troca as traduções (gasta tokens). Para uma frase só: botão direito nela → Refazer a tradução linha a linha.`,
       buttons: [
         { label: "Cancelar", value: false, cls: "ghost" },
@@ -1556,7 +1569,7 @@ async function onTranslateAll() {
     ids = list.filter((p) => isDef(p) || trOn()).map((p) => p.id);
     force = true;
   }
-  const def = defOn();
+  const def = !!enOn();
   const r = await runTranslate(ids, force);
   if (!r) return;
   if (r.error) gptError(r, def ? "explicar" : "traduzir");
@@ -1569,14 +1582,15 @@ async function onTranslateAll() {
 async function translateOne(p, card, kind) {
   if (trProgress) return pill("Espere terminar a tradução linha a linha que está andando", "translate");
   // Já traduzida: "Refazer" pede outra tradução possível (o sentido anterior não bateu com o contexto)
-  const def = kind === "def";
+  const en = EN_KINDS[kind];
+  const def = !!en;
   const again = !!p.tr && !def;
   card?.classList.add("loading-audio");
   const r = await runTranslate([p.id], true, again, kind);
   card?.classList.remove("loading-audio");
   if (!r) return;
-  if (r.error) gptError(r, def ? "definir em inglês" : "traduzir");
-  else if (def) pill(r.made ? "Definição em inglês embaixo da frase" : "O ChatGPT não mandou a definição. Tente de novo.", "book");
+  if (r.error) gptError(r, def ? "explicar em inglês" : "traduzir");
+  else if (def) pill(r.made ? `${en.name} embaixo da frase` : `O ChatGPT não mandou ${en.short}. Tente de novo.`, "book");
   else if (!r.made) pill("O ChatGPT não mandou a tradução linha a linha. Tente de novo.", "translate");
   else pill(again ? "Outra tradução linha a linha: o ChatGPT tentou outro sentido" : "Frase traduzida", "translate");
 }
@@ -1592,9 +1606,9 @@ async function askMeaning(p, card) {
 }
 
 async function clearExtra(p, which) {
-  const def = isDef(p);
+  const en = EN_KINDS[enKind(p)];
   await rf.gptClear(p.id, which);
-  pill(which === "tr" ? def ? "Definição em inglês tirada" : "Tradução linha a linha tirada" : "Meaning tirado", "check");
+  pill(which === "tr" ? en ? en.gone : "Tradução linha a linha tirada" : "Meaning tirado", "check");
 }
 
 // ---------- Anki ----------
@@ -2411,7 +2425,7 @@ async function setSettings(patch) {
   if ("dailyGoal" in patch) refreshCounters();
   if ("ttsEnabled" in patch) renderTts(true);
   if ("examplesEnabled" in patch) renderTranslate();
-  if ("translateEnabled" in patch || "translateAuto" in patch || "exprEnabled" in patch || "ctxEnabled" in patch) {
+  if ("translateEnabled" in patch || "translateAuto" in patch || "exprEnabled" in patch || "ctxEnabled" in patch || "defineEnabled" in patch || "partsEnabled" in patch) {
     renderTranslate();
     renderList(false);
   }
@@ -2986,24 +3000,29 @@ function openSettings(focusKey = null, openKey = false) {
   const autoSw = toggle(trAuto(), async (v) => {
     autoSw.input.checked = false;
     if (v && !S.hasApiKey && !(await apiKeyDialog())) return renderGptRows();
-    const hadDef = defOn();
+    const hadEn = EN_KINDS[enOn()];
     await setSettings({ translateAuto: v });
     renderGptRows();
-    pill(trAuto() && hadDef ? "Tradução automática ligada · a definição em inglês foi desligada" : trAuto() ? "Tradução automática ligada: toda frase nova já vem com a tradução linha a linha" : "Tradução automática desligada", "translate");
+    pill(trAuto() && hadEn ? `Tradução automática ligada · ${hadEn.the} foi desligada` : trAuto() ? "Tradução automática ligada: toda frase nova já vem com a tradução linha a linha" : "Tradução automática desligada", "translate");
   }, "Tradução linha a linha automática");
   const defSw = toggle(defOn(), async (v) => {
     defSw.input.checked = false;
     if (v && !S.hasApiKey && !(await apiKeyDialog())) return renderGptRows();
-    const hadAuto = trAuto();
-    await setSettings({ defineEnabled: v });
-    renderGptRows();
-    pill(
-      !v ? "Definição em inglês desligada"
-        : hadAuto ? "Definição em inglês ligada · a tradução automática foi desligada"
-          : "Definição em inglês ligada: as frases novas vêm explicadas em inglês",
-      "book",
-    );
+    await setEnKind("def", v);
   }, "Definição em inglês");
+  const partsSw = toggle(partsOn(), async (v) => {
+    partsSw.input.checked = false;
+    if (v && !S.hasApiKey && !(await apiKeyDialog())) return renderGptRows();
+    await setEnKind("parts", v);
+  }, "Explicar estrutura em partes (Inglês)");
+  /** Só um de cada vez: a definição, a estrutura em partes ou a tradução automática. */
+  async function setEnKind(kind, v) {
+    const off = trAuto() ? "a tradução automática" : enOn() && enOn() !== kind ? EN_KINDS[enOn()].the : "";
+    await setSettings({ [kind === "parts" ? "partsEnabled" : "defineEnabled"]: v });
+    renderGptRows();
+    const name = EN_KINDS[kind].name;
+    pill(!v ? `${name} desligada` : off ? `${name} ligada · ${off} foi desligada` : `${name} ligada: as frases novas vêm explicadas em inglês`, "book");
+  }
   // Identificador de expressões e Selecionador de contexto: só um dos dois ligado
   const exprSw = toggle(exprOn(), async (v) => {
     exprSw.input.checked = false;
@@ -3188,9 +3207,10 @@ function openSettings(focusKey = null, openKey = false) {
     trSw.input.checked = trOn();
     autoSw.input.checked = trAuto();
     defSw.input.checked = defOn();
+    partsSw.input.checked = partsOn();
     learnRow.sub.textContent = [
       `Nível ${LEVELS.some(([v]) => v === S.settings.level) ? S.settings.level : "A1"}`,
-      defOn() && "definição em inglês", trOn() && (trAuto() ? "tradução automática" : "tradução"), exprOn() && "identificador", ctxOn() && "selecionador", exOn() && "exemplos",
+      enOn() && (partsOn() ? "estrutura em partes" : "definição em inglês"), trOn() && (trAuto() ? "tradução automática" : "tradução"), exprOn() && "identificador", ctxOn() && "selecionador", exOn() && "exemplos",
     ].filter(Boolean).join(" · ");
     exprSw.input.checked = exprOn();
     ctxSw.input.checked = ctxOn();
@@ -3214,6 +3234,7 @@ function openSettings(focusKey = null, openKey = false) {
       row("translate", "", "Tradução linha a linha", "Botão ao lado da contagem: o português fica embaixo de cada parte da frase", trSw),
       row("refresh", "", "Tradução linha a linha automática", "Toda frase nova já é traduzida ao salvar (gasta tokens a cada frase)", autoSw),
       row("info", "", "Definição em inglês", "Toda frase nova vem com o “How to understand”: a frase num inglês mais fácil e cada palavra definida em inglês, sem português (gasta tokens a cada frase)", defSw),
+      row("layers", "", "Explicar estrutura em partes (Inglês)", "Não traduz: embaixo de cada frase nova, os termos, expressões e colocações dela, explicados em inglês (gasta tokens a cada frase)", partsSw),
       row("book", "", "Identificador de expressões", "Sublinha as expressões e phrasal verbs na frase e na tradução linha a linha", exprSw),
       row("highlighter", "", "Selecionador de contexto", "Selecione uma palavra, letra ou parte da frase e clique em “Entender significado” (a tradução e a explicação) ou em “Explicação com gramática” (sempre em inglês)", ctxSw),
       ctxLang,
@@ -3223,7 +3244,7 @@ function openSettings(focusKey = null, openKey = false) {
     ),
     h("p", {
       class: "s-note",
-      text: `Sempre o modelo ${S.gpt.model}, que lê a frase inteira, interpreta e confere a própria resposta antes de mostrar. O nível de inglês muda o jeito de traduzir e explicar (vale para as próximas; use Refazer nas frases já traduzidas). Com a Definição em inglês, as frases novas não são traduzidas: ligar uma desliga a tradução automática. As frases já traduzidas continuam com a tradução; para trocar uma, clique com o botão direito nela. Meaning: clique com o botão direito numa frase com uma palavra em negrito ou sublinhado e escolha “Meaning”: a explicação em inglês fica embaixo da frase, em itálico. Com a tradução automática, cada frase nova vai para o ChatGPT logo depois de salvar; as frases que já estavam na lista continuam pelo botão de tradução. O Identificador de expressões só sublinha as expressões que a tradução linha a linha já marcou (não gasta tokens). O Identificador e o Selecionador de contexto não funcionam juntos: ligar um desliga o outro. A Explicação com gramática vem sempre em inglês. No Selecionador em Inglês vem só a explicação, em inglês, sem tradução. O Gerador de exemplos de uso pede e recebe tudo em inglês; se a definição escrita estiver errada para a palavra, os exemplos não são gerados, para você não aprender errado.`,
+      text: `Sempre o modelo ${S.gpt.model}, que lê a frase inteira, interpreta e confere a própria resposta antes de mostrar. O nível de inglês muda o jeito de traduzir e explicar (vale para as próximas; use Refazer nas frases já traduzidas). Com a Definição em inglês ou com Explicar estrutura em partes (Inglês), as frases novas não são traduzidas: ligar uma desliga a outra e a tradução automática. As frases já traduzidas continuam com a tradução; para trocar uma, clique com o botão direito nela. Meaning: clique com o botão direito numa frase com uma palavra em negrito ou sublinhado e escolha “Meaning”: a explicação em inglês fica embaixo da frase, em itálico. Com a tradução automática, cada frase nova vai para o ChatGPT logo depois de salvar; as frases que já estavam na lista continuam pelo botão de tradução. O Identificador de expressões só sublinha as expressões que a tradução linha a linha já marcou (não gasta tokens). O Identificador e o Selecionador de contexto não funcionam juntos: ligar um desliga o outro. A Explicação com gramática vem sempre em inglês. No Selecionador em Inglês vem só a explicação, em inglês, sem tradução. O Gerador de exemplos de uso pede e recebe tudo em inglês; se a definição escrita estiver errada para a palavra, os exemplos não são gerados, para você não aprender errado.`,
     }),
   );
 
@@ -4570,9 +4591,9 @@ async function boot() {
     if (d.busy) return;
     // Vai tentar de novo sozinho: um aviso só, na primeira vez
     if (d.waiting && !d.keyProblem) {
-      if (d.first && d.error) pill(defOn() ? "A frase nova ainda não tem a definição · o app tenta de novo sozinho" : "A frase nova ainda não foi traduzida · o app tenta de novo sozinho", "translate");
-    } else if (d.error && (!d.waiting || d.first)) gptError(d, defOn() ? "definir a frase nova" : "traduzir a frase nova");
-    else if (d.failed) pill(defOn() ? "A definição da frase nova não veio · clique com o botão direito nela → Definição em inglês" : "A tradução linha a linha da frase nova não veio · clique com o botão direito nela → Tradução linha a linha", "translate");
+      if (d.first && d.error) pill(enOn() ? "A frase nova ainda não tem a explicação em inglês · o app tenta de novo sozinho" : "A frase nova ainda não foi traduzida · o app tenta de novo sozinho", "translate");
+    } else if (d.error && (!d.waiting || d.first)) gptError(d, enOn() ? "explicar a frase nova" : "traduzir a frase nova");
+    else if (d.failed) pill(enOn() ? `A explicação da frase nova não veio · clique com o botão direito nela → ${EN_KINDS[enOn()].name}` : "A tradução linha a linha da frase nova não veio · clique com o botão direito nela → Tradução linha a linha", "translate");
   });
   rf.on("tts", (d) => {
     if (!ttsProgress) return;

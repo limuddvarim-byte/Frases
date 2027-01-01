@@ -28,6 +28,11 @@ public final class Phrase {
         return tr == null && Gpt.isDefinition(nt);
     }
 
+    /** A explicação em inglês é a estrutura em partes. */
+    public boolean parts() {
+        return tr == null && Gpt.isParts(nt);
+    }
+
     /** A frase já tem a tradução linha a linha ou a definição em inglês. */
     public boolean explained() {
         return tr != null || defined();

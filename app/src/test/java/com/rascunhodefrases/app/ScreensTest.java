@@ -2293,9 +2293,9 @@ public class ScreensTest {
                         if ("sense".equals(t.getTag())) senses.add(((TextView) t).getText().toString());
                         else examples++;
                     }
-                    assertEquals(java.util.Arrays.asList("MEANING 1   /pɪk/\nTo choose someone or something from a group.\nHow to use it: How people use “pick”.",
-                            "MEANING 2   /pɪk/\nTo take or remove something with your fingers.\nHow to use it: How people use “pick”.",
-                            "MEANING 3   /pɪk/\nTo harvest fruit or crops by hand.\nHow to use it: How people use “pick”."), senses);
+                    assertEquals(java.util.Arrays.asList("MEANING 1   verb   /pɪk/\nTo choose someone or something from a group.\nHow to use it: How people use “pick”.",
+                            "MEANING 2   verb   /pɪk/\nTo take or remove something with your fingers.\nHow to use it: How people use “pick”.",
+                            "MEANING 3   verb   /pɪk/\nTo harvest fruit or crops by hand.\nHow to use it: How people use “pick”."), senses);
                     assertEquals(9, examples);
                     assertEquals("1 - He picked a flower.", exampleText(list.getChildAt(5)));
                     assertEquals(3, prefs.examplesCount());
@@ -2350,6 +2350,15 @@ public class ScreensTest {
                     assertTrue(prefs.defineOn());
                     assertFalse(prefs.translateAuto());
                     assertTrue(prefs.translateOn());
+                    // Só um jeito de cada vez: a estrutura em partes desliga a definição, e o contrário
+                    a.findViewById(R.id.rowParts).performClick();
+                    idle();
+                    assertTrue(prefs.partsOn());
+                    assertFalse(prefs.defineOn());
+                    assertTrue(((TextView) a.findViewById(R.id.learnSub)).getText().toString().contains("estrutura em partes"));
+                    a.findViewById(R.id.rowDefine).performClick();
+                    idle();
+                    assertFalse(prefs.partsOn());
                     a.findViewById(R.id.btnBack).performClick();
                     assertEquals(View.GONE, learn.getVisibility());
                     assertFalse(a.isFinishing());
@@ -2372,10 +2381,23 @@ public class ScreensTest {
                     String notes = ((TextView) card.findViewById(R.id.notesText)).getText().toString();
                     assertTrue(notes, notes.startsWith("HOW TO UNDERSTAND\nIn other words: Easier: Hold on tight."));
                     assertTrue(notes, notes.contains("tight: Definition of tight."));
+                    // A estrutura em partes: a frase nova vem com o que cada parte é
+                    prefs.setPartsEnabled(true);
+                    assertFalse(prefs.defineOn());
+                    a.findViewById(R.id.editorHeader).performClick();
+                    idle();
+                    ((RichEditText) a.findViewById(R.id.editText)).setText("We take off soon.");
+                    a.findViewById(R.id.btnSave).performClick();
+                    AiAudioTest.waitFor(() -> { idle(); return !GptJobs.get(a).translating() && "We take off soon.".equals(db.active().get(0).plain) && db.active().get(0).parts(); });
+                    idle();
+                    assertNull(db.active().get(0).tr);
+                    String parts = ((TextView) cardAt(a.findViewById(R.id.list), 1).findViewById(R.id.notesText)).getText().toString();
+                    assertTrue(parts, parts.startsWith("STRUCTURE IN PARTS\nWe (word): About We.\ntake off (phrasal verb): About take off."));
                 });
             }
         } finally {
             prefs.setDefineEnabled(false);
+            prefs.setPartsEnabled(false);
             prefs.setAiEnabled(ai);
             prefs.setGptKey("");
             OpenAi.http = real;

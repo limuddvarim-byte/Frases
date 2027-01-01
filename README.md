@@ -55,6 +55,7 @@ A chave de assinatura está no repositório, mas criptografada (`signing/release
   - **Tradução linha a linha automática** (opcional, em **Configurações → Auxílio de aprendizado**): com ela ligada, cada frase nova vai para o ChatGPT logo depois de salvar e já aparece traduzida, sem tocar no botão. Frases salvas uma atrás da outra são traduzidas na ordem. Se a tradução falhar (sem internet, OpenAI ocupada, resposta errada ou app fechado no meio), a frase fica guardada numa fila e o app tenta de novo sozinho, também ao ser aberto outra vez. As frases que já estavam na lista continuam pelo botão. Ligar a automática liga a tradução linha a linha; desligar a tradução linha a linha desliga a automática. Gasta tokens a cada frase nova (cerca de US$ 0,001 cada).
 - **Meaning** (ChatGPT): em frases com uma palavra ou expressão em **negrito** ou **sublinhada**, segure a frase e escolha **Meaning (em inglês)**. A explicação do que ela quer dizer naquela frase, em inglês simples e didático, com um exemplo, aparece embaixo da frase, em itálico cinza (a expressão em laranja).
 - **Definição em inglês** (ChatGPT, opcional): ligada em **Configurações → Auxílio de aprendizado → Definição em inglês**, cada frase nova vem com o **How to understand** no lugar da tradução em português: a frase inteira num inglês mais fácil (**In other words**) e a definição, em inglês, das palavras e expressões, no seu nível. Ligar a definição desliga a tradução automática, e ligar a tradução automática desliga a definição. As frases já traduzidas continuam com a tradução; para trocar uma, abra o menu da frase → **Trocar pela definição em inglês**. No mesmo menu dá para **refazer** ou **tirar** a definição.
+- **Explicar estrutura em partes (Inglês)** (ChatGPT, opcional): ligada em **Configurações → Auxílio de aprendizado**, cada frase nova vem com o **Structure in parts** embaixo: nada é traduzido, e a frase é separada em partes (phrasal verbs, expressões, colocações, formas verbais), cada uma com o que ela é, por exemplo *(phrasal verb)* ou *(collocation)*, e a explicação em inglês no seu nível. Uma segunda leitura confere as explicações. Funciona no lugar da **Definição em inglês** e da tradução automática (ligar uma desliga as outras). Para uma frase que já está na lista, use o menu dela.
 - **Identificador de expressões** (opcional): ligado em **Configurações → Auxílio de aprendizado → Identificador de expressões**, as expressões, phrasal verbs, idioms e gírias que a tradução linha a linha marcou (as partes em laranja) ficam sublinhadas, no inglês em cima e no português embaixo. Ele só faz isso: não manda nada para o ChatGPT nem gasta tokens. Ligar o Identificador liga também a tradução linha a linha.
 - **Selecionador de contexto** (ChatGPT, opcional): ligado em **Configurações → Auxílio de aprendizado → Selecionador de contexto**, dá para selecionar qualquer parte da frase: uma palavra, uma letra, um pedaço da palavra ou uma parte maior. No menu da seleção aparece **Entender significado**, que abre um pop-up quadrado, em cinza claro e itálico. Em **Explicações do Selecionador em** escolha **Português (Brasil)** ou **Inglês**:
   - **Explicação com gramática**: no mesmo menu da seleção, explica a gramática da parte marcada: o nome da estrutura, como ela se forma, por que foi usada ali e um exemplo. Se a parte marcada for só um pedaço (“turned” em “turned it down”), explica a estrutura inteira. Vem sempre em inglês, no seu nível, mesmo com o Selecionador em português.
@@ -67,7 +68,7 @@ A chave de assinatura está no repositório, mas criptografada (`signing/release
 - **Gerador de exemplos de uso** (ChatGPT, opcional): ligado em **Configurações → Auxílio de aprendizado → Gerador de exemplos de uso**, aparece o ícone do gerador (só o ícone, para não ocupar espaço) ao lado de **Frases** (no celular) ou da contagem de frases (no computador). Na tela do gerador:
   - **Palavra / Expressão / Phrasal verb**: por exemplo "pick", "back away" ou "get off your high horse".
   - **Definição** (opcional, em inglês): os exemplos ficam todos dentro dessa definição. Se ela estiver errada para a palavra, não estiver em inglês ou a palavra não existir, nenhum exemplo é gerado e o app mostra o porquê, para o estudante não aprender errado.
-  - **Sem definição, o app ensina:** cada significado comum da palavra vem num cartão, em inglês e no seu nível, com a transcrição fonética, a definição completa e **How to use it** (as preposições que vão junto, se é informal, se o phrasal verb se separa, um erro comum). O ChatGPT pensa antes de responder, e um segundo pedido relê as definições e os exemplos, corrige o que estiver errado e tira um significado que a palavra não tem.
+  - **Sem definição, o app ensina:** cada significado comum da palavra vem num cartão, em inglês e no seu nível, com o que ela é naquele significado (*adjective*, *verb*, *phrasal verb*…), a transcrição fonética, a definição completa e **How to use it** (as preposições que vão junto, se é informal, se o phrasal verb se separa, um erro comum). O ChatGPT pensa antes de responder, e um segundo pedido relê as definições e os exemplos, corrige o que estiver errado e tira um significado que a palavra não tem.
   - **Quantidade de exemplos** (1 a 20): com definição, é o total; sem definição, os exemplos vêm separados por significado (até 6) e a quantidade vale para cada um.
   - Depois de gerar, a tela mostra só os exemplos, numerados ("1 - …", "2 - …"), em itálico, do mais curto e fácil ao mais longo e difícil. A palavra ou expressão pedida fica sublinhada ou em negrito, e os exemplos vêm na cor escolhida (em **Destaque da expressão nos exemplos** e **Cor dos exemplos**). Tocar num exemplo copia o texto; **Nova busca** volta aos campos.
   - **▶** em cada exemplo: ouve o exemplo com a voz do ElevenLabs (gasta créditos só na primeira vez). O **ícone do Anki** ao lado faz um card do exemplo: veja [Anki](#anki).
@@ -149,7 +150,7 @@ A correção de digitação, a tradução linha a linha, o meaning, o Selecionad
 
 1. Crie uma chave em [platform.openai.com](https://platform.openai.com/api-keys) → **API keys**. A conta precisa ter créditos (**Billing**); o uso é cobrado pela OpenAI.
 2. No app: **Configurações → ChatGPT (API da OpenAI) → Chave da API da OpenAI**, cole a chave e salve. O app confere a chave na OpenAI (sem gastar tokens) antes de guardar. A chave da Anthropic das versões antigas não serve mais.
-3. Em **Configurações → Auxílio de aprendizado**, ligue o que quiser: **Tradução linha a linha** (e, se quiser, a **automática**), **Definição em inglês**, **Identificador de expressões** ou **Selecionador de contexto** (um dos dois) e **Gerador de exemplos de uso**.
+3. Em **Configurações → Auxílio de aprendizado**, ligue o que quiser: **Tradução linha a linha** (e, se quiser, a **automática**), **Definição em inglês** ou **Explicar estrutura em partes (Inglês)**, **Identificador de expressões** ou **Selecionador de contexto** (um dos dois) e **Gerador de exemplos de uso**.
 
 A chave fica guardada criptografada no aparelho (no celular, pelo Android Keystore) e só é enviada para `api.openai.com`, junto com a frase. Sem chave, o app funciona normalmente, sem tradução nem meaning, e a correção é a do corretor **Sem internet**.
 
@@ -206,6 +207,8 @@ O ícone do Anki envia as frases traduzidas da lista para o **baralho que você 
 - **Front**: a frase, com a mesma formatação do app (negrito, itálico, sublinhado, riscado, cores e tamanho), e no fim dela o áudio do ElevenLabs.
 - **Back**: a tradução da frase.
 
+As expressões que a tradução linha a linha identificou (as que aparecem em laranja) vão em **negrito e sublinhadas** nos dois lados: no inglês e no português delas. Enviar de novo uma frase que já está no Anki atualiza o card.
+
 ### Escolher o baralho
 
 Antes de enviar, o app pergunta o baralho: escolha um da lista ou escreva o nome de um novo (`Inglês::Phrasal verbs` cria um sub-baralho). O último usado já vem escolhido; na primeira vez é **Rascunho de Frases**.
@@ -220,7 +223,7 @@ Um card que já está no Anki continua no baralho em que está, mesmo que você 
 Cada exemplo do gerador tem o próprio ícone do Anki:
 
 - **Front**: o exemplo, com a palavra ou expressão em negrito ou sublinhada (como em **Destaque da expressão nos exemplos**), e o áudio dele no fim. O card vai **sempre com o áudio**: se você ainda não ouviu, ele é gerado na hora.
-- **Back**: a palavra ou expressão com a **transcrição fonética** (inglês americano) e, embaixo, a definição em inglês daquele exemplo.
+- **Back**: a palavra ou expressão com a **transcrição fonética** (inglês americano) e o que ela é naquele significado (*adjective*, *verb*, *phrasal verb*…) e, embaixo, a definição em inglês daquele exemplo.
 
 ### Áudio e importação
 

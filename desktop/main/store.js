@@ -47,6 +47,8 @@ const DEFAULT_SETTINGS = {
   translateAuto: false,
   // Definição em inglês: as frases novas vêm com as definições em inglês, no lugar da tradução em português
   defineEnabled: false,
+  // Explicar estrutura em partes: as frases novas vêm com cada termo, expressão e colocação explicados em inglês
+  partsEnabled: false,
   // As frases novas que ainda esperam a tradução automática (só o autoqueue.js mexe)
   translateQueue: [],
   // Último envio ao Anki: id da frase → [resumo do card, hora] (só o main.js mexe)
@@ -347,11 +349,16 @@ export class Store {
         if (s.translateAuto) {
           s.translateEnabled = true;
           s.defineEnabled = false;
+          s.partsEnabled = false;
         }
       } else if (k === "defineEnabled") {
         s.defineEnabled = !!v;
         // As frases novas vêm em inglês: a tradução automática para o português para
-        if (s.defineEnabled) s.translateAuto = false;
+        if (s.defineEnabled) s.translateAuto = s.partsEnabled = false;
+      } else if (k === "partsEnabled") {
+        s.partsEnabled = !!v;
+        // Só um jeito de explicar as frases novas de cada vez
+        if (s.partsEnabled) s.translateAuto = s.defineEnabled = false;
       }
       else s[k] = v;
     }
