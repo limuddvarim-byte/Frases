@@ -72,6 +72,7 @@
             android:exported="true">
             <intent-filter android:label="Ler texto da imagem">
                 <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="image/*" />
             </intent-filter>

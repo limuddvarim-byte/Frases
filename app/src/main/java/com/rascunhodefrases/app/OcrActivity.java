@@ -53,7 +53,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Function;
 
-/** Leitor de texto: tira foto ou escolhe da galeria, acha as linhas e deixa escolher quais usar. */
+/**
+ * Leitor de texto: tira foto ou escolhe da galeria, acha as linhas e deixa escolher quais usar.
+ * Aceita até duas fotos: a segunda é a continuação da legenda e completa a frase da primeira.
+ */
 public class OcrActivity extends AppCompatActivity {
     private OcrImageView image;
     private View emptyState;
@@ -71,12 +74,33 @@ public class OcrActivity extends AppCompatActivity {
     /** Foto que a câmera vai gravar (sobrevive se o Android fechar o app enquanto a câmera está aberta). */
     private Uri photoUri;
     private String photoPath;
-    /** Imagem que está na tela, para recarregar se a tela for recriada (girar o celular, falta de memória). */
-    private Uri loadedUri;
-    /** Cada carregamento ganha um número; resultados de carregamentos antigos são ignorados. */
+
+    static final int MAX_PHOTOS = 2;
+
+    /** Uma das fotos, com as linhas que foram achadas nela. */
+    private static final class Shot {
+        /** Guardada para recarregar se a tela for recriada (girar o celular, falta de memória). */
+        Uri uri;
+        Bitmap bmp;
+        List<OcrImageView.Line> lines = new ArrayList<>();
+        boolean loading;
+        String status;
+        /** Cada carregamento ganha um número; resultados de carregamentos antigos são ignorados. */
+        int seq;
+        /** Seleção salva, aplicada quando a imagem é recarregada depois de recriar a tela. */
+        boolean[] restoreSel;
+    }
+
+    /** As fotos, na ordem da legenda: uma ou duas (sem imagem ainda = escolhendo). */
+    private final List<Shot> shots = new ArrayList<>();
+    /** Qual das fotos está na tela. */
+    private int cur;
     private int loadSeq;
-    /** Seleção e tela cheia salvas, aplicadas quando a imagem é recarregada depois de recriar a tela. */
-    private boolean[] restoreSel;
+    private View photoBar, btnSwapPhotos, btnRemovePhoto;
+    private TextView emptyText;
+    private MaterialButton btnAddPhoto;
+    private MaterialButton[] photoTabs;
+    /** Tela cheia e lista salvas, aplicadas quando a imagem é recarregada depois de recriar a tela. */
     private boolean restoreFull, restoreList;
     private boolean fromShare;
     private boolean listMode;
@@ -88,7 +112,7 @@ public class OcrActivity extends AppCompatActivity {
     private TextRecognizer recognizer;
 
     private ActivityResultLauncher<Uri> takePicture;
-    private ActivityResultLauncher<PickVisualMediaRequest> pickImage;
+    private ActivityResultLauncher<PickVisualMediaRequest> pickImage, pickImages;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -122,6 +146,20 @@ public class OcrActivity extends AppCompatActivity {
         fsCount = findViewById(R.id.fsCount);
         fsSelectAll = findViewById(R.id.fsSelectAll);
         fsUse = findViewById(R.id.fsUse);
+        emptyText = findViewById(R.id.emptyText);
+        photoBar = findViewById(R.id.photoBar);
+        btnAddPhoto = findViewById(R.id.btnAddPhoto);
+        photoTabs = new MaterialButton[]{findViewById(R.id.tabPhoto1), findViewById(R.id.tabPhoto2)};
+        btnSwapPhotos = findViewById(R.id.btnSwapPhotos);
+        btnRemovePhoto = findViewById(R.id.btnRemovePhoto);
+        shots.add(new Shot());
+        btnAddPhoto.setOnClickListener(v -> addSecond());
+        for (int i = 0; i < photoTabs.length; i++) {
+            final int n = i;
+            photoTabs[i].setOnClickListener(v -> showShot(n));
+        }
+        btnSwapPhotos.setOnClickListener(v -> swapShots());
+        btnRemovePhoto.setOnClickListener(v -> removeShot());
         previewText.setMovementMethod(new ScrollingMovementMethod());
 
         switchMerge.setChecked(Prefs.get(this).mergeLines());
@@ -159,17 +197,23 @@ public class OcrActivity extends AppCompatActivity {
         pickImage = registerForActivityResult(new ActivityResultContracts.PickVisualMedia(), uri -> {
             if (uri != null) load(uri, false);
         });
+        pickImages = registerForActivityResult(new ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS), this::loadAll);
 
         if (savedInstanceState != null) {
             photoUri = savedInstanceState.getParcelable("photo");
             photoPath = savedInstanceState.getString("photoPath");
-            Uri prev = savedInstanceState.getParcelable("loaded");
-            if (prev != null) {
-                restoreSel = savedInstanceState.getBooleanArray("sel");
+            String[] prev = savedInstanceState.getStringArray("photos");
+            if (prev != null && prev.length > 0) {
                 restoreFull = savedInstanceState.getBoolean("full");
                 restoreList = savedInstanceState.getBoolean("list");
-                // Se a câmera também mandar uma foto nova, ela substitui esta (loadSeq).
-                load(prev, true);
+                while (shots.size() < prev.length) shots.add(new Shot());
+                cur = Math.min(savedInstanceState.getInt("cur"), shots.size() - 1);
+                // Se a câmera também mandar uma foto nova, ela substitui a que está na tela (seq).
+                for (int k = 0; k < prev.length; k++) {
+                    shots.get(k).restoreSel = savedInstanceState.getBooleanArray("sel" + k);
+                    if (prev[k] != null) loadInto(shots.get(k), Uri.parse(prev[k]), true);
+                }
+                display();
             }
         }
 
@@ -180,6 +224,10 @@ public class OcrActivity extends AppCompatActivity {
             if (u != null && savedInstanceState == null) {
                 load(u, false);
             }
+        } else if (Intent.ACTION_SEND_MULTIPLE.equals(i.getAction())) {
+            fromShare = true;
+            List<Uri> us = Build.VERSION.SDK_INT >= 33 ? i.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri.class) : i.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (us != null && savedInstanceState == null) loadAll(us);
         }
         // Abre na escolha: Câmera ou Galeria (não abre a câmera direto)
         updatePreview();
@@ -190,15 +238,19 @@ public class OcrActivity extends AppCompatActivity {
         super.onSaveInstanceState(out);
         out.putParcelable("photo", photoUri);
         out.putString("photoPath", photoPath);
-        out.putParcelable("loaded", loadedUri);
-        if (loadedUri != null) {
-            List<OcrImageView.Line> lines = image.lines();
+        String[] uris = new String[shots.size()];
+        for (int k = 0; k < uris.length; k++) {
+            Shot sh = shots.get(k);
+            uris[k] = sh.uri != null ? sh.uri.toString() : null;
+            List<OcrImageView.Line> lines = linesOf(sh);
             boolean[] sel = new boolean[lines.size()];
             for (int i = 0; i < sel.length; i++) sel[i] = lines.get(i).selected;
-            out.putBooleanArray("sel", sel);
-            out.putBoolean("full", fullscreen);
-            out.putBoolean("list", listMode);
+            out.putBooleanArray("sel" + k, sh.loading ? sh.restoreSel : sel);
         }
+        out.putStringArray("photos", uris);
+        out.putInt("cur", cur);
+        out.putBoolean("full", fullscreen || (shown().loading && restoreFull));
+        out.putBoolean("list", listMode || (shown().loading && restoreList));
     }
 
     @Override
@@ -211,7 +263,6 @@ public class OcrActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        loadSeq++;
         main.removeCallbacksAndMessages(null);
         io.shutdownNow();
         try {
@@ -235,11 +286,12 @@ public class OcrActivity extends AppCompatActivity {
         try {
             File dir = new File(getCacheDir(), "images");
             if (!dir.exists() && !dir.mkdirs()) throw new IllegalStateException("cache");
-            // Apaga fotos antigas, menos a que está na tela (para ela voltar se a tela for recriada)
-            String keep = loadedUri != null ? loadedUri.getLastPathSegment() : null;
+            // Apaga fotos antigas, menos as que estão em uso (para elas voltarem se a tela for recriada)
+            List<String> keep = new ArrayList<>();
+            for (Shot sh : shots) if (sh.uri != null) keep.add(sh.uri.getLastPathSegment());
             File[] old = dir.listFiles();
             if (old != null) for (File f : old) {
-                if (!f.getName().equals(keep)) //noinspection ResultOfMethodCallIgnored
+                if (!keep.contains(f.getName())) //noinspection ResultOfMethodCallIgnored
                     f.delete();
             }
             File f = new File(dir, "foto_" + System.currentTimeMillis() + ".jpg");
@@ -260,7 +312,9 @@ public class OcrActivity extends AppCompatActivity {
     private void openGallery() {
         try {
             App.skipNextLock = true;
-            pickImage.launch(new PickVisualMediaRequest.Builder()
+            // Com a outra foto já na tela, escolhe só a que falta; senão dá para marcar as duas de uma vez
+            boolean other = shots.size() > 1 && shots.get(1 - cur).uri != null;
+            (other ? pickImage : pickImages).launch(new PickVisualMediaRequest.Builder()
                     .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
                     .build());
         } catch (ActivityNotFoundException e) {
@@ -281,50 +335,180 @@ public class OcrActivity extends AppCompatActivity {
         }
     }
 
+    // ---------- As fotos (uma ou duas) ----------
+
+    private Shot shown() {
+        return shots.get(cur);
+    }
+
+    /** As linhas da foto que está na tela são as da imagem; as da outra ficam guardadas nela. */
+    private List<OcrImageView.Line> linesOf(Shot sh) {
+        return sh == shown() ? image.lines() : sh.lines;
+    }
+
+    /** Abre o lugar da segunda foto, para escolher entre Câmera e Galeria. */
+    private void addSecond() {
+        if (shots.size() >= MAX_PHOTOS) return;
+        shown().lines = new ArrayList<>(image.lines());
+        shots.add(new Shot());
+        cur = 1;
+        display();
+    }
+
+    private void showShot(int n) {
+        if (n == cur || n >= shots.size()) return;
+        shown().lines = new ArrayList<>(image.lines());
+        cur = n;
+        display();
+    }
+
+    private void swapShots() {
+        if (shots.size() < 2) return;
+        Collections.swap(shots, 0, 1);
+        cur = 1 - cur;
+        updatePreview();
+    }
+
+    /** Tira a foto que está na tela e mostra a outra. */
+    private void removeShot() {
+        if (shots.size() < 2) return;
+        shots.remove(cur);
+        cur = 0;
+        display();
+    }
+
+    /** Põe na tela a foto escolhida, do jeito que ela está (lendo, pronta ou ainda sem imagem). */
+    private void display() {
+        Shot sh = shown();
+        image.animate().cancel();
+        image.setAlpha(1f);
+        image.setBitmap(sh.bmp);
+        image.setLines(sh.lines);
+        image.setScanning(sh.loading);
+        showStatus(sh.status);
+        boolean empty = sh.uri == null;
+        emptyText.setText(shots.size() > 1 && cur == 1
+                ? "Agora a segunda foto: a continuação da legenda"
+                : "Tire uma foto ou escolha uma imagem com texto em inglês");
+        emptyState.setVisibility(empty ? View.VISIBLE : View.GONE);
+        viewTools.animate().cancel();
+        viewTools.setAlpha(1f);
+        viewTools.setScaleX(1f);
+        viewTools.setScaleY(1f);
+        viewTools.setVisibility(sh.lines.isEmpty() ? View.GONE : View.VISIBLE);
+        if (sh.lines.isEmpty()) setListMode(false);
+        buildLinesList();
+        updatePreview();
+        fitLater(sh, false, 60);
+    }
+
+    private void fitLater(Shot sh, boolean animate, int delay) {
+        image.postDelayed(() -> {
+            if (!gone() && sh == shown()) image.fitToText(animate);
+        }, delay);
+    }
+
+    /** Uma ou duas fotos de uma vez: a mais antiga é o começo da legenda. */
+    private void loadAll(List<Uri> picked) {
+        List<Uri> uris = new ArrayList<>();
+        for (Uri u : picked) if (u != null) uris.add(u);
+        if (uris.isEmpty()) return;
+        if (uris.size() == 1) {
+            load(uris.get(0), false);
+            return;
+        }
+        if (uris.size() > MAX_PHOTOS) {
+            Ui.pill(this, "São no máximo duas fotos: usei as duas primeiras");
+            uris = new ArrayList<>(uris.subList(0, MAX_PHOTOS));
+        }
+        if (takenLater(uris.get(0), uris.get(1))) Collections.reverse(uris);
+        setFullscreen(false, false);
+        shots.clear();
+        cur = 0;
+        for (int i = 0; i < uris.size(); i++) shots.add(new Shot());
+        for (int i = 0; i < uris.size(); i++) loadInto(shots.get(i), uris.get(i), false);
+        display();
+    }
+
+    /** A foto {@code a} é mais nova que a {@code b}? Sem data nas duas, fica a ordem em que vieram. */
+    private boolean takenLater(Uri a, Uri b) {
+        for (String col : new String[]{"datetaken", "last_modified", "date_modified"}) {
+            long x = date(a, col), y = date(b, col);
+            if (x > 0 && y > 0 && x != y) return x > y;
+        }
+        return false;
+    }
+
+    private long date(Uri u, String col) {
+        try (android.database.Cursor c = getContentResolver().query(u, null, null, null, null)) {
+            if (c == null || !c.moveToFirst()) return 0;
+            int i = c.getColumnIndex(col);
+            return i < 0 || c.isNull(i) ? 0 : c.getLong(i);
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /** Abre a imagem no lugar da que está na tela. */
+    private void load(Uri uri, boolean restoring) {
+        if (!restoring && shots.size() == 1) setFullscreen(false, false);
+        loadInto(shown(), uri, restoring);
+        setListMode(false);
+        display();
+    }
+
     /**
      * Abre a imagem e procura o texto. {@code restoring}: recarrega, sem avisos, a imagem que já estava
      * na tela antes de a tela ser recriada.
      */
-    private void load(Uri uri, boolean restoring) {
+    private void loadInto(Shot sh, Uri uri, boolean restoring) {
         final int seq = ++loadSeq;
+        sh.seq = seq;
         if (!restoring) {
-            restoreSel = null;
-            restoreFull = restoreList = false;
-            setFullscreen(false, false);
+            sh.restoreSel = null;
+            if (sh == shown()) restoreFull = restoreList = false;
         }
-        loadedUri = null;
-        emptyState.setVisibility(View.GONE);
-        setListMode(false);
-        viewTools.setVisibility(View.GONE);
-        linesList.removeAllViews();
-        showStatus("Lendo texto…");
-        image.setScanning(true);
+        sh.uri = uri;
+        sh.bmp = null;
+        sh.lines = new ArrayList<>();
+        sh.loading = true;
+        sh.status = "Lendo texto…";
         try {
             io.execute(() -> {
                 Bitmap bmp = decode(uri);
                 main.post(() -> {
-                    if (seq != loadSeq || gone()) return;
+                    if (stale(sh, seq)) return;
                     if (bmp == null) {
-                        image.setScanning(false);
-                        showStatus(null);
-                        emptyState.setVisibility(View.VISIBLE);
+                        openFailed(sh);
                         if (!restoring) Ui.pill(this, "Não deu para abrir a imagem");
                         return;
                     }
-                    loadedUri = uri;
-                    image.setBitmap(bmp);
-                    if (Ui.animationsOn(this) && !restoring) {
-                        image.setAlpha(0f);
-                        image.animate().alpha(1f).setDuration(250).start();
+                    sh.bmp = bmp;
+                    if (sh == shown()) {
+                        image.setBitmap(bmp);
+                        if (Ui.animationsOn(this) && !restoring) {
+                            image.setAlpha(0f);
+                            image.animate().alpha(1f).setDuration(250).start();
+                        }
                     }
-                    recognize(bmp, seq, restoring);
+                    recognize(bmp, sh, seq, restoring);
                 });
             });
         } catch (Exception e) {
-            image.setScanning(false);
-            showStatus(null);
-            emptyState.setVisibility(View.VISIBLE);
+            openFailed(sh);
         }
+    }
+
+    private boolean stale(Shot sh, int seq) {
+        return seq != sh.seq || !shots.contains(sh) || gone();
+    }
+
+    private void openFailed(Shot sh) {
+        sh.uri = null;
+        sh.loading = false;
+        sh.status = null;
+        if (sh == shown()) display();
+        else updatePreview();
     }
 
     private Bitmap decode(Uri uri) {
@@ -366,31 +550,31 @@ public class OcrActivity extends AppCompatActivity {
         }
     }
 
-    private void recognize(Bitmap bmp, int seq, boolean restoring) {
+    private void recognize(Bitmap bmp, Shot sh, int seq, boolean restoring) {
         if (testReader != null) {
             List<OcrImageView.Line> found = testReader.apply(bmp);
-            main.post(() -> showLines(found, bmp.getHeight(), seq, restoring));
+            main.post(() -> showLines(found, bmp.getHeight(), sh, seq, restoring));
             return;
         }
         Runnable own = () -> {
             try {
                 List<OcrImageView.Line> found = Offline.read(getApplicationContext(), bmp);
-                main.post(() -> showLines(found, bmp.getHeight(), seq, restoring));
+                main.post(() -> showLines(found, bmp.getHeight(), sh, seq, restoring));
             } catch (Throwable t) {
                 // Se o leitor do app não abrir neste celular, lê com o do Google
                 android.util.Log.w("OcrActivity", "leitor", t);
-                main.post(() -> recognizeWithGoogle(bmp, seq, restoring));
+                main.post(() -> recognizeWithGoogle(bmp, sh, seq, restoring));
             }
         };
         try {
             io.execute(own);
         } catch (Exception e) {
-            readFailed(seq);
+            readFailed(sh, seq);
         }
     }
 
-    private void recognizeWithGoogle(Bitmap bmp, int seq, boolean restoring) {
-        if (seq != loadSeq || gone()) return;
+    private void recognizeWithGoogle(Bitmap bmp, Shot sh, int seq, boolean restoring) {
+        if (stale(sh, seq)) return;
         try {
             Words words = Offline.words(this);
             recognizer.process(InputImage.fromBitmap(bmp, 0))
@@ -404,30 +588,35 @@ public class OcrActivity extends AppCompatActivity {
                                 found.add(new OcrImageView.Line(t, r, false));
                             }
                         }
-                        showLines(found, bmp.getHeight(), seq, restoring);
+                        showLines(found, bmp.getHeight(), sh, seq, restoring);
                     })
-                    .addOnFailureListener(e -> readFailed(seq));
+                    .addOnFailureListener(e -> readFailed(sh, seq));
         } catch (Exception e) {
-            readFailed(seq);
+            readFailed(sh, seq);
         }
     }
 
-    private void readFailed(int seq) {
-        if (seq != loadSeq || gone()) return;
-        image.setScanning(false);
-        showStatus("Não deu para ler o texto");
+    private void readFailed(Shot sh, int seq) {
+        if (stale(sh, seq)) return;
+        sh.loading = false;
+        sh.status = "Não deu para ler o texto";
+        if (sh == shown()) {
+            image.setScanning(false);
+            showStatus(sh.status);
+        }
+        updatePreview();
     }
 
-    private void showLines(List<OcrImageView.Line> lines, int height, int seq, boolean restoring) {
-        if (seq != loadSeq || gone()) return;
-        image.setScanning(false);
+    private void showLines(List<OcrImageView.Line> lines, int height, Shot sh, int seq, boolean restoring) {
+        if (stale(sh, seq)) return;
+        sh.loading = false;
         Collections.sort(lines, (a, b) -> {
             int ay = a.box.centerY(), by = b.box.centerY();
             int tol = Math.min(a.box.height(), b.box.height()) / 2;
             if (Math.abs(ay - by) > tol) return Integer.compare(ay, by);
             return Integer.compare(a.box.left, b.box.left);
         });
-        boolean[] saved = restoring ? restoreSel : null;
+        boolean[] saved = restoring ? sh.restoreSel : null;
         if (saved != null && saved.length == lines.size()) {
             for (int i = 0; i < saved.length; i++) {
                 lines.get(i).selected = saved[i];
@@ -436,10 +625,18 @@ public class OcrActivity extends AppCompatActivity {
         } else {
             preselect(lines, height);
         }
+        sh.restoreSel = null;
+        sh.lines = lines;
+        sh.status = lines.isEmpty() ? "Nenhum texto encontrado" : null;
+        if (sh != shown()) {
+            updatePreview();
+            return;
+        }
+        image.setScanning(false);
         image.setLines(lines);
         buildLinesList();
         if (lines.isEmpty()) {
-            showStatus("Nenhum texto encontrado");
+            showStatus(sh.status);
         } else {
             showStatus(null);
             if (restoring) {
@@ -453,9 +650,8 @@ public class OcrActivity extends AppCompatActivity {
                 showZoomHint();
             }
             // Já aproxima a parte da foto que tem texto (depois que a tela cheia terminar de abrir)
-            image.postDelayed(() -> image.fitToText(!restoring), restoring ? 60 : 320);
+            fitLater(sh, !restoring, restoring ? 60 : 320);
         }
-        restoreSel = null;
         updatePreview();
     }
 
@@ -619,44 +815,92 @@ public class OcrActivity extends AppCompatActivity {
     }
 
     private String buildText() {
-        List<String> sel = new ArrayList<>();
-        for (OcrImageView.Line l : image.lines()) if (l.selected) sel.add(l.text);
-        return join(sel, switchMerge.isChecked());
+        List<List<String>> parts = new ArrayList<>();
+        for (Shot sh : shots) {
+            List<String> sel = new ArrayList<>();
+            for (OcrImageView.Line l : linesOf(sh)) if (l.selected) sel.add(l.text);
+            parts.add(sel);
+        }
+        return joinPhotos(parts, switchMerge.isChecked());
+    }
+
+    /**
+     * Junta o texto das fotos: a segunda continua a frase da primeira, na mesma linha. As reticências que
+     * a legenda usa só para dizer "continua" ("I knew…" / "…you'd come") saem.
+     */
+    static String joinPhotos(List<List<String>> parts, boolean merge) {
+        String out = "";
+        for (List<String> p : parts) {
+            String t = join(p, merge);
+            if (t.isEmpty()) continue;
+            if (out.isEmpty()) {
+                out = t;
+                continue;
+            }
+            String rest = t.replaceFirst("^(?:\\.{2,}|…)\\s*", "");
+            if (!rest.isEmpty() && !rest.equals(t)) {
+                String head = out.replaceFirst("\\s*(?:\\.{2,}|…)$", "");
+                if (!head.isEmpty()) out = head;
+                t = rest;
+            }
+            out = glue(out, t);
+        }
+        return out;
+    }
+
+    /** Põe {@code b} depois de {@code a} com um espaço, ou sem nada quando a palavra foi partida por um hífen. */
+    private static String glue(String a, String b) {
+        int last = a.length() - 1;
+        boolean hyphenBreak = last > 0 && a.charAt(last) == '-' && Character.isLetter(a.charAt(last - 1))
+                && Character.isLowerCase(b.charAt(0));
+        return hyphenBreak ? a.substring(0, last) + b : a + ' ' + b;
     }
 
     /** Junta as linhas: com espaço (legenda numa frase só) ou uma por linha. */
     static String join(List<String> lines, boolean merge) {
-        StringBuilder sb = new StringBuilder();
+        String out = "";
         for (String raw : lines) {
             String t = raw.trim().replaceAll("\\s+", " ");
             if (t.isEmpty()) continue;
-            if (sb.length() == 0) {
-                sb.append(t);
-            } else if (merge) {
-                int last = sb.length() - 1;
-                boolean hyphenBreak = sb.charAt(last) == '-' && last > 0 && Character.isLetter(sb.charAt(last - 1))
-                        && Character.isLowerCase(t.charAt(0));
-                if (hyphenBreak) sb.deleteCharAt(last).append(t);
-                else sb.append(' ').append(t);
-            } else {
-                sb.append('\n').append(t);
-            }
+            if (out.isEmpty()) out = t;
+            else out = merge ? glue(out, t) : out + '\n' + t;
         }
-        return sb.toString();
+        return out;
+    }
+
+    /** Os botões das fotos: "2ª foto" com uma só; com duas, qual está na tela, trocar a ordem e tirar. */
+    private void updatePhotoBar() {
+        boolean two = shots.size() > 1;
+        photoBar.setVisibility(two || image.hasBitmap() ? View.VISIBLE : View.GONE);
+        btnAddPhoto.setVisibility(two ? View.GONE : View.VISIBLE);
+        for (int i = 0; i < photoTabs.length; i++) {
+            MaterialButton b = photoTabs[i];
+            b.setVisibility(two ? View.VISIBLE : View.GONE);
+            b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(i == cur ? 0xFF2557D6 : 0xB3161A24));
+            b.setSelected(i == cur);
+            b.setContentDescription("Foto " + (i + 1) + (i == cur ? ", na tela" : ""));
+        }
+        btnSwapPhotos.setVisibility(two && shots.get(0).uri != null && shots.get(1).uri != null ? View.VISIBLE : View.GONE);
+        btnRemovePhoto.setVisibility(two ? View.VISIBLE : View.GONE);
+        btnRemovePhoto.setContentDescription("Tirar a foto " + (cur + 1));
     }
 
     private void updatePreview() {
+        updatePhotoBar();
+        String which = shots.size() > 1 ? "Foto " + (cur + 1) + ": " : "";
         List<OcrImageView.Line> lines = image.lines();
         int total = lines.size(), sel = 0;
         for (OcrImageView.Line l : lines) if (l.selected) sel++;
         if (total == 0) {
-            selCount.setText(image.hasBitmap() ? "Nenhuma linha de texto" : "Toque nos textos para escolher");
+            String none = image.hasBitmap() ? "nenhuma linha de texto" : which.isEmpty() ? "toque nos textos para escolher"
+                    : shown().loading ? "lendo…" : "escolha a imagem";
+            selCount.setText(which.isEmpty() ? Character.toUpperCase(none.charAt(0)) + none.substring(1) : which + none);
             fsCount.setText(selCount.getText());
             btnSelectAll.setVisibility(View.GONE);
             fsSelectAll.setVisibility(View.GONE);
         } else {
             SpannableStringBuilder sb = new SpannableStringBuilder();
-            sb.append(String.valueOf(sel)).append(" de ").append(String.valueOf(total));
+            sb.append(which).append(String.valueOf(sel)).append(" de ").append(String.valueOf(total));
             sb.setSpan(new StyleSpan(android.graphics.Typeface.BOLD), 0, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             sb.append(total == 1 ? " linha selecionada" : " linhas selecionadas");
             selCount.setText(sb);
@@ -677,8 +921,11 @@ public class OcrActivity extends AppCompatActivity {
             previewText.setTextColor(Ui.color(this, R.color.ink));
         }
         previewText.scrollTo(0, 0);
-        btnUse.setEnabled(!text.isEmpty());
-        fsUse.setEnabled(!text.isEmpty());
+        // Espera a leitura das duas fotos, para a frase não ir pela metade
+        boolean ready = !text.isEmpty();
+        for (Shot sh : shots) ready &= !sh.loading;
+        btnUse.setEnabled(ready);
+        fsUse.setEnabled(ready);
         refreshLinesList();
     }
 

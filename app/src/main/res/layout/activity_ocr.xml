@@ -80,7 +80,7 @@
             android:layout_height="match_parent"
             android:background="@drawable/bg_lines_panel"
             android:clipToPadding="false"
-            android:paddingTop="56dp"
+            android:paddingTop="104dp"
             android:paddingBottom="8dp"
             android:visibility="gone">
 
@@ -224,6 +224,100 @@
                 app:iconPadding="6dp"
                 app:iconSize="18dp"
                 app:iconTint="@color/white" />
+        </LinearLayout>
+
+        <!-- Até duas fotos: a segunda é a continuação da legenda -->
+        <LinearLayout
+            android:id="@+id/photoBar"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|end"
+            android:layout_marginTop="54dp"
+            android:layout_marginEnd="8dp"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnAddPhoto"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginStart="0dp"
+                android:backgroundTint="#B3161A24"
+                android:contentDescription="Adicionar a segunda foto, com a continuação da legenda"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:minHeight="40dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="14dp"
+                android:text="2ª foto"
+                android:textColor="@color/white"
+                android:textSize="13sp"
+                app:cornerRadius="12dp"
+                app:icon="@drawable/ic_plus"
+                app:iconPadding="6dp"
+                app:iconSize="18dp"
+                app:iconTint="@color/white" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/tabPhoto1"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginStart="0dp"
+                android:backgroundTint="#B3161A24"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:minHeight="40dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="14dp"
+                android:text="Foto 1"
+                android:textColor="@color/white"
+                android:textSize="13sp"
+                app:cornerRadius="12dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/tabPhoto2"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginStart="6dp"
+                android:backgroundTint="#B3161A24"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:minHeight="40dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="14dp"
+                android:text="Foto 2"
+                android:textColor="@color/white"
+                android:textSize="13sp"
+                app:cornerRadius="12dp" />
+
+            <ImageButton
+                android:id="@+id/btnSwapPhotos"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_overlay_button"
+                android:contentDescription="Trocar a ordem das fotos"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_swap"
+                android:stateListAnimator="@animator/press_scale"
+                app:tint="@color/white" />
+
+            <ImageButton
+                android:id="@+id/btnRemovePhoto"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_overlay_button"
+                android:contentDescription="Tirar esta foto"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_close"
+                android:stateListAnimator="@animator/press_scale"
+                app:tint="@color/white" />
         </LinearLayout>
 
         <LinearLayout

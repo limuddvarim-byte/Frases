@@ -1038,7 +1038,7 @@ try {
   });
 
   await step("ler texto de uma imagem (OCR, sem internet)", async () => {
-    const png = await page.evaluate(() => {
+    const subtitle = (rows) => page.evaluate((rows) => {
       const c = document.createElement("canvas");
       c.width = 1280;
       c.height = 720;
@@ -1053,19 +1053,20 @@ try {
       g.lineWidth = 6;
       g.strokeStyle = "#000";
       g.fillStyle = "#fff";
-      for (const [t, y] of [["You have no idea what", 590], ["I've been through.", 650]]) {
+      for (const [t, y] of rows) {
         g.strokeText(t, 640, y);
         g.fillText(t, 640, y);
       }
       g.font = "28px Arial";
       g.fillStyle = "#c9d1e0";
-      g.fillText("CHAPTER ONE", 640, 120);
+      if (rows.length > 1) g.fillText("CHAPTER ONE", 640, 120);
       return c.toDataURL("image/png");
-    });
-    await app.evaluate(async ({ clipboard, ClipboardItem }, url) => {
+    }, rows);
+    const copy = (png) => app.evaluate(async ({ clipboard, ClipboardItem }, url) => {
       const blob = new Blob([Buffer.from(url.split(",")[1], "base64")], { type: "image/png" });
       await clipboard.write([new ClipboardItem({ "image/png": blob })]);
     }, png);
+    await copy(await subtitle([["You have no idea what", 590], ["I've been through.", 650]]));
     await page.keyboard.press("Control+o");
     await page.waitForSelector(".ocr");
     await shot("leitor_vazio");
@@ -1075,6 +1076,25 @@ try {
     const preview = await text(".preview");
     assert.match(preview, /no idea what I've been through/i);
     await shot("leitor_linhas");
+    // A segunda imagem completa a frase; trocar a ordem e tirar também funcionam
+    await copy(await subtitle([["and I will never forget it.", 620]]));
+    await page.click('.photo-bar .btn:has-text("2ª imagem")');
+    await page.waitForTimeout(400);
+    await shot("leitor_segunda_vazia");
+    await page.click('.drop-zone .btn:has-text("Colar imagem")');
+    await page.waitForFunction(() => /through\. and I will never forget it/i.test(document.querySelector(".preview").textContent), null, { timeout: 60000 });
+    await page.waitForTimeout(600);
+    await shot("leitor_duas_imagens");
+    assert.match(await text(".sel-row"), /^Imagem 2: /);
+    await page.click('.photo-bar [aria-label="Trocar a ordem das imagens"]');
+    assert.match(await text(".preview"), /forget it\..* You have no idea/i);
+    await page.click('.photo-bar .btn:has-text("Imagem 2")');
+    await page.waitForTimeout(300);
+    assert.ok((await page.locator(".box").count()) >= 2, "mostra a outra imagem");
+    await page.click('.photo-bar .btn:has-text("Imagem 1")');
+    await page.click('.photo-bar [aria-label="Tirar esta imagem"]');
+    await page.waitForTimeout(300);
+    assert.doesNotMatch(await text(".preview"), /forget/);
     await page.click('.ocr-side .btn:has-text("Usar texto")');
     await page.waitForTimeout(500);
     assert.match(await text(".textbox"), /You have no idea what I've been through/);

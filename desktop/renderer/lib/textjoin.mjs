@@ -1,22 +1,45 @@
 // Juntar linhas de texto (as mesmas regras do Android).
 
+/** Põe b depois de a com um espaço, ou sem nada quando a palavra foi partida por um hífen. */
+function glue(a, b) {
+  const last = a.length - 1;
+  const hyphenBreak = a[last] === "-" && last > 0 && /\p{L}/u.test(a[last - 1]) && /\p{Ll}/u.test(b[0]);
+  return hyphenBreak ? a.slice(0, last) + b : a + " " + b;
+}
+
 /** Junta as linhas: com espaço (legenda numa frase só) ou uma por linha. */
 export function join(lines, merge) {
-  let sb = "";
+  let out = "";
   for (const raw of lines) {
     const t = String(raw).trim().replace(/\s+/g, " ");
     if (!t) continue;
-    if (!sb) {
-      sb = t;
-    } else if (merge) {
-      const last = sb.length - 1;
-      const hyphenBreak = sb[last] === "-" && last > 0 && /\p{L}/u.test(sb[last - 1]) && /\p{Ll}/u.test(t[0]);
-      sb = hyphenBreak ? sb.slice(0, last) + t : sb + " " + t;
-    } else {
-      sb += "\n" + t;
-    }
+    if (!out) out = t;
+    else out = merge ? glue(out, t) : out + "\n" + t;
   }
-  return sb;
+  return out;
+}
+
+/**
+ * Junta o texto das fotos (uma lista de linhas para cada): a segunda continua a frase da primeira, na
+ * mesma linha. As reticências que a legenda usa só para dizer "continua" ("I knew…" / "…you'd come") saem.
+ */
+export function joinPhotos(parts, merge) {
+  let out = "";
+  for (const p of parts) {
+    let t = join(p, merge);
+    if (!t) continue;
+    if (!out) {
+      out = t;
+      continue;
+    }
+    const rest = t.replace(/^(?:\.{2,}|…)\s*/, "");
+    if (rest && rest !== t) {
+      out = out.replace(/\s*(?:\.{2,}|…)$/, "") || out;
+      t = rest;
+    }
+    out = glue(out, t);
+  }
+  return out;
 }
 
 export const MAX_SENT = 4000;
