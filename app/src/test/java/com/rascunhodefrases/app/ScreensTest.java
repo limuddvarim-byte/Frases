@@ -2381,9 +2381,15 @@ public class ScreensTest {
                     String notes = ((TextView) card.findViewById(R.id.notesText)).getText().toString();
                     assertTrue(notes, notes.startsWith("HOW TO UNDERSTAND\nIn other words: Easier: Hold on tight."));
                     assertTrue(notes, notes.contains("tight: Definition of tight."));
-                    // A estrutura em partes: a frase nova vem com o que cada parte é
-                    prefs.setPartsEnabled(true);
-                    assertFalse(prefs.defineOn());
+                });
+            }
+            // A estrutura em partes: a frase nova vem com o que cada parte é
+            prefs.setPartsEnabled(true);
+            assertFalse(prefs.defineOn());
+            try (ActivityScenario<MainActivity> sc = ActivityScenario.launch(MainActivity.class)) {
+                sc.onActivity(a -> {
+                    idle();
+                    PhraseDb db = PhraseDb.get(a);
                     a.findViewById(R.id.editorHeader).performClick();
                     idle();
                     ((RichEditText) a.findViewById(R.id.editText)).setText("We take off soon.");
