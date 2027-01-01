@@ -98,6 +98,27 @@ public class AnkiLogicTest {
         assertEquals(HTML, AnkiPackage.cardOf(phrase("uid-1"), "").front);
     }
 
+    /** O mesmo card do computador (desktop/test/anki.test.js). */
+    @Test
+    public void exampleCardHasTheDefinitionWithThePronunciation() {
+        Examples.Sense s = new Examples.Sense("To move backward & go.", "/ˌbæk əˈweɪ/", "", Collections.emptyList());
+        String ex = "He [[backed away]] from the <snake>.";
+        AnkiPackage.Card c = AnkiPackage.exampleCard("back away", ex, s, "u", "a.mp3");
+        assertEquals("ex-46994b811c8011816ea5", c.guid);
+        assertEquals("He <u>backed away</u> from the &lt;snake&gt;. [sound:a.mp3]", c.front);
+        assertEquals("<div><b>back away</b> <span style=\"color: rgb(120, 126, 138)\">/ˌbæk əˈweɪ/</span></div><div style=\"margin-top: 10px\">To move backward &amp; go.</div>", c.back);
+        assertTrue(AnkiPackage.exampleCard("back away", ex, s, "b", "a.mp3").front.startsWith("He <b>backed away</b> from"));
+    }
+
+    @Test
+    public void deckNameIsCleanAndHasItsOwnNumber() {
+        assertEquals("Inglês::Phrasal verbs", AnkiPackage.cleanDeck("  Inglês ::  Phrasal   verbs :: "));
+        assertEquals(AnkiPackage.DECK, AnkiPackage.cleanDeck(" :: "));
+        assertEquals(AnkiPackage.DECK, AnkiPackage.cleanDeck(null));
+        assertEquals(AnkiPackage.DECK_ID, AnkiPackage.deckId(AnkiPackage.DECK));
+        assertEquals(1615028492535L, AnkiPackage.deckId("Inglês"));
+    }
+
     @Test
     public void sameCardKeepsItsTimeAndAChangedOneGetsNewer() {
         JSONObject sent = new JSONObject();
@@ -118,7 +139,7 @@ public class AnkiLogicTest {
         List<AnkiPackage.Card> cards = Arrays.asList(AnkiPackage.cardOf(phrase("uid-1"), "a.mp3"), AnkiPackage.cardOf(phrase("uid-2"), ""));
         AnkiPackage.stamp(cards, new JSONObject(), 1700000000L);
         File out = new File(dir, "t.apkg");
-        AnkiPackage.write(out, cards, Collections.singletonList(new AnkiPackage.Media("a.mp3", () -> mp3)), 1700000000000L);
+        AnkiPackage.write(out, cards, Collections.singletonList(new AnkiPackage.Media("a.mp3", () -> mp3)), 1700000000000L, AnkiPackage.DECK);
         assertFalse("o banco temporário sai", new File(out.getPath() + ".anki2").exists());
         Map<String, byte[]> files = unzip(new FileInputStream(out));
         assertEquals(new java.util.TreeSet<>(Arrays.asList("0", "collection.anki2", "media")), new java.util.TreeSet<>(files.keySet()));
@@ -155,6 +176,92 @@ public class AnkiLogicTest {
         }
     }
 
+    private static void clearPackages(Context ctx) {
+        File[] old = new File(ctx.getCacheDir(), "anki").listFiles();
+        if (old != null) for (File f : old) assertTrue(f.delete());
+    }
+
+    /** No gerador: o ▶ gera o áudio e toca; o Anki leva o exemplo com o áudio, mesmo sem ter tocado. */
+    @Test
+    public void examplePlaysAndGoesToAnkiAlwaysWithAudio() throws Exception {
+        Context ctx = ApplicationProvider.getApplicationContext();
+        Prefs prefs = Prefs.get(ctx);
+        prefs.setAnimations(false);
+        prefs.setLastUpdateCheck(System.currentTimeMillis());
+        AiAudioTest.useTestKey();
+        org.robolectric.shadows.ShadowMediaPlayer.setMediaInfoProvider(ds -> new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(1500, 0));
+        PhraseAudio audio = PhraseAudio.get(ctx);
+        ElevenLabs.Http realTts = audio.http;
+        audio.http = new FakeEleven();
+        AiAudioTest.clearAudio(ctx);
+        OpenAi.Http realGpt = OpenAi.http;
+        OpenAi.http = new FakeOpenAi();
+        prefs.setGptKey(FakeOpenAi.KEY);
+        prefs.setExamplesEnabled(true);
+        prefs.setExamplesMark("b");
+        clearPackages(ctx);
+        try (ActivityScenario<ExamplesActivity> sc = ActivityScenario.launch(ExamplesActivity.class)) {
+            sc.onActivity(a -> {
+                ((android.widget.EditText) a.findViewById(R.id.termInput)).setText("back away");
+                a.findViewById(R.id.btnGenerate).performClick();
+                android.view.ViewGroup list = a.findViewById(R.id.resultsList);
+                AiAudioTest.waitFor(() -> list.getChildCount() > 2);
+                android.view.View first = list.getChildAt(1), second = list.getChildAt(2);
+                // Sem a voz: explica, sem gerar nada
+                first.findViewWithTag("anki").performClick();
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+                AlertDialog off = (AlertDialog) ShadowDialog.getLatestDialog();
+                assertTrue(((TextView) off.findViewById(android.R.id.message)).getText().toString().contains("ElevenLabs"));
+                off.dismiss();
+                prefs.setElevenKey(FakeEleven.KEY);
+                prefs.setTtsVoice("voz-sarah", "Sarah");
+                prefs.setTtsEnabled(true);
+                first.findViewWithTag("play").performClick();
+                AiAudioTest.waitFor(() -> "Parar".contentEquals(first.findViewWithTag("play").getContentDescription()));
+                assertTrue(audio.has("The dog barked, so I backed away."));
+                first.findViewWithTag("play").performClick();
+                assertEquals("Ouvir o exemplo", first.findViewWithTag("play").getContentDescription().toString());
+                String text = "He backed away from the snake.";
+                assertFalse(audio.has(text));
+                second.findViewWithTag("anki").performClick();
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+                AlertDialog d = (AlertDialog) ShadowDialog.getLatestDialog();
+                ((android.widget.EditText) d.getWindow().getDecorView().findViewWithTag("deckName")).setText("Exemplos");
+                d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
+                Intent[] got = {null};
+                AiAudioTest.waitFor(() -> (got[0] = Shadows.shadowOf(a).getNextStartedActivity()) != null);
+                assertEquals(AnkiSender.ANKIDROID, got[0].getPackage());
+                assertTrue(audio.has(text));
+                try {
+                    File[] made = new File(ctx.getCacheDir(), "anki").listFiles();
+                    assertEquals(1, made.length);
+                    Map<String, byte[]> files = unzip(new FileInputStream(made[0]));
+                    assertArrayEquals(audio.bytes(text), files.get("0"));
+                    SQLiteDatabase c = collection(ctx.getCacheDir(), files);
+                    try (Cursor q = c.rawQuery("SELECT flds FROM notes", null)) {
+                        assertEquals(1, q.getCount());
+                        q.moveToFirst();
+                        assertTrue(q.getString(0), q.getString(0).startsWith("He <b>backed away</b> from the snake. [sound:rascunho-"));
+                        assertTrue(q.getString(0), q.getString(0).contains("/ˌbæk əˈweɪ/") && q.getString(0).contains("To move backward from something, often because you are afraid."));
+                    }
+                    c.close();
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
+        } finally {
+            audio.http = realTts;
+            OpenAi.http = realGpt;
+            prefs.setTtsEnabled(false);
+            prefs.setTtsVoice("", "");
+            prefs.setElevenKey(null);
+            prefs.setExamplesEnabled(false);
+            prefs.setExamplesMark("u");
+            prefs.setGptKey(null);
+            App.skipNextLock = false;
+        }
+    }
+
     /** O botão do Anki: gera o áudio que falta e abre no AnkiDroid só as frases traduzidas. */
     @Test
     public void buttonMakesTheMissingAudioAndOpensAnkiDroid() throws Exception {
@@ -173,6 +280,7 @@ public class AnkiLogicTest {
         ElevenLabs.Http real = audio.http;
         audio.http = new FakeEleven();
         prefs.setAudioFolderAsked();
+        clearPackages(ctx);
         prefs.setElevenKey(FakeEleven.KEY);
         prefs.setTtsVoice("voz-sarah", "Sarah");
         prefs.setTtsEnabled(true);
@@ -183,6 +291,9 @@ public class AnkiLogicTest {
                 Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
                 AlertDialog d = (AlertDialog) ShadowDialog.getLatestDialog();
                 String msg = ((TextView) d.findViewById(android.R.id.message)).getText().toString();
+                android.widget.EditText deck = d.getWindow().getDecorView().findViewWithTag("deckName");
+                assertEquals(AnkiPackage.DECK, deck.getText().toString());
+                deck.setText("Inglês::Verbos");
                 assertTrue(msg, msg.startsWith("1 frase vai virar card") && msg.contains("1 frase sem tradução fica de fora") && msg.contains("1 áudio ainda não existe"));
                 d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
                 Intent[] got = {null};
@@ -206,7 +317,12 @@ public class AnkiLogicTest {
                         assertEquals(uid, q.getString(0));
                         assertEquals(with.replace("leg", "<b>leg</b>") + " [sound:" + name + "]\u001fBoa sorte", q.getString(1));
                     }
+                    try (Cursor q = c.rawQuery("SELECT did FROM cards", null)) {
+                        q.moveToFirst();
+                        assertEquals(AnkiPackage.deckId("Inglês::Verbos"), q.getLong(0));
+                    }
                     c.close();
+                    assertEquals("o próximo envio já vem com ele", "Inglês::Verbos", prefs.ankiDecks().get(0));
                 } catch (Exception e) {
                     throw new RuntimeException(e);
                 }

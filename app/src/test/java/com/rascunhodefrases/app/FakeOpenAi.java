@@ -259,6 +259,7 @@ final class FakeOpenAi implements OpenAi.Http {
             // Um exemplo a mais do que o pedido: o app corta
             for (int k = 0; k < n + 1; k++) out.put(k < ex.length() ? ex.getString(k) : "Example " + (k + 1) + " with [[" + term + "]].");
             senses.put(new JSONObject().put("d", def.equals("(none)") ? s.getString("d") : def)
+                    .put("p", t.equals("pick") ? "/pɪk/" : t.equals("back away") ? "/ˌbæk əˈweɪ/" : "[tɜrm]")
                     .put("u", def.equals("(none)") ? "How people use “" + term + "”." : "").put("ex", out));
             if (!def.equals("(none)")) break;
         }

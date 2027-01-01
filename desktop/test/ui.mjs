@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
+import { DatabaseSync } from "node:sqlite";
 import { FAKE_KEY, NO_VOICES_KEY } from "./fake-eleven.mjs";
 import { FAKE_KEY as GPT_KEY } from "./fake-openai.mjs";
 import { audioFileName, isAudioFile } from "../main/tts.js";
@@ -29,6 +30,14 @@ fs.mkdirSync(SHOTS, { recursive: true });
 
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), "rf-ui-"));
 // Pastas dos áudios: a padrão (no lugar da pasta Música) e a "escolhida" na janela de escolher pasta
+// Um Anki de mentira, com dois baralhos
+const ANKI_DIR = path.join(userData, "Anki2");
+fs.mkdirSync(path.join(ANKI_DIR, "Perfil"), { recursive: true });
+{
+  const db = new DatabaseSync(path.join(ANKI_DIR, "Perfil", "collection.anki2"));
+  db.exec("CREATE TABLE decks (id integer primary key, name text); INSERT INTO decks VALUES (1, 'Default'), (2, 'Inglês' || char(31) || 'Verbos')");
+  db.close();
+}
 const AUDIO_DEFAULT = path.join(userData, "Música", "Rascunho de Frases");
 const AUDIO_PICKED = path.join(userData, "Meus áudios");
 // APP_BIN: testar o app já empacotado (ex.: dist/linux-unpacked/rascunho-de-frases)
@@ -38,7 +47,7 @@ const app = await pw._electron.launch({
   executablePath: process.env.APP_BIN || electronPath,
   args: [...(process.env.APP_BIN ? [] : [ROOT]), "--no-sandbox", `--force-device-scale-factor=${SCALE}`],
   // RF_TEST_PLATFORM: a tela se comporta como no Windows (mostra "Iniciar com o Windows"); não mexe no sistema
-  env: { ...process.env, RF_USER_DATA: userData, RF_NO_UPDATES: "1", RF_FAKE_GPT: "1", RF_TEST_PLATFORM: "win32", RF_FAKE_TTS: "1", RF_NO_EXTERNAL: "1", RF_AUDIO_DEFAULT: AUDIO_DEFAULT, RF_PICK_FOLDER: AUDIO_PICKED },
+  env: { ...process.env, RF_USER_DATA: userData, RF_NO_UPDATES: "1", RF_FAKE_GPT: "1", RF_TEST_PLATFORM: "win32", RF_FAKE_TTS: "1", RF_NO_EXTERNAL: "1", RF_ANKI_DIR: ANKI_DIR, RF_AUDIO_DEFAULT: AUDIO_DEFAULT, RF_PICK_FOLDER: AUDIO_PICKED },
 });
 const page = await app.firstWindow();
 const errors = [];
@@ -68,6 +77,11 @@ const clipboardHtml = () =>
     return "";
   });
 const state = () => page.evaluate(() => window.rf.state());
+/** Espera um arquivo aparecer. */
+const waitFile = async (f) => {
+  for (let k = 0; k < 80 && !fs.existsSync(f); k++) await new Promise((r) => setTimeout(r, 100));
+  assert.ok(fs.existsSync(f), f);
+};
 const opened = () => app.evaluate(() => globalThis.__rfOpened || []);
 const text = (sel) => page.locator(sel).first().innerText();
 
@@ -780,18 +794,26 @@ try {
     await btn.click();
     const dlg = page.locator(".dialog");
     assert.match(await dlg.innerText(), /vão virar cards[\s\S]*gerado/);
+    // O baralho: os que já existem no Anki, para escolher, ou um nome novo
+    await dlg.locator('.deck-item:has-text("Inglês › Verbos")').waitFor();
+    assert.equal(await dlg.locator(".deck-name").inputValue(), "Rascunho de Frases");
+    await dlg.locator('.deck-item:has-text("Inglês › Verbos")').click();
+    assert.equal(await dlg.locator(".deck-name").inputValue(), "Inglês::Verbos");
     await shot("enviar_ao_anki");
     await dlg.locator('button:text-is("Enviar")').click();
-    await page.waitForSelector(`.pill:has-text("${ready.length} cards no Anki")`, { timeout: 8000 });
+    await page.waitForSelector(`.pill:has-text("${ready.length} cards no Anki, em “Inglês::Verbos”")`, { timeout: 8000 });
     assert.ok(fs.existsSync(gone));
     const file = (await opened()).filter((f) => f.endsWith(".apkg")).at(-1);
     const bytes = fs.readFileSync(file);
     assert.equal(bytes.toString("latin1", 0, 2), "PK");
     assert.equal(Object.keys((await state()).settings.ankiSent).length, ready.length);
     if (process.env.ANKI_OUT) fs.copyFileSync(file, process.env.ANKI_OUT);
-    // Uma frase só, pelo menu: com o áudio pronto, vai direto
+    assert.deepEqual((await state()).settings.ankiDecks, ["Inglês::Verbos"]);
+    // Uma frase só, pelo menu: o baralho de antes já vem escolhido
     await page.locator(".card").first().click({ button: "right" });
     await page.click('.menu button:has-text("Enviar ao Anki")');
+    assert.equal(await dlg.locator(".deck-name").inputValue(), "Inglês::Verbos");
+    await dlg.locator(".deck-name").press("Enter");
     await page.waitForSelector('.pill:has-text("1 card no Anki")');
   });
 
@@ -896,6 +918,26 @@ try {
     await dlg.locator(".ex-item").nth(1).locator(".ex-tr").click();
     await dlg.locator(".ex-item").nth(1).locator(".ex-gloss:not([hidden])").waitFor();
     await shot("exemplo_traduzido");
+    // O ▶ gera o áudio e toca; o Anki leva o exemplo com o áudio, mesmo sem ter tocado
+    const play1 = ex1.locator(".ex-play");
+    const mp3 = async (t) => path.join(AUDIO_DEFAULT, audioFileName((await state()).settings.ttsVoiceId, t));
+    await play1.click();
+    await waitFile(await mp3("The dog barked, so I backed away."));
+    await play1.click();
+    const ex3 = dlg.locator(".ex-item").nth(2);
+    const own = await mp3("When the stranger shouted, Mia backed away slowly.");
+    assert.equal(fs.existsSync(own), false);
+    await ex3.locator(".ex-anki").click();
+    const deckDlg = page.locator(".dialog:has(.deck-pick)");
+    await deckDlg.locator('.deck-item:has-text("Inglês › Verbos")').waitFor();
+    await shot("enviar_exemplo_ao_anki");
+    await deckDlg.locator(".deck-name").fill("Exemplos");
+    await deckDlg.locator('button:text-is("Enviar")').click();
+    await page.waitForSelector('.pill:has-text("1 card no Anki, em “Exemplos”")');
+    assert.ok(fs.existsSync(own), "o áudio foi gerado");
+    const pack = (await opened()).filter((f) => f.endsWith(".apkg")).at(-1);
+    if (process.env.ANKI_OUT) fs.copyFileSync(pack, process.env.ANKI_OUT.replace(".apkg", "-exemplo.apkg"));
+    assert.equal(await clipboardText(), "nada", "nem o play nem o Anki copiam");
     // Tocar de novo esconde; a terceira vez mostra de novo sem chamar a API
     await tr1.click();
     assert.equal(await ex1.locator(".ex-gloss").isVisible(), false);
@@ -948,7 +990,7 @@ try {
       "To take or remove something with your fingers.",
       "To harvest fruit or crops by hand.",
     ]);
-    assert.match(await dlg.locator(".ex-sense").first().innerText(), /^MEANING 1\n[\s\S]*How to use it: How people use “pick”\.$/i);
+    assert.match(await dlg.locator(".ex-sense").first().innerText(), /^MEANING 1\s*\/pɪk\/\n[\s\S]*How to use it: How people use “pick”\.$/i);
     assert.deepEqual(await dlg.locator(".ex-ol").evaluateAll((ols) => ols.map((o) => o.children.length)), [3, 3, 3]);
     assert.equal(await dlg.locator(".ex-ol").nth(1).locator(".ex-item").first().textContent(), "1 - He picked a flower.");
     const u = dlg.locator(".ex-m").first();

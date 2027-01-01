@@ -119,8 +119,14 @@ export function exProblem(why, term) {
   return `${t} não parece uma palavra, expressão ou phrasal verb do inglês. Confira como está escrito.`;
 }
 
+/** A transcrição fonética, sempre entre barras ("" quando não veio). */
+export function cleanIpa(v) {
+  const t = oneLine(String(v ?? "").replace(/[/[\]]/g, " ")).slice(0, 120);
+  return t ? `/${t}/` : "";
+}
+
 /**
- * A resposta do ChatGPT já limpa: {ok: true, senses: [{d, u, ex}]} ou {ok: false, why, note}.
+ * A resposta do ChatGPT já limpa: {ok: true, senses: [{d, p, u, ex}]} (p = a pronúncia) ou {ok: false, why, note}.
  * Corta em `n` exemplos por significado (e em 1 significado quando há definição).
  */
 export function parseExamples(data, n, hasDef) {
@@ -133,6 +139,7 @@ export function parseExamples(data, n, hasDef) {
     .slice(0, hasDef ? 1 : EX_SENSES)
     .map((s) => ({
       d: oneLine(s?.d).slice(0, 400),
+      p: cleanIpa(s?.p),
       // Como usar: só vem quando a definição também é do ChatGPT
       u: hasDef ? "" : oneLine(s?.u).slice(0, 500),
       ex: (Array.isArray(s?.ex) ? s.ex : []).map(oneLine).filter((e) => plainExample(e)).slice(0, clampCount(n)),
@@ -142,7 +149,7 @@ export function parseExamples(data, n, hasDef) {
 }
 
 /**
- * Os significados depois da conferência: troca a definição, o uso e os exemplos errados (k e n contam a partir
+ * Os significados depois da conferência: troca a definição, a pronúncia, o uso e os exemplos errados (k e n contam a partir
  * de 1) e tira o significado que o termo não tem (menos quando não sobraria nenhum).
  */
 export function fixSenses(senses, check) {
@@ -153,6 +160,7 @@ export function fixSenses(senses, check) {
     if (!s) continue;
     if (f.drop === true) drop.add(s);
     s.d = oneLine(f.d).slice(0, 400) || s.d;
+    s.p = cleanIpa(f.p) || s.p;
     s.u = oneLine(f.u).slice(0, 500) || s.u;
   }
   for (const f of Array.isArray(check?.ex) ? check.ex : []) {

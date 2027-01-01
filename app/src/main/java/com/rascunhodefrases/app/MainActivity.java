@@ -94,6 +94,8 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
     private ImageButton btnExamples;
     /** Frases esperando os áudios que faltam para ir ao Anki (null = nenhuma). */
     private List<Phrase> ankiWaiting;
+    /** O baralho escolhido para elas. */
+    private String ankiDeck;
     private TextView trProgress;
     private ActivityResultLauncher<Intent> ocrLauncher;
     private ActivityResultLauncher<Intent> reviewLauncher;
@@ -131,7 +133,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         btnTranslate.setOnClickListener(v -> onTranslateAll());
         btnExamples = header.findViewById(R.id.btnExamples);
         btnExamples.setOnClickListener(v -> startActivity(new Intent(this, ExamplesActivity.class)));
-        header.findViewById(R.id.btnAnki).setOnClickListener(v -> sendToAnki(adapter.items(), false));
+        header.findViewById(R.id.btnAnki).setOnClickListener(v -> sendToAnki(adapter.items()));
         emptyText = header.findViewById(R.id.emptyText);
         editorCard = header.findViewById(R.id.editorCard);
         editorHeader = header.findViewById(R.id.editorHeader);
@@ -784,7 +786,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
      * Envia ao Anki as frases que têm tradução: gera os áudios que faltam e abre o pacote no AnkiDroid. Enviar de
      * novo não duplica: cada frase é sempre o mesmo card.
      */
-    private void sendToAnki(List<Phrase> all, boolean one) {
+    private void sendToAnki(List<Phrase> all) {
         if (all.isEmpty()) {
             Ui.pill(this, "Nenhuma frase na lista", R.drawable.ic_send);
             return;
@@ -801,55 +803,28 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         }
         boolean sound = audio.on();
         int n = ready.size(), left = all.size() - n, missing = sound ? missingAudio(ready) : 0;
-        // Uma frase só, com tudo pronto: vai direto
-        if (one && sound && missing == 0) {
-            openInAnki(ready, true);
-            return;
-        }
         StringBuilder msg = new StringBuilder(n == 1 ? "1 frase vai virar card: a frase na frente e a tradução atrás."
                 : n + " frases vão virar cards: a frase na frente e a tradução atrás.");
         if (left > 0) msg.append(left == 1 ? " 1 frase sem tradução fica de fora." : " " + left + " frases sem tradução ficam de fora.");
         if (!sound) msg.append("\n\nO áudio das frases está desligado: os cards vão sem áudio.");
         else if (missing > 0) msg.append("\n\n").append(missing == 1 ? "1 áudio ainda não existe e vai ser gerado" : missing + " áudios ainda não existem e vão ser gerados").append(" no ElevenLabs (gasta créditos).");
-        MaterialAlertDialogBuilder b = new MaterialAlertDialogBuilder(this)
-                .setTitle("Enviar ao Anki")
-                .setMessage(msg)
-                .setNegativeButton("Cancelar", null)
-                .setPositiveButton(sound ? "Enviar" : "Enviar sem áudio", (d, w) -> {
-                    if (missing == 0) {
-                        openInAnki(ready, sound);
-                        return;
-                    }
-                    if (audio.batchRunning()) return;
-                    ankiWaiting = ready;
-                    List<String> texts = new ArrayList<>();
-                    for (Phrase p : ready) texts.add(AnkiSender.textOf(p));
-                    audio.downloadAll(texts);
-                    bindTts();
-                });
-        if (!sound) b.setNeutralButton("Ligar o áudio", (d, w) -> startActivity(new Intent(this, SettingsActivity.class).putExtra(SettingsActivity.EXTRA_OPEN_ELEVEN_KEY, true)));
-        b.show();
+        AnkiDeckDialog.show(this, msg, sound ? "Enviar" : "Enviar sem áudio", deck -> {
+            ankiDeck = deck;
+            if (missing == 0) {
+                openInAnki(ready, sound);
+                return;
+            }
+            if (audio.batchRunning()) return;
+            ankiWaiting = ready;
+            List<String> texts = new ArrayList<>();
+            for (Phrase p : ready) texts.add(AnkiSender.textOf(p));
+            audio.downloadAll(texts);
+            bindTts();
+        }, sound ? null : () -> startActivity(new Intent(this, SettingsActivity.class).putExtra(SettingsActivity.EXTRA_OPEN_ELEVEN_KEY, true)));
     }
 
     private void openInAnki(List<Phrase> ready, boolean sound) {
-        AnkiSender.build(this, ready, sound, (file, cards, silent, error) -> {
-            if (isFinishing() || isDestroyed()) return;
-            if (error != null) {
-                Ui.pill(this, error, R.drawable.ic_send);
-                return;
-            }
-            if (AnkiSender.open(this, file)) {
-                Ui.pill(this, (cards == 1 ? "1 card" : cards + " cards") + (sound && silent > 0 ? " (" + silent + " sem áudio)" : "") + " no Anki: confirme a importação", R.drawable.ic_send);
-                return;
-            }
-            new MaterialAlertDialogBuilder(this)
-                    .setTitle("AnkiDroid não encontrado")
-                    .setMessage("Instale o AnkiDroid neste celular e envie de novo, ou compartilhe o arquivo para importar no Anki de outro aparelho.")
-                    .setPositiveButton("Instalar", (d, w) -> AnkiSender.store(this))
-                    .setNeutralButton("Compartilhar arquivo", (d, w) -> AnkiSender.share(this, file))
-                    .setNegativeButton("Agora não", null)
-                    .show();
-        });
+        AnkiSender.build(this, ready, sound, ankiDeck, (file, cards, silent, error) -> AnkiSender.finish(this, file, cards, silent, error));
     }
 
     private void playPhrase(Phrase p, View card) {
@@ -1288,7 +1263,7 @@ public class MainActivity extends AppCompatActivity implements PhraseAdapter.Cal
         v.findViewById(R.id.menuClearMn).setVisibility(p.mn != null ? View.VISIBLE : View.GONE);
         v.findViewById(R.id.menuClearMn).setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> clearExtra(p, "mn")));
         v.findViewById(R.id.menuAnki).setVisibility(p.tr != null ? View.VISIBLE : View.GONE);
-        v.findViewById(R.id.menuAnki).setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> sendToAnki(java.util.Collections.singletonList(p), true)));
+        v.findViewById(R.id.menuAnki).setOnClickListener(x -> dismissMenu(d, scrim, content, box, () -> sendToAnki(java.util.Collections.singletonList(p))));
         v.findViewById(R.id.menuGptLine).setVisibility(tr || p.tr != null || canDefine || marked || p.mn != null ? View.VISIBLE : View.GONE);
         String review = AiPrompts.reviewPrompt(p.content);
         int[] reviewIds = {R.id.aiReviewChatgpt, R.id.aiReviewClaude, R.id.aiReviewGemini};

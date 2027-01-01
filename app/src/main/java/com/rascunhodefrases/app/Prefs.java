@@ -337,6 +337,25 @@ public final class Prefs {
         }
     }
 
+    /** Baralhos do Anki já usados aqui: o primeiro é o do último envio. */
+    java.util.List<String> ankiDecks() {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(s.getString("anki_decks", "[]"));
+            for (int i = 0; i < a.length(); i++) out.add(a.getString(i));
+        } catch (org.json.JSONException e) {
+            // nenhum
+        }
+        return out;
+    }
+
+    void useAnkiDeck(String name) {
+        java.util.List<String> l = ankiDecks();
+        l.remove(name);
+        l.add(0, name);
+        s.edit().putString("anki_decks", new org.json.JSONArray(l.subList(0, Math.min(12, l.size()))).toString()).apply();
+    }
+
     void setAnkiSent(org.json.JSONObject o) {
         s.edit().putString("anki_sent", o.toString()).apply();
     }

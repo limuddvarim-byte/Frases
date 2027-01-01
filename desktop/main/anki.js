@@ -3,11 +3,13 @@
 // (um banco SQLite dentro de um zip), que todas as versões abrem. O Android faz igual (AnkiPackage.java).
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
 import { RichText, css, escapeHtml } from "../renderer/lib/richtext.mjs";
 import { fullTranslation } from "../renderer/lib/gloss.mjs";
+import { markSegments, plainExample } from "../renderer/lib/examples.mjs";
 
 // Sempre os mesmos (e iguais aos do Android): enviar de novo atualiza os cards em vez de duplicar
 export const DECK = "Rascunho de Frases";
@@ -44,6 +46,31 @@ export function cardOf(p, audio = "") {
 const sha1 = (s) => crypto.createHash("sha1").update(s).digest("hex");
 
 /**
+ * O card de um exemplo de uso: na frente, o exemplo com a expressão em negrito ou sublinhada e o áudio; atrás,
+ * a expressão com a transcrição fonética e, embaixo, a definição em inglês. e = {term, ex, p, d}; mark = "b" ou "u".
+ */
+export function exampleCard(e, mark, audio) {
+  const tag = mark === "b" ? "b" : "u";
+  const front = markSegments(e.ex, e.term).map((s) => (s.m ? `<${tag}>${escapeHtml(s.t)}</${tag}>` : escapeHtml(s.t))).join("");
+  const head = `<div><b>${escapeHtml(e.term)}</b>${e.p ? ` <span style="color: rgb(120, 126, 138)">${escapeHtml(e.p)}</span>` : ""}</div>`;
+  return {
+    // O mesmo exemplo é sempre o mesmo card, nos dois apps
+    guid: `ex-${sha1(`${e.term.toLowerCase()}\x1f${plainExample(e.ex)}`).slice(0, 20)}`,
+    front: `${front} [sound:${audio}]`,
+    back: `${head}<div style="margin-top: 10px">${escapeHtml(e.d)}</div>`,
+  };
+}
+
+/** O nome do baralho como o Anki aceita ("" ou inválido = o do app). "Inglês::Frases" é um sub-baralho. */
+export function cleanDeck(name) {
+  const parts = String(name ?? "").replace(/[\s"\x00-\x1f]+/g, " ").split("::").map((p) => p.trim()).filter(Boolean);
+  return parts.join("::").slice(0, 100).trim() || DECK;
+}
+
+/** O número do baralho: o Anki junta pelo nome, mas cada nome precisa do seu. */
+export const deckId = (name) => (name === DECK ? DECK_ID : name === "Default" ? 1 : 1600000000000 + parseInt(sha1(name.toLowerCase()).slice(0, 9), 16));
+
+/**
  * Quando cada card mudou, em segundos: o Anki só troca o card que já tem por um mais novo. Um card igual ao do
  * último envio fica com a mesma hora, e o que a pessoa mudou nele dentro do Anki continua. sent = {guid: [resumo, hora]}.
  */
@@ -78,7 +105,7 @@ const field = (name, ord) => ({ name, ord, sticky: false, rtl: false, font: "Ari
 const deck = (id, name) => ({ id, name, mod: 0, usn: 0, desc: "", dyn: 0, collapsed: false, browserCollapsed: false, conf: 1, extendNew: 10, extendRev: 50, newToday: [0, 0], revToday: [0, 0], lrnToday: [0, 0], timeToday: [0, 0] });
 
 /** As quatro configurações do banco (JSON), como o Anki espera. */
-export function collectionJson() {
+export function collectionJson(deckName = DECK) {
   const model = {
     id: MODEL_ID, name: DECK, type: 0, mod: 1735700400, usn: -1, sortf: 0, did: DECK_ID, tags: [], vers: [], css: CARD_CSS,
     flds: [field("Front", 0), field("Back", 1)],
@@ -91,7 +118,7 @@ export function collectionJson() {
   return {
     conf: { activeDecks: [1], curDeck: 1, newSpread: 0, collapseTime: 1200, timeLim: 0, estTimes: true, dueCounts: true, curModel: String(MODEL_ID), nextPos: 1, sortType: "noteFld", sortBackwards: false, addToCur: true },
     models: { [MODEL_ID]: model },
-    decks: { 1: deck(1, "Default"), [DECK_ID]: deck(DECK_ID, DECK) },
+    decks: { 1: deck(1, "Default"), [deckId(deckName)]: deck(deckId(deckName), deckName) },
     dconf: {
       1: {
         id: 1, name: "Default", mod: 0, usn: 0, maxTaken: 60, autoplay: true, timer: 0, replayq: true,
@@ -106,13 +133,14 @@ export function collectionJson() {
 /** O primeiro campo sem HTML (é por ele que o Anki ordena e acha repetidos). */
 const sortField = (html) => html.replace(/<br>/g, " ").replace(/<[^>]*>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
 
-function collectionBytes(cards, dir, now) {
+function collectionBytes(cards, dir, now, deckName) {
   const file = path.join(dir, `colecao-${process.pid}-${now}.anki2`);
   const db = new DatabaseSync(file);
   try {
     db.exec("PRAGMA journal_mode = MEMORY; BEGIN");
     db.exec(SCHEMA);
-    const c = collectionJson();
+    const c = collectionJson(deckName);
+    const did = deckId(deckName);
     db.prepare("INSERT INTO col VALUES (1, ?, ?, ?, 11, 0, 0, 0, ?, ?, ?, ?, '{}')").run(Math.floor(now / 1000), now, now, JSON.stringify(c.conf), JSON.stringify(c.models), JSON.stringify(c.decks), JSON.stringify(c.dconf));
     const note = db.prepare("INSERT INTO notes VALUES (?, ?, ?, ?, -1, '', ?, ?, ?, 0, '')");
     const card = db.prepare("INSERT INTO cards VALUES (?, ?, ?, 0, ?, -1, 0, 0, ?, 0, 0, 0, 0, 0, 0, 0, 0, '')");
@@ -120,7 +148,7 @@ function collectionBytes(cards, dir, now) {
       const id = now + i;
       const sf = sortField(x.front);
       note.run(id, x.guid, MODEL_ID, x.mod, `${x.front}\x1f${x.back}`, sf, parseInt(sha1(sf).slice(0, 8), 16));
-      card.run(id, id, DECK_ID, x.mod, i + 1);
+      card.run(id, id, did, x.mod, i + 1);
     });
     db.exec("COMMIT");
   } finally {
@@ -174,8 +202,8 @@ export function zip(files) {
  * O pacote do Anki. cards: [{guid, front, back, mod}]; media: Map do nome do mp3 para os bytes. dir é onde o
  * banco temporário é criado.
  */
-export function buildPackage(cards, media, dir, now = Date.now()) {
-  const files = [["collection.anki2", collectionBytes(cards, dir, now), true]];
+export function buildPackage(cards, media, dir, now = Date.now(), deckName = DECK) {
+  const files = [["collection.anki2", collectionBytes(cards, dir, now, deckName), true]];
   const names = {};
   [...media].forEach(([name, bytes], i) => {
     names[i] = name;
@@ -183,4 +211,54 @@ export function buildPackage(cards, media, dir, now = Date.now()) {
   });
   files.push(["media", Buffer.from(JSON.stringify(names), "utf8"), true]);
   return zip(files);
+}
+
+// ---------- Os baralhos que a pessoa já tem ----------
+
+/** As pastas em que o Anki guarda as coleções neste computador. */
+function ankiBases() {
+  if (process.env.RF_ANKI_DIR) return [process.env.RF_ANKI_DIR]; // só nos testes automáticos
+  const home = os.homedir();
+  return [
+    process.env.ANKI_BASE,
+    process.platform === "win32" && process.env.APPDATA && path.join(process.env.APPDATA, "Anki2"),
+    process.platform === "darwin" && path.join(home, "Library", "Application Support", "Anki2"),
+    process.platform === "linux" && path.join(process.env.XDG_DATA_HOME || path.join(home, ".local", "share"), "Anki2"),
+  ].filter(Boolean);
+}
+
+/**
+ * Os nomes dos baralhos do Anki instalado (o perfil usado por último), para escolher sem digitar. Lê uma cópia da
+ * coleção: a original não é tocada, nem com o Anki aberto. Não achou ou não deu para ler: [] (dá para escrever o nome).
+ */
+export async function installedDecks(tmp) {
+  let col = null;
+  for (const base of ankiBases()) {
+    for (const d of await fs.promises.readdir(base, { withFileTypes: true }).catch(() => [])) {
+      const file = path.join(base, d.name, "collection.anki2");
+      const st = d.isDirectory() && (await fs.promises.stat(file).catch(() => null));
+      if (!st || st.size > 1e9) continue;
+      const wal = await fs.promises.stat(`${file}-wal`).catch(() => null);
+      const at = Math.max(st.mtimeMs, wal?.mtimeMs || 0);
+      if (!col || at > col.at) col = { file, at, wal: !!wal };
+    }
+  }
+  if (!col) return [];
+  const copy = path.join(tmp, `baralhos-${process.pid}-${Date.now()}.anki2`);
+  let db = null;
+  try {
+    await fs.promises.copyFile(col.file, copy);
+    if (col.wal) await fs.promises.copyFile(`${col.file}-wal`, `${copy}-wal`);
+    db = new DatabaseSync(copy);
+    const table = db.prepare("SELECT count(*) n FROM sqlite_master WHERE type = 'table' AND name = 'decks'").get().n > 0;
+    const names = table
+      ? db.prepare("SELECT name FROM decks NOT INDEXED").all().map((r) => String(r.name).split("\x1f").join("::"))
+      : Object.values(JSON.parse(db.prepare("SELECT decks FROM col").get().decks)).map((d) => String(d.name));
+    return names.sort((a, b) => a.localeCompare(b));
+  } catch {
+    return [];
+  } finally {
+    db?.close();
+    for (const end of ["", "-wal", "-shm"]) fs.rmSync(copy + end, { force: true });
+  }
 }

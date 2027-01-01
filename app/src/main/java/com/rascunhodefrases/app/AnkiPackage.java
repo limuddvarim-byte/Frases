@@ -147,6 +147,37 @@ final class AnkiPackage {
         return new Card(p.uid, frontHtml(p.content) + (audio.isEmpty() ? "" : " [sound:" + audio + "]"), escape(translation(p)));
     }
 
+    /**
+     * O card de um exemplo de uso: na frente, o exemplo com a expressão em negrito ou sublinhada e o áudio; atrás,
+     * a expressão com a transcrição fonética e, embaixo, a definição em inglês.
+     */
+    static Card exampleCard(String term, String ex, Examples.Sense s, String mark, String audio) {
+        String tag = "b".equals(mark) ? "b" : "u";
+        StringBuilder front = new StringBuilder();
+        for (Examples.Seg g : Examples.segments(ex, term)) {
+            front.append(g.m ? "<" + tag + ">" + escape(g.t) + "</" + tag + ">" : escape(g.t));
+        }
+        String back = "<div><b>" + escape(term) + "</b>" + (s.p.isEmpty() ? "" : " <span style=\"color: rgb(120, 126, 138)\">" + escape(s.p) + "</span>") + "</div>"
+                + "<div style=\"margin-top: 10px\">" + escape(s.d) + "</div>";
+        // O mesmo exemplo é sempre o mesmo card, nos dois apps
+        String guid = "ex-" + sha1(term.toLowerCase(Locale.ROOT) + "\u001f" + Examples.plain(ex)).substring(0, 20);
+        return new Card(guid, front + " [sound:" + audio + "]", back);
+    }
+
+    /** O nome do baralho como o Anki aceita ("" ou inválido = o do app). "Inglês::Frases" é um sub-baralho. */
+    static String cleanDeck(String name) {
+        List<String> parts = new ArrayList<>();
+        for (String p : (name == null ? "" : name).replaceAll("[\\s\"\\x00-\\x1f]+", " ").split("::")) if (!p.trim().isEmpty()) parts.add(p.trim());
+        String d = String.join("::", parts);
+        if (d.length() > 100) d = d.substring(0, 100).trim();
+        return d.isEmpty() ? DECK : d;
+    }
+
+    /** O número do baralho: o Anki junta pelo nome, mas cada nome precisa do seu. */
+    static long deckId(String name) {
+        return name.equals(DECK) ? DECK_ID : name.equals("Default") ? 1 : 1600000000000L + Long.parseLong(sha1(name.toLowerCase(Locale.ROOT)).substring(0, 9), 16);
+    }
+
     private static String sha1(String s) {
         try {
             StringBuilder sb = new StringBuilder();
@@ -243,14 +274,15 @@ final class AnkiPackage {
         return html.replace("<br>", " ").replaceAll("<[^>]*>", "").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&");
     }
 
-    private static void writeCollection(File file, List<Card> cards, long now) throws JSONException {
+    private static void writeCollection(File file, List<Card> cards, long now, String deckName) throws JSONException {
         SQLiteDatabase db = SQLiteDatabase.openDatabase(file.getPath(), null,
                 SQLiteDatabase.OPEN_READWRITE | SQLiteDatabase.CREATE_IF_NECESSARY | SQLiteDatabase.NO_LOCALIZED_COLLATORS);
         try {
             db.beginTransaction();
             try {
                 for (String q : SCHEMA) db.execSQL(q);
-                JSONObject decks = new JSONObject().put("1", deck(1, "Default")).put(String.valueOf(DECK_ID), deck(DECK_ID, DECK));
+                long did = deckId(deckName);
+                JSONObject decks = new JSONObject().put("1", deck(1, "Default")).put(String.valueOf(did), deck(did, deckName));
                 db.execSQL("INSERT INTO col VALUES (1, ?, ?, ?, 11, 0, 0, 0, ?, ?, ?, ?, '{}')",
                         new Object[]{now / 1000, now, now, conf().toString(), models().toString(), decks.toString(), deckConf().toString()});
                 for (int i = 0; i < cards.size(); i++) {
@@ -260,7 +292,7 @@ final class AnkiPackage {
                     db.execSQL("INSERT INTO notes VALUES (?, ?, ?, ?, -1, '', ?, ?, ?, 0, '')",
                             new Object[]{id, c.guid, MODEL_ID, c.mod, c.front + "\u001f" + c.back, sf, Long.parseLong(sha1(sf).substring(0, 8), 16)});
                     db.execSQL("INSERT INTO cards VALUES (?, ?, ?, 0, ?, -1, 0, 0, ?, 0, 0, 0, 0, 0, 0, 0, 0, '')",
-                            new Object[]{id, id, DECK_ID, c.mod, i + 1});
+                            new Object[]{id, id, did, c.mod, i + 1});
                 }
                 db.setTransactionSuccessful();
             } finally {
@@ -278,10 +310,10 @@ final class AnkiPackage {
     }
 
     /** Grava o pacote em out (o banco temporário fica ao lado dele e sai no fim). */
-    static void write(File out, List<Card> cards, List<Media> media, long now) throws IOException {
+    static void write(File out, List<Card> cards, List<Media> media, long now, String deckName) throws IOException {
         File col = new File(out.getPath() + ".anki2");
         try {
-            writeCollection(col, cards, now);
+            writeCollection(col, cards, now, deckName);
             try (ZipOutputStream z = new ZipOutputStream(new FileOutputStream(out))) {
                 try (InputStream in = new FileInputStream(col)) {
                     entry(z, "collection.anki2", AudioStore.readAll(in));

@@ -96,7 +96,7 @@ function examples(input) {
     const ex = [...s.ex];
     for (let k = ex.length; k < n + 1; k++) ex.push(`Example ${k + 1} with [[${term}]].`);
     // Um exemplo a mais do que o pedido: o app corta
-    return { d: s.d, u: def === "(none)" ? `How people use “${term}”.` : "", ex: ex.slice(0, n + 1) };
+    return { d: s.d, p: t === "pick" ? "/pɪk/" : t === "back away" ? "/ˌbæk əˈweɪ/" : "[tɜrm]", u: def === "(none)" ? `How people use “${term}”.` : "", ex: ex.slice(0, n + 1) };
   };
   const senses = (EXAMPLES[t] || [{ d: `A meaning of “${term}”.`, ex: [] }]).map(fill);
   return { ok: true, why: "none", note: "", senses: def === "(none)" ? senses : [{ ...senses[0], d: def }] };

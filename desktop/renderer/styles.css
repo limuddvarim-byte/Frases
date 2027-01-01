@@ -1007,7 +1007,24 @@ body.ctx-on .card .gp, body.ctx-on .card .glit, body.ctx-on .card .gl-full, body
 .ex-m.b { font-weight: 700; }
 /* Tradução linha a linha de um exemplo: o inglês em cima (na cor dos exemplos) e o português embaixo de cada bloco */
 .ex-body { flex: 1; min-width: 0; }
-.ex-tr { flex: none; width: 32px; height: 32px; border-radius: 9px; margin: -3px -4px -3px 4px; color: var(--muted); background: transparent; opacity: 0.75; }
+.ex-tr { flex: none; width: 32px; height: 32px; border-radius: 9px; margin: -3px 0; color: var(--muted); background: transparent; opacity: 0.75; }
+.ex-tools { display: flex; flex: none; margin-left: 4px; }
+.ex-play, .ex-anki { flex: none; width: 32px; height: 32px; border-radius: 9px; margin: -3px 0; color: var(--muted); background: transparent; opacity: 0.75; }
+.ex-play:hover, .ex-anki:hover { opacity: 1; background: var(--blue-tint); color: var(--blue); }
+.ex-play.speaking { opacity: 1; color: var(--teal); }
+.ex-anki .anki-ic { width: 20px; height: 20px; }
+.ex-sense-p { margin-left: 8px; color: var(--muted); font-size: 14px; }
+.deck-pick { margin: 14px 0 4px; }
+.deck-label { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--ink2); }
+.deck-label .input { font-size: 15px; }
+.deck-list { margin-top: 8px; max-height: 184px; overflow-y: auto; border-radius: 12px; background: var(--surface); padding: 4px; }
+.deck-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.deck-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deck-item .ic { flex: none; visibility: hidden; }
+.deck-item:hover { background: var(--blue-tint); }
+.deck-item.sel { color: var(--blue); font-weight: 600; }
+.deck-item.sel .ic { visibility: visible; }
+.dialog .deck-hint { margin: 8px 0 0; font-size: 12.5px; color: var(--muted); }
 .ex-tr:hover { opacity: 1; background: var(--blue-tint); color: var(--blue); }
 .ex-tr.on { opacity: 1; color: var(--blue); background: var(--blue-tint); }
 .ex-tr.busy { cursor: default; }

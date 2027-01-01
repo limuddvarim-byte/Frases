@@ -201,7 +201,7 @@ function dialog({ label, cls = "", dismissable = true, onClose = null } = {}) {
 }
 
 /** Pergunta simples com botões; devolve o valor do botão escolhido (ou null). */
-function ask({ title, text, buttons }) {
+function ask({ title, text, body = null, buttons }) {
   return new Promise((resolve) => {
     let value = null;
     const d = dialog({ label: title, onClose: () => resolve(value) });
@@ -219,7 +219,7 @@ function ask({ title, text, buttons }) {
         }),
       );
     }
-    d.box.append(h("h3", { text: title }), text ? h("p", { text }) : null, row);
+    d.box.append(h("h3", { text: title }), text ? h("p", { text }) : null, body, row);
     row.lastElementChild?.focus();
   });
 }
@@ -1232,9 +1232,10 @@ const exOn = () => !!(S.settings.examplesEnabled && S.hasApiKey);
 /**
  * Um exemplo com a palavra/expressão sublinhada ou em negrito, na cor escolhida. O ícone de tradução
  * pede a tradução linha a linha (ChatGPT) e mostra o português embaixo de cada bloco; tocar de novo
- * volta ao exemplo sozinho (a tradução fica guardada enquanto a tela está aberta).
+ * volta ao exemplo sozinho (a tradução fica guardada enquanto a tela está aberta). O ▶ toca o exemplo na voz do
+ * ElevenLabs e o ícone do Anki faz um card dele (sempre com o áudio) com a definição e a pronúncia atrás.
  */
-function exampleLine(text, term, i, mark) {
+function exampleLine(text, term, i, mark, sense, d) {
   const segs = markSegments(text, term).map((p) => (p.m ? h("span", { class: `ex-m ${mark}`, text: p.t }) : document.createTextNode(p.t)));
   const plain = plainExample(text);
   const line = h("span", { class: "ex-t", lang: "en" }, ...segs);
@@ -1269,6 +1270,42 @@ function exampleLine(text, term, i, mark) {
     notes.innerHTML = r.n?.length ? `<div class="nt-title">Como entender</div>${notesHtml(r.n)}` : "";
     show(true);
   };
+  const playBtn = h("button", { class: "icon-btn ex-play", type: "button", title: "Ouvir o exemplo", "aria-label": "Ouvir o exemplo" }, ic("play", 18));
+  const playIcon = (on) => {
+    playBtn.replaceChildren(ic(on ? "stop" : "play", 18));
+    playBtn.title = on ? "Parar" : "Ouvir o exemplo";
+    playBtn.setAttribute("aria-label", playBtn.title);
+  };
+  let loading = false;
+  playBtn.onclick = async (e) => {
+    e.stopPropagation();
+    if (player?.card === playBtn) return stopAudio();
+    if (loading || !(await needTts(d))) return;
+    loading = true;
+    playBtn.replaceChildren(h("span", { class: "spinner tiny" }));
+    const r = await rf.ttsAudio(plain);
+    loading = false;
+    playIcon(false);
+    if (d.layer.closed) return;
+    if (r?.error) return pill(r.error, "speaker");
+    playIcon(true);
+    await playBytes(r.bytes, { card: playBtn, onStop: () => playIcon(false) });
+  };
+  const ankiBtn = h("button", { class: "icon-btn ex-anki", type: "button", title: "Enviar este exemplo ao Anki", "aria-label": "Enviar este exemplo ao Anki" }, ankiIcon());
+  ankiBtn.onclick = async (e) => {
+    e.stopPropagation();
+    if (ankiBusy || !(await needTts(d))) return;
+    ankiBusy = true;
+    try {
+      const deck = await askDeck("O exemplo vai na frente, com o áudio; a definição em inglês e a pronúncia vão atrás.", true);
+      if (!deck) return;
+      ankiBtn.replaceChildren(h("span", { class: "spinner tiny" }));
+      ankiDone(await rf.ankiExample({ term, ex: text, p: sense.p, d: sense.d }, deck.name));
+    } finally {
+      ankiBtn.replaceChildren(ankiIcon());
+      ankiBusy = false;
+    }
+  };
   return h(
     "li",
     {
@@ -1283,14 +1320,14 @@ function exampleLine(text, term, i, mark) {
     },
     h("span", { class: "ex-n", text: `${i + 1} - ` }),
     h("div", { class: "ex-body" }, line, gloss, notes),
-    trBtn,
+    h("div", { class: "ex-tools" }, playBtn, trBtn, ankiBtn),
   );
 }
 
 /** Tela do gerador: palavra/expressão, definição (opcional) e quantidade; depois, só os exemplos. */
 function examplesDialog() {
   if (!exOn()) return;
-  const d = dialog({ label: "Gerador de exemplos de uso", cls: "ex-dialog" });
+  const d = dialog({ label: "Gerador de exemplos de uso", cls: "ex-dialog", onClose: () => stopAudio() });
   let count = clampCount(S.settings.examplesCount);
   let busy = false;
   const term = h("input", { class: "input", type: "text", maxlength: String(TERM_MAX), lang: "en", spellcheck: "false", autocomplete: "off", placeholder: "ex.: pick, back away, get off your high horse", "aria-label": "Palavra, expressão ou phrasal verb" });
@@ -1346,6 +1383,7 @@ function examplesDialog() {
   d.box.append(form, results);
 
   const showForm = () => {
+    stopAudio();
     results.hidden = true;
     results.replaceChildren();
     form.hidden = false;
@@ -1365,13 +1403,13 @@ function examplesDialog() {
           h(
             "div",
             { class: "ex-sense", lang: "en" },
-            h("span", { class: "ex-sense-k", text: many ? `Meaning ${senses.indexOf(s) + 1}` : "Meaning" }),
+            h("div", {}, h("span", { class: "ex-sense-k", text: many ? `Meaning ${senses.indexOf(s) + 1}` : "Meaning" }), s.p ? h("span", { class: "ex-sense-p", title: "Pronúncia (inglês americano)", text: s.p }) : null),
             h("p", { class: "ex-sense-d", text: s.d }),
             s.u ? h("p", { class: "ex-sense-u" }, h("b", { text: "How to use it: " }), s.u) : null,
           ),
         );
       }
-      list.append(h("ol", { class: "ex-ol" }, ...s.ex.map((e, i) => exampleLine(e, t, i, mark))));
+      list.append(h("ol", { class: "ex-ol" }, ...s.ex.map((e, i) => exampleLine(e, t, i, mark, s, d))));
     }
     results.replaceChildren(
       h(
@@ -1564,6 +1602,100 @@ async function clearExtra(p, which) {
 const ankiIcon = () => h("img", { class: "anki-ic", src: "anki.png", alt: "", draggable: "false" });
 let ankiBusy = false;
 
+/** O baralho do último envio (ou o do app). */
+const lastDeck = () => S.settings.ankiDecks?.[0] || "Rascunho de Frases";
+
+/**
+ * Pergunta o baralho: os que a pessoa tem no Anki deste computador, os já usados aqui ou um nome novo.
+ * Devolve {name}, "tts" (ligar o áudio antes) ou null (cancelou).
+ */
+async function askDeck(text, audio) {
+  const input = h("input", { class: "input deck-name", type: "text", maxlength: "100", spellcheck: "false", autocomplete: "off", "aria-label": "Baralho do Anki", value: lastDeck() });
+  input.value = lastDeck();
+  const list = h("div", { class: "deck-list", role: "listbox", "aria-label": "Seus baralhos" });
+  let names = [];
+  const render = () => {
+    const typed = input.value.trim().toLowerCase();
+    // Escrevendo um nome: só os parecidos. Com um baralho da lista escolhido: todos
+    const some = names.some((n) => n.toLowerCase() === typed) ? names : names.filter((n) => n.toLowerCase().includes(typed));
+    list.hidden = !some.length;
+    list.replaceChildren(
+      ...some.map((n) =>
+        h(
+          "button",
+          {
+            class: `deck-item${n.toLowerCase() === typed ? " sel" : ""}`,
+            type: "button",
+            role: "option",
+            "aria-selected": String(n.toLowerCase() === typed),
+            onclick: () => {
+              input.value = n;
+              render();
+            },
+          },
+          h("span", { text: n.replaceAll("::", " › ") }),
+          ic("check", 16),
+        ),
+      ),
+    );
+  };
+  const setNames = (more) => {
+    const seen = new Set();
+    names = [...(S.settings.ankiDecks || []), ...more, "Rascunho de Frases"].filter((n) => !seen.has(n.toLowerCase()) && seen.add(n.toLowerCase()));
+    render();
+  };
+  setNames([]);
+  rf.ankiDecks().then((more) => setNames(more || []));
+  input.addEventListener("input", render);
+  const body = h(
+    "div",
+    { class: "deck-pick" },
+    h("label", { class: "deck-label" }, h("span", { text: "Baralho" }), input),
+    list,
+    h("p", { class: "deck-hint", text: "Escolha um baralho ou escreva o nome de um novo. Um card que já está no Anki continua no baralho em que está." }),
+  );
+  const asked = ask({
+    title: "Enviar ao Anki",
+    text,
+    body,
+    buttons: [
+      { label: "Cancelar", value: "", cls: "ghost" },
+      ...(audio ? [] : [{ label: "Ligar o áudio", value: "tts", cls: "ghost" }]),
+      { label: audio ? "Enviar" : "Enviar sem áudio", value: "go", cls: "primary deck-go" },
+    ],
+  });
+  const go = body.parentElement.querySelector(".deck-go");
+  input.addEventListener("keydown", (e) => e.key === "Enter" && (e.preventDefault(), go.click()));
+  const got = await asked;
+  return got === "go" ? { name: input.value } : got || null;
+}
+
+/** O aviso depois de montar os cards. */
+function ankiDone(r) {
+  if (r?.decks) S.settings.ankiDecks = r.decks;
+  if (r?.error) return pill(r.error, "send");
+  const what = `${r.sent === 1 ? "1 card" : `${r.sent} cards`}${r.silent && r.silent < r.sent ? ` (${r.silent} sem áudio)` : ""}`;
+  pill(r.noAnki ? `O Anki não abriu: instale o Anki e abra o arquivo da pasta (${what})` : `${what} no Anki, em “${r.deck}”: confirme a importação na janela dele`, "send");
+}
+
+/** Os exemplos do gerador precisam da voz: explica e leva às configurações. Devolve se já está ligada. */
+async function needTts(d) {
+  if (ttsOn()) return true;
+  const go = await ask({
+    title: "Ligar o áudio",
+    text: "O áudio dos exemplos usa as vozes do ElevenLabs. Coloque a chave e escolha a voz em Configurações → Áudio das frases.",
+    buttons: [
+      { label: "Agora não", value: "", cls: "ghost" },
+      { label: "Ligar o áudio", value: "go", cls: "primary" },
+    ],
+  });
+  if (go) {
+    d.close();
+    openSettings("tts");
+  }
+  return false;
+}
+
 /**
  * Envia ao Anki as frases que têm tradução (ou só uma): gera os áudios que faltam e abre o pacote no Anki.
  * Enviar de novo não duplica: cada frase é sempre o mesmo card.
@@ -1585,20 +1717,9 @@ async function sendToAnki(one = null) {
       left ? `${left === 1 ? "1 frase sem tradução fica" : `${left} frases sem tradução ficam`} de fora.` : "",
       !audio ? "O áudio das frases está desligado: os cards vão sem áudio." : missing ? `${missing === 1 ? "1 áudio ainda não existe e vai ser gerado" : `${missing} áudios ainda não existem e vão ser gerados`} no ElevenLabs (gasta créditos).` : "",
     ];
-    // Uma frase só, com tudo pronto: vai direto
-    if (!one || !audio || missing) {
-      const go = await ask({
-        title: "Enviar ao Anki",
-        text: lines.filter(Boolean).join(" "),
-        buttons: [
-          { label: "Cancelar", value: "", cls: "ghost" },
-          ...(audio ? [] : [{ label: "Ligar o áudio", value: "tts", cls: "ghost" }]),
-          { label: audio ? "Enviar" : "Enviar sem áudio", value: "go", cls: "primary" },
-        ],
-      });
-      if (go === "tts") return openSettings("tts");
-      if (go !== "go") return;
-    }
+    const deck = await askDeck(lines.filter(Boolean).join(" "), audio);
+    if (deck === "tts") return openSettings("tts");
+    if (!deck) return;
     if (missing) {
       if (ttsProgress) return pill("Espere terminar de baixar os áudios e envie de novo", "speaker");
       ttsProgress = { done: 0, total: 0 };
@@ -1614,10 +1735,7 @@ async function sendToAnki(one = null) {
       }
       if (r?.cancelled) return pill("Envio ao Anki parado", "send");
     }
-    const r = await rf.ankiSend(list.map((p) => p.id), audio);
-    if (r?.error) return pill(r.error, "send");
-    const what = `${r.sent === 1 ? "1 card" : `${r.sent} cards`}${audio && r.silent ? ` (${r.silent} sem áudio)` : ""}`;
-    pill(r.noAnki ? `O Anki não abriu: instale o Anki e abra o arquivo da pasta (${what})` : `${what} no Anki: confirme a importação na janela dele`, "send");
+    ankiDone(await rf.ankiSend(list.map((p) => p.id), audio, deck.name));
   } finally {
     ankiBusy = false;
   }

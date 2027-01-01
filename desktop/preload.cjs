@@ -48,6 +48,8 @@ contextBridge.exposeInMainWorld("rf", {
   ttsAll: call("tts:all"),
   ttsCancel: call("tts:cancel"),
   ankiSend: call("anki:send"),
+  ankiExample: call("anki:example"),
+  ankiDecks: call("anki:decks"),
   ttsChooseFolder: call("tts:chooseFolder"),
   ttsDefaultFolder: call("tts:defaultFolder"),
   ttsOpenFolder: call("tts:openFolder"),

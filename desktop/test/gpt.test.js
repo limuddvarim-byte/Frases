@@ -561,8 +561,8 @@ test("tradução em HTML: as expressões marcadas para o Identificador sublinhar
 // ---------- Gerador de exemplos de uso ----------
 
 /** Resumo das instruções do gerador de exemplos (o mesmo no teste do Android). */
-const EXAMPLES_PROMPT_HASH = "1262ec1cab25acdc";
-const EXAMPLES_CHECK_HASH = "2e06b1d83111d2d7";
+const EXAMPLES_PROMPT_HASH = "7fc1895ff24f1894";
+const EXAMPLES_CHECK_HASH = "64b142fb68bbc609";
 
 test("Gerador de exemplos: instruções em inglês iguais às do Android; pedido curto e limite justo", () => {
   const hash = crypto.createHash("sha256").update(ai.EXAMPLES_PROMPT).digest("hex").slice(0, 16);
@@ -577,8 +577,8 @@ test("Gerador de exemplos: instruções em inglês iguais às do Android; pedido
   assert.equal(ai.examplesInput("  back   away ", "", 5), "Term: back away\nDefinition: (none)\nExamples per meaning: 5\nLevel: A1");
   assert.equal(ai.examplesInput("pick", "to choose", 99), "Term: pick\nDefinition: to choose\nExamples per meaning: 20");
   assert.equal(ai.examplesInput("pick", "", 0, "B2"), "Term: pick\nDefinition: (none)\nExamples per meaning: 5\nLevel: B2");
-  assert.equal(ai.examplesLimit(5, true), 600);
-  assert.equal(ai.examplesLimit(20, false), 8220);
+  assert.equal(ai.examplesLimit(5, true), 700);
+  assert.equal(ai.examplesLimit(20, false), 8460);
   assert.deepEqual(ai.EXAMPLES_SCHEMA.required, ["ok", "why", "note", "senses"]);
 });
 
@@ -594,7 +594,8 @@ test("Gerador de exemplos: com definição, sem definição (por significado) e 
   const body = calls.at(-1).body;
   assert.equal(body.text.format.name, "examples");
   assert.equal(body.input, "Term: back away\nDefinition: to move backwards because you are afraid\nExamples per meaning: 3");
-  assert.equal(body.max_output_tokens, 300 + 3 * 60);
+  assert.equal(body.max_output_tokens, 400 + 3 * 60);
+  assert.equal(one.senses[0].p, "/ˌbæk əˈweɪ/", "a pronúncia vem também com a definição da pessoa");
   // Sem definição: um grupo para cada significado, cada um com a quantidade pedida
   calls.length = 0;
   const many = await ai.examples(FAKE_KEY, "pick", "", 2, opts({ level: "B1" }));
@@ -605,20 +606,20 @@ test("Gerador de exemplos: com definição, sem definição (por significado) e 
   assert.equal(one.senses[0].u, "");
   assert.deepEqual(calls.map((c) => c.body.text.format.name), ["examples", "examples_check"]);
   assert.equal(calls[0].body.reasoning.effort, "medium");
-  assert.equal(calls[0].body.max_output_tokens, 300 + 6 * (2 * 60 + 120) + 6000);
-  assert.match(calls[1].body.input, /^Term: pick\nLevel: B1\n\nMeaning 1\nd: To choose someone or something from a group\.\nu: How people use “pick”\.\n1\. You can \[\[pick\]\] any seat you like\.\n2\. /);
+  assert.equal(calls[0].body.max_output_tokens, 300 + 6 * (2 * 60 + 160) + 6000);
+  assert.match(calls[1].body.input, /^Term: pick\nLevel: B1\n\nMeaning 1\nd: To choose someone or something from a group\.\np: \/pɪk\/\nu: How people use “pick”\.\n1\. You can \[\[pick\]\] any seat you like\.\n2\. /);
 });
 
 test("Gerador de exemplos: a conferência troca a definição e o exemplo errados e tira o significado que não existe", async () => {
-  const sense = (d) => ({ d, u: "uso", ex: ["I [[pick]] it.", "We [[pick]] it."] });
+  const sense = (d) => ({ d, p: "/pik/", u: "uso", ex: ["I [[pick]] it.", "We [[pick]] it."] });
   const { fetchImpl } = scripted([
     { ok: true, why: "none", note: "", senses: [sense("um"), sense("dois"), sense("três")] },
-    { fix: [{ k: 1, drop: false, d: "To choose.", u: "" }, { k: 2, drop: true, d: "", u: "" }, { k: 9, drop: true, d: "x", u: "x" }], ex: [{ k: 3, n: 2, s: "They [[picked]] apples." }, { k: 3, n: 7, s: "x" }, { k: 1, n: 1, s: " " }] },
+    { fix: [{ k: 1, drop: false, d: "To choose.", p: "pɪk", u: "" }, { k: 2, drop: true, d: "", u: "" }, { k: 9, drop: true, d: "x", u: "x" }], ex: [{ k: 3, n: 2, s: "They [[picked]] apples." }, { k: 3, n: 7, s: "x" }, { k: 1, n: 1, s: " " }] },
   ]);
   const got = await ai.examples(FAKE_KEY, "pick", "", 2, { fetchImpl });
   assert.deepEqual(got.senses, [
-    { d: "To choose.", u: "uso", ex: ["I [[pick]] it.", "We [[pick]] it."] },
-    { d: "três", u: "uso", ex: ["I [[pick]] it.", "They [[picked]] apples."] },
+    { d: "To choose.", p: "/pɪk/", u: "uso", ex: ["I [[pick]] it.", "We [[pick]] it."] },
+    { d: "três", p: "/pik/", u: "uso", ex: ["I [[pick]] it.", "They [[picked]] apples."] },
   ]);
 });
 

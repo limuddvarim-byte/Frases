@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
-import { cardOf, frontHtml, stampCards, buildPackage, collectionJson, DECK_ID, MODEL_ID } from "../main/anki.js";
+import { cardOf, exampleCard, cleanDeck, deckId, installedDecks, frontHtml, stampCards, buildPackage, collectionJson, DECK, DECK_ID, MODEL_ID } from "../main/anki.js";
 
 const TEXT = "I gotta take off <now>,\nsee ya!";
 const at = (w) => [TEXT.indexOf(w), TEXT.indexOf(w) + w.length];
@@ -38,6 +38,38 @@ test("card: a formatação da frase, o áudio no fim e só a tradução atrás",
   assert.equal(frontHtml(CONTENT), HTML);
   assert.deepEqual(cardOf(PHRASE, "a.mp3"), { guid: "uid-1", front: `${HTML} [sound:a.mp3]`, back: "Tenho que ir &amp; até mais!" });
   assert.equal(cardOf(PHRASE).front, HTML);
+});
+
+// O mesmo card no celular (AnkiLogicTest.exampleCardHasTheDefinitionWithThePronunciation)
+test("exemplo de uso: a expressão destacada e o áudio na frente; a pronúncia e a definição atrás", () => {
+  const e = { term: "back away", ex: "He [[backed away]] from the <snake>.", p: "/ˌbæk əˈweɪ/", d: "To move backward & go." };
+  const c = exampleCard(e, "u", "a.mp3");
+  assert.deepEqual(c, {
+    guid: "ex-46994b811c8011816ea5",
+    front: "He <u>backed away</u> from the &lt;snake&gt;. [sound:a.mp3]",
+    back: '<div><b>back away</b> <span style="color: rgb(120, 126, 138)">/ˌbæk əˈweɪ/</span></div><div style="margin-top: 10px">To move backward &amp; go.</div>',
+  });
+  assert.match(exampleCard(e, "b", "a.mp3").front, /^He <b>backed away<\/b> from/);
+});
+
+test("baralho: o nome limpo, um número para cada um e os que já existem no Anki", async () => {
+  assert.equal(cleanDeck("  Inglês ::  Phrasal   verbs :: "), "Inglês::Phrasal verbs");
+  assert.equal(cleanDeck(" :: "), DECK);
+  assert.equal(deckId(DECK), DECK_ID);
+  assert.equal(deckId("Inglês"), 1615028492535);
+  assert.deepEqual(Object.values(collectionJson("Inglês").decks).map((d) => d.name).sort(), ["Default", "Inglês"]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rf-baralhos-"));
+  process.env.RF_ANKI_DIR = path.join(dir, "Anki2");
+  assert.deepEqual(await installedDecks(dir), [], "sem o Anki");
+  const prof = path.join(dir, "Anki2", "Perfil");
+  fs.mkdirSync(prof, { recursive: true });
+  const db = new DatabaseSync(path.join(prof, "collection.anki2"));
+  db.exec("CREATE TABLE decks (id integer primary key, name text)");
+  db.prepare("INSERT INTO decks VALUES (1, 'Default'), (2, ?)").run("Inglês\x1fVerbos");
+  db.close();
+  assert.deepEqual(await installedDecks(dir), ["Default", "Inglês::Verbos"]);
+  assert.deepEqual(fs.readdirSync(dir), ["Anki2"], "a cópia sai");
+  delete process.env.RF_ANKI_DIR;
 });
 
 test("enviar de novo: o card igual fica com a mesma hora; o que mudou fica mais novo", () => {

@@ -383,6 +383,25 @@ public final class PhraseAudio {
         });
     }
 
+    /** Deixa o áudio pronto sem tocar (para ir ao Anki): se ainda não existe, é gerado agora. */
+    void prepare(String text, Done<Boolean> cb) {
+        String voice = prefs.ttsVoiceId();
+        String key = prefs.elevenKey();
+        String name = ElevenLabs.audioFileName(voice, text);
+        AudioStore s = store;
+        worker.execute(() -> {
+            try {
+                ensure(s, key, voice, text, name, null);
+                main.post(() -> cb.done(true, null, false));
+            } catch (ElevenLabs.TtsException e) {
+                main.post(() -> cb.done(null, e.getMessage(), e.keyProblem));
+            } catch (IOException e) {
+                String msg = folderError();
+                main.post(() -> cb.done(null, msg, false));
+            }
+        });
+    }
+
     /** Toca a prévia de uma voz (o exemplo que o ElevenLabs guarda). */
     public void preview(ElevenLabs.Voice v, PlayListener l) {
         stop();

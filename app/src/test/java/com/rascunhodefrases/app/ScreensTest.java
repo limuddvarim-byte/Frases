@@ -2293,9 +2293,9 @@ public class ScreensTest {
                         if ("sense".equals(t.getTag())) senses.add(((TextView) t).getText().toString());
                         else examples++;
                     }
-                    assertEquals(java.util.Arrays.asList("MEANING 1\nTo choose someone or something from a group.\nHow to use it: How people use “pick”.",
-                            "MEANING 2\nTo take or remove something with your fingers.\nHow to use it: How people use “pick”.",
-                            "MEANING 3\nTo harvest fruit or crops by hand.\nHow to use it: How people use “pick”."), senses);
+                    assertEquals(java.util.Arrays.asList("MEANING 1   /pɪk/\nTo choose someone or something from a group.\nHow to use it: How people use “pick”.",
+                            "MEANING 2   /pɪk/\nTo take or remove something with your fingers.\nHow to use it: How people use “pick”.",
+                            "MEANING 3   /pɪk/\nTo harvest fruit or crops by hand.\nHow to use it: How people use “pick”."), senses);
                     assertEquals(9, examples);
                     assertEquals("1 - He picked a flower.", exampleText(list.getChildAt(5)));
                     assertEquals(3, prefs.examplesCount());

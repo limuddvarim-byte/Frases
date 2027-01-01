@@ -10,10 +10,14 @@ import android.os.Looper;
 
 import androidx.core.content.FileProvider;
 
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -30,43 +34,101 @@ final class AnkiSender {
         void done(File file, int cards, int silent, String error);
     }
 
-    static void build(Context c, List<Phrase> phrases, boolean withAudio, Done cb) {
+    /** Os cards das frases, no baralho escolhido. */
+    static void build(Context c, List<Phrase> phrases, boolean withAudio, String deck, Done cb) {
+        PhraseAudio audio = PhraseAudio.get(c);
+        String voice = Prefs.get(c).ttsVoiceId();
+        pack(c, deck, cb, (cards, media) -> {
+            Set<String> added = new HashSet<>();
+            int silent = 0;
+            for (Phrase p : phrases) {
+                String text = textOf(p);
+                String name = "";
+                if (withAudio && audio.has(text)) {
+                    name = mediaName(voice, text);
+                    if (added.add(name)) media.add(new AnkiPackage.Media(name, () -> audio.bytes(text)));
+                } else silent++;
+                cards.add(AnkiPackage.cardOf(p, name));
+            }
+            return silent;
+        });
+    }
+
+    /** O card de um exemplo do gerador. Vai sempre com o áudio: se a pessoa ainda não ouviu, é gerado agora. */
+    static void buildExample(Context c, String term, String ex, Examples.Sense sense, String deck, Done cb) {
+        PhraseAudio audio = PhraseAudio.get(c);
+        String text = Examples.plain(ex), voice = Prefs.get(c).ttsVoiceId(), mark = Prefs.get(c).examplesMark();
+        audio.prepare(text, (ok, error, keyProblem) -> {
+            if (error != null) {
+                cb.done(null, 0, 0, error);
+                return;
+            }
+            pack(c, deck, cb, (cards, media) -> {
+                String name = mediaName(voice, text);
+                media.add(new AnkiPackage.Media(name, () -> audio.bytes(text)));
+                cards.add(AnkiPackage.exampleCard(term, ex, sense, mark, name));
+                return 0;
+            });
+        });
+    }
+
+    private interface Fill {
+        /** Põe os cards e os áudios; devolve quantos ficaram sem áudio. */
+        int into(List<AnkiPackage.Card> cards, List<AnkiPackage.Media> media);
+    }
+
+    private static String mediaName(String voice, String text) {
+        return "rascunho-" + ElevenLabs.audioKey(voice, text) + ".mp3";
+    }
+
+    private static void pack(Context c, String rawDeck, Done cb, Fill fill) {
         Context app = c.getApplicationContext();
         Handler main = new Handler(Looper.getMainLooper());
-        PhraseAudio audio = PhraseAudio.get(app);
         Prefs prefs = Prefs.get(app);
-        String voice = prefs.ttsVoiceId();
+        String deck = AnkiPackage.cleanDeck(rawDeck);
         IO.execute(() -> {
             try {
                 List<AnkiPackage.Card> cards = new ArrayList<>();
                 List<AnkiPackage.Media> media = new ArrayList<>();
-                java.util.Set<String> added = new java.util.HashSet<>();
-                int silent = 0;
-                for (Phrase p : phrases) {
-                    String text = textOf(p);
-                    String name = "";
-                    if (withAudio && audio.has(text)) {
-                        name = "rascunho-" + ElevenLabs.audioKey(voice, text) + ".mp3";
-                        if (added.add(name)) media.add(new AnkiPackage.Media(name, () -> audio.bytes(text)));
-                    } else silent++;
-                    cards.add(AnkiPackage.cardOf(p, name));
-                }
+                int silent = fill.into(cards, media);
+                long now = System.currentTimeMillis();
                 org.json.JSONObject sent = prefs.ankiSent();
-                AnkiPackage.stamp(cards, sent, System.currentTimeMillis() / 1000);
+                AnkiPackage.stamp(cards, sent, now / 1000);
                 File dir = new File(app.getCacheDir(), "anki");
-                // O pacote do envio anterior já foi importado
+                // Os pacotes antigos já foram importados (os de agora há pouco podem estar abertos no AnkiDroid)
                 File[] old = dir.listFiles();
-                if (old != null) for (File f : old) f.delete();
+                if (old != null) for (File f : old) if (now - f.lastModified() > 3600_000) f.delete();
                 if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("sem espaço");
-                File file = new File(dir, "Rascunho de Frases " + System.currentTimeMillis() + ".apkg");
-                AnkiPackage.write(file, cards, media, System.currentTimeMillis());
+                File file = new File(dir, "Rascunho de Frases " + now + ".apkg");
+                AnkiPackage.write(file, cards, media, now, deck);
                 prefs.setAnkiSent(sent);
-                int s = silent;
-                main.post(() -> cb.done(file, cards.size(), s, null));
+                prefs.useAnkiDeck(deck);
+                main.post(() -> cb.done(file, cards.size(), silent, null));
             } catch (IOException | RuntimeException e) {
                 main.post(() -> cb.done(null, 0, 0, "Não deu para montar os cards do Anki. Veja se o celular tem espaço livre."));
             }
         });
+    }
+
+    /** O resultado na tela: abre o AnkiDroid ou, sem ele, oferece instalar ou compartilhar o arquivo. */
+    static void finish(Activity a, File file, int cards, int silent, String error) {
+        if (a.isFinishing() || a.isDestroyed()) return;
+        if (error != null) {
+            Ui.pill(a, error, R.drawable.ic_send);
+            return;
+        }
+        if (open(a, file)) {
+            Ui.pill(a, (cards == 1 ? "1 card" : cards + " cards") + (silent > 0 && silent < cards ? " (" + silent + " sem áudio)" : "")
+                    + " no Anki, em “" + Prefs.get(a).ankiDecks().get(0) + "”: confirme a importação", R.drawable.ic_send);
+            return;
+        }
+        new MaterialAlertDialogBuilder(a)
+                .setTitle("AnkiDroid não encontrado")
+                .setMessage("Instale o AnkiDroid neste celular e envie de novo, ou compartilhe o arquivo para importar no Anki de outro aparelho.")
+                .setPositiveButton("Instalar", (d, w) -> store(a))
+                .setNeutralButton("Compartilhar arquivo", (d, w) -> share(a, file))
+                .setNegativeButton("Agora não", null)
+                .show();
     }
 
     static String textOf(Phrase p) {

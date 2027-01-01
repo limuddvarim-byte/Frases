@@ -46,7 +46,7 @@ public class GptTest {
     /** Identificador de expressões e Selecionador de contexto: o mesmo valor do teste do computador. */
     private static final String CONTEXT_PROMPTS_HASH = "840a04585eea43ee";
     /** Resumo das instruções do gerador de exemplos (o mesmo no teste do computador). */
-    private static final String EXAMPLES_PROMPT_HASH = "1262ec1cab25acdc", EXAMPLES_CHECK_HASH = "2e06b1d83111d2d7";
+    private static final String EXAMPLES_PROMPT_HASH = "7fc1895ff24f1894", EXAMPLES_CHECK_HASH = "64b142fb68bbc609";
 
     private Context ctx;
     private Prefs prefs;
@@ -997,8 +997,8 @@ public class GptTest {
         assertEquals("Term: back away\nDefinition: (none)\nExamples per meaning: 5\nLevel: A1", Gpt.examplesInput("  back   away ", "", 5, null));
         assertEquals("Term: pick\nDefinition: to choose\nExamples per meaning: 20", Gpt.examplesInput("pick", "to choose", 99, "B2"));
         assertEquals("Term: pick\nDefinition: (none)\nExamples per meaning: 5\nLevel: B2", Gpt.examplesInput("pick", "", 0, "B2"));
-        assertEquals(600, Gpt.examplesLimit(5, true));
-        assertEquals(8220, Gpt.examplesLimit(20, false));
+        assertEquals(700, Gpt.examplesLimit(5, true));
+        assertEquals(8460, Gpt.examplesLimit(20, false));
         assertEquals("[\"ok\",\"why\",\"note\",\"senses\"]", Gpt.examplesSchema().getJSONArray("required").toString());
     }
 
@@ -1012,7 +1012,8 @@ public class GptTest {
         JSONObject body = fake.last().body;
         assertEquals("examples", body.getJSONObject("text").getJSONObject("format").getString("name"));
         assertEquals("Term: back away\nDefinition: to move backwards because you are afraid\nExamples per meaning: 3", body.getString("input"));
-        assertEquals(300 + 3 * 60, body.getInt("max_output_tokens"));
+        assertEquals("a pronúncia vem também com a definição da pessoa", "/ˌbæk əˈweɪ/", one.senses.get(0).p);
+        assertEquals(400 + 3 * 60, body.getInt("max_output_tokens"));
         assertFalse(used.isEmpty());
         // Sem definição: um grupo para cada significado, cada um com a quantidade pedida
         Examples.Result many = Gpt.examples(FakeOpenAi.KEY, "pick", "", 2, "B1", usage);
@@ -1024,23 +1025,25 @@ public class GptTest {
         for (Examples.Sense s : many.senses) assertEquals("How people use “pick”.", s.u);
         assertEquals("", one.senses.get(0).u);
         assertEquals("medium", fake.last().body.getJSONObject("reasoning").getString("effort"));
-        assertEquals(300 + 6 * (2 * 60 + 120) + OpenAi.REASONING_ROOM, fake.last().body.getInt("max_output_tokens"));
+        assertEquals(300 + 6 * (2 * 60 + 160) + OpenAi.REASONING_ROOM, fake.last().body.getInt("max_output_tokens"));
         FakeOpenAi.Call check = fake.calls.get(fake.calls.size() - 1);
         assertTrue(FakeOpenAi.isCheck(check));
-        assertTrue(check.body.getString("input").startsWith("Term: pick\nLevel: B1\n\nMeaning 1\nd: To choose someone or something from a group.\nu: How people use “pick”.\n1. You can [[pick]] any seat you like.\n2. "));
+        assertTrue(check.body.getString("input").startsWith("Term: pick\nLevel: B1\n\nMeaning 1\nd: To choose someone or something from a group.\np: /pɪk/\nu: How people use “pick”.\n1. You can [[pick]] any seat you like.\n2. "));
     }
 
     private static Examples.Sense sense(String d) {
-        return new Examples.Sense(d, "uso", Arrays.asList("I [[pick]] it.", "We [[pick]] it."));
+        return new Examples.Sense(d, "/pik/", "uso", Arrays.asList("I [[pick]] it.", "We [[pick]] it."));
     }
 
     @Test
     public void definitionCheckFixesWrongTextsAndDropsMeaningsThatDoNotExist() throws Exception {
         List<Examples.Sense> got = Examples.fixSenses(Arrays.asList(sense("um"), sense("dois"), sense("três")), new JSONObject(
-                "{\"fix\":[{\"k\":1,\"drop\":false,\"d\":\"To choose.\",\"u\":\"\"},{\"k\":2,\"drop\":true,\"d\":\"\",\"u\":\"\"},{\"k\":9,\"drop\":true,\"d\":\"x\",\"u\":\"x\"}],"
+                "{\"fix\":[{\"k\":1,\"drop\":false,\"d\":\"To choose.\",\"p\":\"[pɪk]\",\"u\":\"\"},{\"k\":2,\"drop\":true,\"d\":\"\",\"u\":\"\"},{\"k\":9,\"drop\":true,\"d\":\"x\",\"u\":\"x\"}],"
                         + "\"ex\":[{\"k\":3,\"n\":2,\"s\":\"They [[picked]] apples.\"},{\"k\":3,\"n\":7,\"s\":\"x\"},{\"k\":1,\"n\":1,\"s\":\" \"}]}"));
         assertEquals(2, got.size());
         assertEquals("To choose.", got.get(0).d);
+        assertEquals("/pɪk/", got.get(0).p);
+        assertEquals("/pik/", got.get(1).p);
         assertEquals("uso", got.get(0).u);
         assertEquals("I [[pick]] it.", got.get(0).ex.get(0));
         assertEquals("três", got.get(1).d);
