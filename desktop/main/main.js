@@ -943,15 +943,18 @@ function handlers() {
   });
   ipcMain.handle("ocr:open", async () => {
     const r = await dialog.showOpenDialog(win, {
-      title: "Escolher imagem com texto",
-      properties: ["openFile"],
+      title: "Escolher imagem com texto (até duas)",
+      properties: ["openFile", "multiSelections"],
       filters: [{ name: "Imagens", extensions: ["png", "jpg", "jpeg", "webp", "bmp", "gif"] }],
     });
     if (r.canceled || !r.filePaths[0]) return null;
-    const file = r.filePaths[0];
-    const stat = fs.statSync(file);
-    if (stat.size > 40 * 1024 * 1024) return { error: "Imagem grande demais (máximo 40 MB)." };
-    return { bytes: fs.readFileSync(file), name: path.basename(file) };
+    const images = [];
+    for (const file of r.filePaths.slice(0, 2)) {
+      const stat = fs.statSync(file);
+      if (stat.size > 40 * 1024 * 1024) return { error: "Imagem grande demais (máximo 40 MB)." };
+      images.push({ bytes: fs.readFileSync(file), name: path.basename(file), time: stat.mtimeMs });
+    }
+    return { images, more: r.filePaths.length > 2 };
   });
   ipcMain.handle("clipboard:image", async () => {
     try {

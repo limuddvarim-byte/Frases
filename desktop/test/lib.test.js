@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { nightColor, RichText, typedStyle, diffText, PLAIN } from "../renderer/lib/richtext.mjs";
 import * as wd from "../renderer/lib/worddiff.mjs";
 import { counters, allTime, activeList, whenLabel, dayGroups, dayLabel } from "../renderer/lib/stats.mjs";
-import { join, cleanSent } from "../renderer/lib/textjoin.mjs";
+import { join, joinPhotos, cleanSent } from "../renderer/lib/textjoin.mjs";
 
 const BLUE = -14329898; // 0xFF2557D6 como int do Java
 
@@ -154,6 +154,14 @@ test("juntar linhas de legenda e texto enviado de outro programa", () => {
   assert.equal(join(["You have no idea what", "I've been through."], true), "You have no idea what I've been through.");
   assert.equal(join(["unbeliev-", "able"], true), "unbelievable");
   assert.equal(join(["one", " ", "two"], false), "one\ntwo");
+  // Duas fotos: a segunda completa a frase da primeira
+  assert.equal(joinPhotos([["I never thought", "I'd see you again,"], ["not after everything."]], true), "I never thought I'd see you again, not after everything.");
+  assert.equal(joinPhotos([["one", "two"], ["three", "four"]], false), "one\ntwo three\nfour");
+  assert.equal(joinPhotos([["I always knew..."], ["...you'd come back."]], true), "I always knew you'd come back.");
+  assert.equal(joinPhotos([["I thought…"], ["Never mind."]], true), "I thought… Never mind.");
+  assert.equal(joinPhotos([["unbeliev-"], ["able"]], true), "unbelievable");
+  assert.equal(joinPhotos([["..."], ["…"]], true), "... …");
+  assert.equal(joinPhotos([[], ["only this"]], true), "only this");
   assert.equal(cleanSent("  Hello there\r\nhow   are you  "), "Hello there how are you");
   assert.equal(cleanSent("x".repeat(5000)).length, 4000);
 });

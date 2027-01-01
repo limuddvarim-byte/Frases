@@ -7,7 +7,7 @@ import {
 } from "./lib/richtext.mjs";
 import * as wd from "./lib/worddiff.mjs";
 import { counters, allTime, activeList, dayGroups, todayLabel, weekdayOf, LEARNED, DELETED } from "./lib/stats.mjs";
-import { join } from "./lib/textjoin.mjs";
+import { join, joinPhotos } from "./lib/textjoin.mjs";
 import { icon } from "./lib/icons.mjs";
 import { reviewPrompt, meaningPrompt, boldParts, highlightParts, AI_TARGETS } from "./lib/prompts.mjs";
 import { glossHtml, meaningHtml, notesHtml, usageSummary, fmtCount, fmtUsd } from "./lib/gloss.mjs";
@@ -4051,26 +4051,46 @@ function preselect(lines, height) {
   if (!any) for (const l of lines) l.sel = true;
 }
 
-function openOcr(src = null) {
+/** As imagens de uma lista de arquivos colados ou arrastados. */
+const imageFiles = (dt) => [...(dt?.files || [])].filter((f) => f.type.startsWith("image/"));
+
+/**
+ * Até duas imagens: a segunda é a continuação da legenda e completa a frase da primeira.
+ * srcs: as imagens para já abrir.
+ */
+function openOcr(srcs = []) {
   if (ocrUI) {
-    if (src) ocrUI.load(src);
+    if (srcs.length) ocrUI.load(srcs);
     return;
   }
   closeMenu();
   closePop();
-  const o = { lines: [], w: 0, h: 0, s: 1, tx: 0, ty: 0, fitted: true, url: null, seq: 0, merge: !!S.settings.mergeLines, full: false, drag: null, reading: false };
+  const newShot = () => ({ lines: [], w: 0, h: 0, url: null, seq: 0, reading: false, error: "" });
+  const o = {
+    shots: [newShot()],
+    i: 0,
+    s: 1, tx: 0, ty: 0, fitted: true, merge: !!S.settings.mergeLines, full: false, drag: null,
+    // A imagem que está na tela
+    get shot() { return this.shots[this.i]; },
+    get lines() { return this.shot.lines; },
+    get w() { return this.shot.w; },
+    get h() { return this.shot.h; },
+    get reading() { return this.shot.reading; },
+  };
 
   const img = h("img", { alt: "", draggable: "false" });
   const canvas = h("div", { class: "canvas" }, img);
   const msg = h("div", { class: "stage-msg", hidden: true });
   const openBtn = h("button", { class: "btn primary", type: "button" }, ic("image", 20), "Abrir imagem");
   const pasteBtn = h("button", { class: "btn secondary", type: "button" }, ic("paste", 20), "Colar imagem");
+  const dropTitle = h("h3");
+  const dropText = h("div");
   const drop = h(
     "div",
     { class: "drop-zone" },
     h("div", { class: "big" }, ic("image", 36)),
-    h("h3", { text: "Escolha uma imagem com texto em inglês" }),
-    h("div", { text: `Arraste a imagem para cá, cole com ${MOD()}+V (por exemplo, um print da tela do vídeo) ou abra um arquivo. Funciona sem internet.` }),
+    dropTitle,
+    dropText,
     h("div", { class: "row" }, openBtn, pasteBtn),
   );
   const fitBtn = iconBtn("zoom_out", "Ver a imagem inteira (0)", () => fit(true));
@@ -4080,7 +4100,12 @@ function openOcr(src = null) {
   const fullAll = h("button", { class: "btn secondary small", type: "button" });
   const fullUse = h("button", { class: "btn primary small", type: "button", text: "Usar texto" });
   const fullBar = h("div", { class: "full-bar" }, fullCount, fullAll, fullUse);
-  const stage = h("div", { class: "stage empty" }, drop, canvas, tools, msg, fullBar);
+  const addBtn = h("button", { class: "btn small", type: "button", title: "Adicionar a segunda imagem, com a continuação da legenda", onclick: () => addSecond() }, ic("plus", 18), "2ª imagem");
+  const tabs = [0, 1].map((n) => h("button", { class: "btn small", type: "button", text: `Imagem ${n + 1}`, onclick: () => showShot(n) }));
+  const swapBtn = iconBtn("swap", "Trocar a ordem das imagens", () => swapShots());
+  const removeBtn = iconBtn("close", "Tirar esta imagem", () => removeShot());
+  const photoBar = h("div", { class: "photo-bar", hidden: true }, addBtn, ...tabs, swapBtn, removeBtn);
+  const stage = h("div", { class: "stage empty" }, drop, canvas, tools, photoBar, msg, fullBar);
 
   const selInfo = h("span");
   const allBtn = h("button", { class: "btn ghost small", type: "button" });
@@ -4179,7 +4204,7 @@ function openOcr(src = null) {
     { passive: false },
   );
   stage.addEventListener("pointerdown", (e) => {
-    if (!o.w || e.button !== 0 || e.target.closest(".stage-tools, .full-bar, .stage-msg, .drop-zone")) return;
+    if (!o.w || e.button !== 0 || e.target.closest(".stage-tools, .photo-bar, .full-bar, .stage-msg, .drop-zone")) return;
     o.drag = { x: e.clientX, y: e.clientY, tx: o.tx, ty: o.ty, moved: false, box: e.target.closest(".box") };
     stage.setPointerCapture(e.pointerId);
   });
@@ -4216,7 +4241,7 @@ function openOcr(src = null) {
     stage.classList.remove("dragging");
   });
   stage.addEventListener("dblclick", (e) => {
-    if (!o.w || e.target.closest(".box, .stage-tools, .full-bar, .drop-zone")) return;
+    if (!o.w || e.target.closest(".box, .stage-tools, .photo-bar, .full-bar, .drop-zone")) return;
     if (o.fitted) {
       const r = stage.getBoundingClientRect();
       zoomAt(e.clientX - r.left, e.clientY - r.top, 2);
@@ -4232,11 +4257,11 @@ function openOcr(src = null) {
   stage.addEventListener("dragleave", () => stage.classList.remove("over"));
   stage.addEventListener("drop", (e) => {
     stage.classList.remove("over");
-    const f = [...(e.dataTransfer?.files || [])].find((x) => x.type.startsWith("image/"));
-    if (f) {
+    const fs = imageFiles(e.dataTransfer);
+    if (fs.length) {
       e.preventDefault();
       e.stopPropagation();
-      load(f);
+      load(fs);
     }
   });
 
@@ -4251,7 +4276,8 @@ function openOcr(src = null) {
   pasteBtn.onclick = () => pasteImage();
   const use = () => {
     const text = buildText();
-    if (!text) return;
+    // Espera a leitura das duas imagens, para a frase não ir pela metade
+    if (!text || o.shots.some((sh) => sh.reading)) return;
     close();
     putTextInEditor(text);
   };
@@ -4262,17 +4288,18 @@ function openOcr(src = null) {
     const r = await rf.ocrOpen();
     if (!r) return;
     if (r.error) return pill(r.error);
-    load(r);
+    if (r.more) pill("São no máximo duas imagens: usei as duas primeiras");
+    load(r.images);
   }
 
   async function pasteImage() {
     const r = await rf.clipboardImage();
     if (!r) return pill("Nenhuma imagem copiada. Tire um print ou copie uma imagem primeiro.");
-    load(r);
+    load([r]);
   }
 
   function buildText() {
-    return join(o.lines.filter((l) => l.sel).map((l) => l.text), o.merge);
+    return joinPhotos(o.shots.map((sh) => sh.lines.filter((l) => l.sel).map((l) => l.text)), o.merge);
   }
 
   function drawBoxes() {
@@ -4295,8 +4322,10 @@ function openOcr(src = null) {
     const allSel = total > 0 && n === total;
     canvas.querySelectorAll(".box").forEach((b) => b.classList.toggle("sel", !!o.lines[+b.dataset.i]?.sel));
     const info = total === 0 ? (o.w ? (o.reading ? "Lendo o texto…" : "Nenhuma linha de texto") : "Nenhuma imagem") : null;
-    if (info) selInfo.textContent = info;
-    else selInfo.replaceChildren(h("b", { text: `${n} de ${total}` }), total === 1 ? " linha selecionada" : " linhas selecionadas");
+    const two = o.shots.length > 1;
+    const which = two ? `Imagem ${o.i + 1}: ` : "";
+    if (info) selInfo.textContent = two ? which + info.toLowerCase() : info;
+    else selInfo.replaceChildren(which, h("b", { text: `${n} de ${total}` }), total === 1 ? " linha selecionada" : " linhas selecionadas");
     fullCount.replaceChildren(...selInfo.cloneNode(true).childNodes);
     allBtn.hidden = total === 0;
     fullAll.hidden = total === 0;
@@ -4329,12 +4358,97 @@ function openOcr(src = null) {
     const text = buildText();
     preview.textContent = text || "Nenhum texto selecionado";
     preview.classList.toggle("none", !text);
-    useBtn.disabled = !text;
-    fullUse.disabled = !text;
+    useBtn.disabled = fullUse.disabled = !text || o.shots.some((sh) => sh.reading);
+    photoBar.hidden = !two && !o.w;
+    addBtn.hidden = two;
+    tabs.forEach((b, n) => {
+      b.hidden = !two;
+      b.classList.toggle("on", n === o.i);
+      b.setAttribute("aria-pressed", String(n === o.i));
+    });
+    swapBtn.hidden = !two || o.shots.some((sh) => !sh.w);
+    removeBtn.hidden = !two;
   }
 
-  async function load(src) {
-    const seq = ++o.seq;
+  /** Abre o lugar da segunda imagem, para arrastar, colar ou abrir. */
+  function addSecond() {
+    if (o.shots.length > 1) return;
+    o.shots.push(newShot());
+    o.i = 1;
+    display();
+    openBtn.focus();
+  }
+
+  function showShot(n) {
+    if (n === o.i || !o.shots[n]) return;
+    o.i = n;
+    display();
+  }
+
+  function swapShots() {
+    o.shots.reverse();
+    o.i = 1 - o.i;
+    update();
+  }
+
+  /** Tira a imagem que está na tela e mostra a outra. */
+  function removeShot() {
+    if (o.shots.length < 2) return;
+    const [gone] = o.shots.splice(o.i, 1);
+    o.i = 0;
+    display();
+    if (gone.url) URL.revokeObjectURL(gone.url);
+  }
+
+  /** Põe na tela a imagem escolhida, do jeito que ela está (lendo, pronta ou ainda sem imagem). */
+  function display() {
+    const sh = o.shot;
+    const second = o.i === 1;
+    dropTitle.textContent = second ? "Agora a segunda imagem: a continuação da legenda" : "Escolha uma imagem com texto em inglês";
+    dropText.textContent = second
+      ? `Arraste para cá, cole com ${MOD()}+V ou abra um arquivo. O texto dela completa a frase da primeira.`
+      : `Arraste a imagem para cá, cole com ${MOD()}+V (por exemplo, um print da tela do vídeo) ou abra um arquivo. Se a legenda continua em outra cena, dá para usar duas imagens. Funciona sem internet.`;
+    stage.classList.toggle("empty", !sh.w);
+    canvas.hidden = !sh.w;
+    tools.hidden = !sh.w;
+    canvas.querySelector(".scanline")?.remove();
+    if (sh.w) {
+      img.src = sh.url;
+      for (const e of [canvas, img]) {
+        e.style.width = `${sh.w}px`;
+        e.style.height = `${sh.h}px`;
+      }
+      if (sh.reading) canvas.append(h("div", { class: "scanline" }));
+    } else img.removeAttribute("src");
+    o.listShown = false;
+    drawBoxes();
+    fit(false);
+    update();
+    if (sh.reading) setMsg("Lendo o texto…", true);
+    else if (sh.error) setMsg(sh.error);
+    else if (sh.w && !sh.lines.length) setMsg("Nenhuma linha de texto encontrada");
+    else setMsg("");
+  }
+
+  /** Abre uma imagem no lugar da que está na tela, ou duas de uma vez (a mais antiga é o começo da legenda). */
+  async function load(srcs) {
+    if (srcs.length < 2) return loadInto(o.shot, srcs[0]);
+    const time = (x) => x.time || x.lastModified || 0;
+    const two = srcs.slice(0, 2);
+    if (srcs.length > 2) pill("São no máximo duas imagens: usei as duas primeiras");
+    if (time(two[0]) && time(two[1])) two.sort((a, b) => time(a) - time(b));
+    for (const sh of o.shots) if (sh.url) URL.revokeObjectURL(sh.url);
+    o.shots = two.map(newShot);
+    o.i = 0;
+    display();
+    const [a, b] = o.shots;
+    await loadInto(a, two[0]);
+    await loadInto(b, two[1]);
+  }
+
+  async function loadInto(sh, src) {
+    const seq = ++sh.seq;
+    const stale = () => seq !== sh.seq || !ocrUI || !o.shots.includes(sh);
     let bytes;
     try {
       if (src instanceof File) {
@@ -4351,52 +4465,38 @@ function openOcr(src = null) {
       await probe.decode();
     } catch {
       URL.revokeObjectURL(url);
-      if (seq === o.seq) pill("Não deu para abrir a imagem");
+      if (!stale()) pill("Não deu para abrir a imagem");
       return;
     }
-    if (seq !== o.seq || !ocrUI) return URL.revokeObjectURL(url);
-    if (o.url) URL.revokeObjectURL(o.url);
-    o.url = url;
-    img.src = url;
-    o.w = probe.naturalWidth;
-    o.h = probe.naturalHeight;
-    canvas.style.width = `${o.w}px`;
-    canvas.style.height = `${o.h}px`;
-    img.style.width = `${o.w}px`;
-    img.style.height = `${o.h}px`;
-    stage.classList.remove("empty");
-    tools.hidden = false;
-    o.lines = [];
-    o.listShown = false;
-    drawBoxes();
-    fit(false);
-    if (anim()) canvas.animate([{ opacity: 0, transform: `translate(${o.tx}px, ${o.ty + 12}px) scale(${o.s * 0.97})` }, { opacity: 1, transform: canvas.style.transform }], { duration: 380, easing: "cubic-bezier(0.2,0.8,0.2,1)" });
-    const scan = h("div", { class: "scanline" });
-    canvas.append(scan);
-    o.reading = true;
-    update();
-    setMsg("Lendo o texto…", true);
+    if (stale()) return URL.revokeObjectURL(url);
+    const old = sh.url;
+    Object.assign(sh, { url, w: probe.naturalWidth, h: probe.naturalHeight, lines: [], reading: true, error: "" });
+    if (sh === o.shot) {
+      display();
+      if (anim()) canvas.animate([{ opacity: 0, transform: `translate(${o.tx}px, ${o.ty + 12}px) scale(${o.s * 0.97})` }, { opacity: 1, transform: canvas.style.transform }], { duration: 380, easing: "cubic-bezier(0.2,0.8,0.2,1)" });
+    } else update();
+    if (old) URL.revokeObjectURL(old);
     // Os pontos da imagem vão prontos para o leitor; uma foto enorme vai menor (as letras continuam legíveis)
-    const k = Math.min(1, 2600 / Math.max(o.w, o.h));
-    const cv = new OffscreenCanvas(Math.max(1, Math.round(o.w * k)), Math.max(1, Math.round(o.h * k)));
+    const k = Math.min(1, 2600 / Math.max(sh.w, sh.h));
+    const cv = new OffscreenCanvas(Math.max(1, Math.round(sh.w * k)), Math.max(1, Math.round(sh.h * k)));
     const g = cv.getContext("2d");
     g.fillStyle = "#fff";
     g.fillRect(0, 0, cv.width, cv.height);
     g.drawImage(probe, 0, 0, cv.width, cv.height);
     const r = await rf.ocrRead({ data: g.getImageData(0, 0, cv.width, cv.height).data, w: cv.width, h: cv.height });
-    scan.remove();
-    if (seq !== o.seq || !ocrUI) return;
-    o.reading = false;
-    if (r?.error) {
-      setMsg(r.error);
-      update();
-      return;
+    if (stale()) return;
+    sh.reading = false;
+    if (r?.error) sh.error = r.error;
+    else {
+      sh.lines = (r.lines || []).map((l) => ({ ...l, box: { x: l.box.x / k, y: l.box.y / k, w: l.box.w / k, h: l.box.h / k }, sel: false }));
+      preselect(sh.lines, sh.h);
     }
-    o.lines = (r.lines || []).map((l) => ({ ...l, box: { x: l.box.x / k, y: l.box.y / k, w: l.box.w / k, h: l.box.h / k }, sel: false }));
-    preselect(o.lines, o.h);
+    if (sh !== o.shot) return update();
+    canvas.querySelector(".scanline")?.remove();
     drawBoxes();
     update();
-    setMsg(o.lines.length ? "Clique nos textos para escolher · role para ampliar" : "Nenhuma linha de texto encontrada", false, o.lines.length ? 3200 : 0);
+    if (sh.error) setMsg(sh.error);
+    else setMsg(sh.lines.length ? "Clique nos textos para escolher · role para ampliar" : "Nenhuma linha de texto encontrada", false, sh.lines.length ? 3200 : 0);
   }
 
   const onResize = () => o.fitted && fit(false);
@@ -4405,10 +4505,9 @@ function openOcr(src = null) {
   function close() {
     if (!ocrUI) return;
     ocrUI = null;
-    o.seq++;
     dropLayer(layer);
     window.removeEventListener("resize", onResize);
-    removeAnimated(el, () => o.url && URL.revokeObjectURL(o.url));
+    removeAnimated(el, () => o.shots.forEach((sh) => sh.url && URL.revokeObjectURL(sh.url)));
   }
 
   ocrUI = {
@@ -4441,8 +4540,8 @@ function openOcr(src = null) {
       return false;
     },
   };
-  update();
-  if (src) load(src);
+  display();
+  if (srcs.length) load(srcs);
   else openBtn.focus();
 }
 
@@ -4512,20 +4611,20 @@ document.addEventListener(
 
 document.addEventListener("paste", (e) => {
   if (lockEl) return;
-  const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
+  const files = imageFiles(e.clipboardData);
   const hasText = !!e.clipboardData?.getData("text/plain");
   const top = topLayer();
   if (top?.kind === "ocr") {
     if (files[0] && !isTyping(e.target)) {
       e.preventDefault();
-      ocrUI?.load(files[0]);
+      ocrUI?.load(files);
     }
     return;
   }
   if (top && top.kind !== "pop" && top.kind !== "menu") return;
   if (files[0] && (!hasText || !isTyping(e.target))) {
     e.preventDefault();
-    openOcr(files[0]);
+    openOcr(files);
   } else if (hasText && !isTyping(e.target)) {
     e.preventDefault();
     putTextInEditor(e.clipboardData.getData("text/plain"));
@@ -4536,12 +4635,12 @@ window.addEventListener("dragover", (e) => {
   if ([...(e.dataTransfer?.types || [])].includes("Files")) e.preventDefault();
 });
 window.addEventListener("drop", (e) => {
-  const f = [...(e.dataTransfer?.files || [])].find((x) => x.type.startsWith("image/"));
+  const files = imageFiles(e.dataTransfer);
   if (!e.dataTransfer?.types?.includes("Files")) return;
   e.preventDefault();
   ui.editorCard?.classList.remove("drop");
   if (lockEl) return;
-  if (f) openOcr(f);
+  if (files.length) openOcr(files);
   else pill("Arraste uma imagem (PNG, JPG…) para ler o texto");
 });
 

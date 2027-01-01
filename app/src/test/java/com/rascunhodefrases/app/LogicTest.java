@@ -118,6 +118,20 @@ public class LogicTest {
         assertEquals("dont you think so", sb3.toString());
     }
 
+    /** Duas fotos: a segunda completa a frase da primeira. */
+    @Test
+    public void ocrSecondPhotoContinuesThePhrase() {
+        List<String> none = java.util.Collections.emptyList();
+        assertEquals("I never thought I'd see you again, not after everything.", OcrActivity.joinPhotos(Arrays.asList(
+                Arrays.asList("I never thought", "I'd see you again,"), Arrays.asList("not after everything.")), true));
+        assertEquals("one\ntwo three\nfour", OcrActivity.joinPhotos(Arrays.asList(Arrays.asList("one", "two"), Arrays.asList("three", "four")), false));
+        assertEquals("I always knew you'd come back.", OcrActivity.joinPhotos(Arrays.asList(Arrays.asList("I always knew..."), Arrays.asList("...you'd come back.")), true));
+        assertEquals("I thought… Never mind.", OcrActivity.joinPhotos(Arrays.asList(Arrays.asList("I thought…"), Arrays.asList("Never mind.")), true));
+        assertEquals("unbelievable", OcrActivity.joinPhotos(Arrays.asList(Arrays.asList("unbeliev-"), Arrays.asList("able")), true));
+        assertEquals("... …", OcrActivity.joinPhotos(Arrays.asList(Arrays.asList("..."), Arrays.asList("…")), true));
+        assertEquals("only this", OcrActivity.joinPhotos(Arrays.asList(none, Arrays.asList("only this")), true));
+    }
+
     @Test
     public void ocrJoinMergesSubtitleLines() {
         List<String> lines = Arrays.asList("I never thought I'd see you again,", "not after everything  we've been through.");

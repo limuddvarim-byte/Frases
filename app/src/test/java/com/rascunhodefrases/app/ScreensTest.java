@@ -483,6 +483,100 @@ public class ScreensTest {
         }
     }
 
+    private static android.net.Uri photoFile(String name, int width) throws Exception {
+        java.io.File f = new java.io.File(ctx().getCacheDir(), name);
+        android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(width, 600, android.graphics.Bitmap.Config.ARGB_8888);
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
+            bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out);
+        }
+        android.net.Uri u = android.net.Uri.parse("content://fotos/" + name);
+        Shadows.shadowOf(ctx().getContentResolver()).registerInputStreamSupplier(u, () -> {
+            try {
+                return new java.io.FileInputStream(f);
+            } catch (java.io.FileNotFoundException ex) {
+                throw new RuntimeException(ex);
+            }
+        });
+        return u;
+    }
+
+    private static android.content.Context ctx() {
+        return androidx.test.core.app.ApplicationProvider.getApplicationContext();
+    }
+
+    /** Duas fotos compartilhadas de uma vez: a segunda completa a frase, e tudo volta se a tela for recriada. */
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void secondPhotoCompletesThePhrase() throws Exception {
+        com.google.mlkit.common.sdkinternal.MlKitContext.initializeIfNeeded(ctx);
+        // A largura diz qual é a foto
+        OcrActivity.testReader = bmp -> {
+            java.util.List<OcrImageView.Line> l = new java.util.ArrayList<>();
+            if (bmp.getWidth() == 800) {
+                l.add(new OcrImageView.Line("I always knew", new android.graphics.Rect(100, 400, 700, 440), false));
+                l.add(new OcrImageView.Line("that one day...", new android.graphics.Rect(160, 460, 640, 500), false));
+            } else {
+                l.add(new OcrImageView.Line("...you'd come back.", new android.graphics.Rect(160, 460, 640, 500), false));
+            }
+            return l;
+        };
+        java.util.ArrayList<android.net.Uri> us = new java.util.ArrayList<>();
+        us.add(photoFile("a.png", 800));
+        us.add(photoFile("b.png", 700));
+        Intent share = new Intent(ctx, OcrActivity.class).setAction(Intent.ACTION_SEND_MULTIPLE).setType("image/*");
+        share.putParcelableArrayListExtra(Intent.EXTRA_STREAM, us);
+        String whole = "I always knew that one day you'd come back.";
+        try (ActivityScenario<OcrActivity> sc = ActivityScenario.launch(share)) {
+            java.util.function.Predicate<OcrActivity> both = a -> whole.contentEquals(((TextView) a.findViewById(R.id.previewText)).getText());
+            waitFor(sc, both);
+            sc.onActivity(a -> {
+                OcrImageView iv = a.findViewById(R.id.ocrImage);
+                assertEquals(2, iv.lines().size());
+                assertTrue(a.findViewById(R.id.fsUse).isEnabled());
+                assertEquals(View.VISIBLE, a.findViewById(R.id.photoBar).getVisibility());
+                assertEquals(View.GONE, a.findViewById(R.id.btnAddPhoto).getVisibility());
+                a.findViewById(R.id.tabPhoto2).performClick();
+                idle();
+                assertEquals(1, iv.lines().size());
+                assertEquals("Foto 2: 1 de 1 linha selecionada", ((TextView) a.findViewById(R.id.fsCount)).getText().toString());
+            });
+
+            sc.recreate();
+            waitFor(sc, both);
+            sc.onActivity(a -> {
+                OcrImageView iv = a.findViewById(R.id.ocrImage);
+                assertEquals("continua na segunda foto", 1, iv.lines().size());
+                // Trocar a ordem
+                a.findViewById(R.id.btnSwapPhotos).performClick();
+                assertEquals("...you'd come back. I always knew that one day...", ((TextView) a.findViewById(R.id.previewText)).getText().toString());
+                a.findViewById(R.id.btnSwapPhotos).performClick();
+                // Tirar a segunda: volta a ser uma foto só, e dá para pôr outra
+                a.findViewById(R.id.btnRemovePhoto).performClick();
+                idle();
+                assertEquals(2, iv.lines().size());
+                assertEquals("I always knew that one day...", ((TextView) a.findViewById(R.id.previewText)).getText().toString());
+                a.findViewById(R.id.btnAddPhoto).performClick();
+                idle();
+                assertEquals(View.VISIBLE, a.findViewById(R.id.emptyState).getVisibility());
+                assertTrue(!iv.hasBitmap());
+                // Com a primeira já escolhida, a galeria pede só uma
+                a.findViewById(R.id.emptyGallery).performClick();
+                org.robolectric.shadows.ShadowActivity.IntentForResult ifr = Shadows.shadowOf(a).getNextStartedActivityForResult();
+                assertNotNull("abre a galeria", ifr);
+                a.getActivityResultRegistry().dispatchResult(ifr.requestCode, android.app.Activity.RESULT_OK, new Intent().setData(us.get(1)));
+            });
+            waitFor(sc, both);
+            sc.onActivity(a -> {
+                a.findViewById(R.id.fsUse).performClick();
+                Intent next = Shadows.shadowOf(a).getNextStartedActivity();
+                assertNotNull(next);
+                assertEquals(whole, next.getStringExtra(MainActivity.EXTRA_OCR_TEXT));
+            });
+        } finally {
+            OcrActivity.testReader = null;
+        }
+    }
+
     /** A câmera que grava a foto mas responde "cancelado" também funciona; foto vazia não trava. */
     @Test
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)

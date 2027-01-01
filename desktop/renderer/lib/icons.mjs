@@ -80,6 +80,10 @@ export const ICONS = {
 "vb": "0 0 24 24",
 "body": "<path d=\"M12,5v14M5,12h14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"
 },
+"swap": {
+"vb": "0 0 24 24",
+"body": "<path d=\"M7,8h13M16,4l4,4l-4,4M17,16H4M8,12l-4,4l4,4\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"
+},
 "redo": {
 "vb": "0 0 24 24",
 "body": "<path d=\"M15,14l5,-5l-5,-5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M20,9H9.5a5.5,5.5 0 0,0 0,11H13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"
